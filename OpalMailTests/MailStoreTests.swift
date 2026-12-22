@@ -245,6 +245,67 @@ struct MailStoreTests {
         #expect(await service.reads - before == 60)
     }
 
+    @Test func replacingAFetchAheadNearTheLimitIsSafe() async throws {
+        let names = (0..<80).map { "t\($0)" }
+        let service = ControlledService(names.map { thread($0, inbox) })
+        let store = await opened(service), before = await service.reads
+        for start in stride(from: 0, to: 56, by: 8) {
+            store.prefetch(Array(names[start..<(start + 8)]))
+            await eventually { await service.reads == before + start + 8 }
+        }
+        // Each replaces the last while it is still waiting to start.
+        for start in 56..<76 { store.prefetch(Array(names[start..<(start + 4)])) }
+        try await Task.sleep(for: .milliseconds(400))
+        store.prefetch(Array(names[70..<78]))
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(await service.reads - before == 60)
+    }
+
+    @Test func markingUnreadWinsOverAConversationStillLoading() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service), before = await service.reads
+        store.prefetch(["a"])
+        await eventually { await service.reads == before + 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        await service.setThreads([thread("a", inbox, inbox)])
+        await store.refresh()
+        await store.settle()
+        await service.reading.close()
+        store.open(try find("a", store))
+        store.setRead(false, [try #require(store.openThread)])
+        await service.reading.open()
+        await store.settle()
+        #expect(store.reading?.messages?.count == 2)
+        #expect(await service.labels(of: "a1") == unread)
+    }
+
+    @Test func aLoadYouAskedForReportsItsErrorEvenDuringAQuietOne() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.listing.close()
+        store.checkForMail()
+        await service.listing.waitForArrival(2)
+        await service.failListing(.offline)
+        store.show(.social)
+        await service.listing.open()
+        await store.settle()
+        #expect(store.threads.isEmpty && store.errorText != nil)
+    }
+
+    @Test func nothingIsMarkedReadWhileTheAppIsAway() async throws {
+        let service = ControlledService([thread("a", unread)])
+        let store = await opened(service)
+        await service.reading.close()
+        store.open(try find("a", store))
+        store.isInFront = false
+        await service.reading.open()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == unread)
+        store.isInFront = true
+        await eventually { await service.labels(of: "a0") == inbox }
+        await store.settle()
+    }
+
     @Test func newMailAppearsByItself() async {
         let service = ControlledService([thread("a", inbox)])
         let store = await opened(service)
