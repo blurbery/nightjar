@@ -28,6 +28,7 @@ Each row in the list uses distinct marks so you can scan quickly:
 Tap a conversation to open it.
 
 - Opal Mail expands the newest email and any unread emails automatically.
+- Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM".
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
 - Tap any email's sender header to expand or collapse that message.
 - An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting or using another app, and an email you mark as unread stays unread while you have it open.
