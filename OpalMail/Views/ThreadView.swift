@@ -100,6 +100,7 @@ private struct MessageView: View {
     let showSender: () -> Void
     let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var showsEveryone = false
     /// On two lines when it is long or the text is large, to leave room for who sent it.
     private var date: String {
         let date = message.date.inFull(), isLong = textSize.isAccessibilitySize || !Calendar.current.isDate(message.date, equalTo: .now, toGranularity: .year)
@@ -119,6 +120,7 @@ private struct MessageView: View {
                     .accessibilityHint(isExpanded ? "Collapses this message" : "Expands this message")
             }
             if isExpanded {
+                recipients
                 if message.unfinished != nil {
                     if let error = reading.failedBodies[message.id] {
                         HStack {
@@ -140,6 +142,34 @@ private struct MessageView: View {
             }
         }
     }
+    /// Who else has this email, so "Reply all" is never a surprise. Tap it for every address.
+    @ViewBuilder private var recipients: some View {
+        if let summary = message.sentTo(store.address) {
+            VStack(alignment: .leading, spacing: 6) {
+                Button { withAnimation(.snappy) { showsEveryone.toggle() } } label: {
+                    HStack(spacing: 5) {
+                        Text(summary).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).rotationEffect(.degrees(showsEveryone ? 180 : 0)).accessibilityHidden(true)
+                    }
+                    // Tall enough for a finger, without pushing the email down.
+                    .frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.vertical, -13)
+                .accessibilityHint(showsEveryone ? "Hides the addresses" : "Shows every address")
+                if showsEveryone {
+                    ForEach([("To", message.to), ("Cc", message.cc)].filter { !$0.1.isEmpty }, id: \.0) { title, people in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(title).fontWeight(.semibold).frame(minWidth: 24, alignment: .leading)
+                            Text(people.map { $0.name == $0.address ? $0.address : "\($0.name) <\($0.address)>" }.joined(separator: "\n")).textSelection(.enabled)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .font(.footnote).foregroundStyle(Color.opalGrey)
+        }
+    }
+
     /// Opens the sender's profile. The rest of the line opens and closes the email.
     @ViewBuilder private var senderCircle: some View {
         if MailContact.isAddress(message.from.address) {

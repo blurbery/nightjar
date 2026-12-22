@@ -72,6 +72,13 @@ struct DraftTests {
         #expect(reply(message, all: true, subject: "RE: Dinner").subject == "RE: Dinner")
     }
 
+    @Test func whoItWasSentToInAFewWords() {
+        func contact(_ name: String) -> MailContact { MailContact(name: name, address: "\(name.lowercased())@example.com") }
+        func summary(to: [String], cc: [String] = []) -> String? { MailMessage(id: "m", from: contact("Maya"), to: to.map(contact), cc: cc.map(contact), date: .now).sentTo("ME@example.com") }
+        #expect(summary(to: ["Me"]) == "To you" && summary(to: ["Sam", "Me"]) == "To you and 1 other" && summary(to: ["Sam"], cc: ["Leo", "Me"]) == "To you and 2 others")
+        #expect(summary(to: ["Sam"]) == "To Sam" && summary(to: ["Sam", "Leo"], cc: ["Nina"]) == "To Sam and 2 others" && summary(to: []) == nil)
+    }
+
     @Test func replyEdgeCases() {
         #expect(reply(MailMessage(id: "m", from: maya, to: [me], replyTo: [leo], date: .now)).to == "leo@example.com")
         let unreadable = reply(MailMessage(id: "m", from: maya, date: .now, unreadableReplyTo: "\"desk one\"@example.com"))
