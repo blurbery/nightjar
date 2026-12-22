@@ -31,6 +31,8 @@ struct ThreadListView: View {
 
     /// Beside a dock the system already leaves a gap, so the page takes less of its own there to stay centred.
     private var hasDock: Bool { !isWide && dockEdge != nil }
+    private func isOpen(_ thread: MailThread) -> Bool { isWide && !store.isSelecting && store.openThread?.id == thread.id }
+    private func isMarked(_ thread: MailThread) -> Bool { store.selection.contains(thread.id) || isOpen(thread) }
     private var margin: CGFloat { hasDock ? 22 : 16 }
     private var dockGap: CGFloat { hasDock ? 11 : 0 }
 
@@ -39,7 +41,7 @@ struct ThreadListView: View {
     private func content(_ list: ScrollViewProxy) -> some View {
         List {
             ForEach(store.threads) { thread in
-                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isWide && !store.isSelecting && store.openThread?.id == thread.id,
+                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isOpen(thread),
                           onStar: { store.toggleStar(thread) }, onCheck: { store.toggleSelection(thread) })
                     .contentShape(.rect)
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
@@ -61,6 +63,8 @@ struct ThreadListView: View {
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
                     .alignmentGuide(.listRowSeparatorLeading) { [inset = textSize.isAccessibilitySize ? 0 : 49.0] _ in inset }
                     .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+                    .listRowBackground(RoundedRectangle(cornerRadius: 14).fill(isMarked(thread) ? Color.opalSelected : .clear).padding(.horizontal, 6).padding(.vertical, 1))
+                    .listRowSeparator(isMarked(thread) ? .hidden : .automatic)
             }
             if store.isFillingIn { ProgressView().frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear) }
             // A row of its own, so loading carries on even when every email above it has been archived.
@@ -73,6 +77,8 @@ struct ThreadListView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.opalBase)
         // Only when a person has scrolled. The list also moves by itself when the view changes.
         .onScrollPhaseChange { old, new in
             if new == .interacting { awaited = nil }
@@ -150,9 +156,9 @@ private struct ListHeader: View {
             if showsTitle { Text(title).font(.title.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
             if store.needsSignIn {
                 Button("Sign in again to carry on", systemImage: "person.crop.circle.badge.exclamationmark") { Task { await session.signIn(using: browser) } }
-                    .fontWeight(.semibold).foregroundStyle(Color.opalOrange).frame(minHeight: 44)
+                    .fontWeight(.semibold).foregroundStyle(Color.opalOrangeText).frame(minHeight: 44)
             } else if store.waitingChanges > 0 {
-                Label("\(store.waitingChanges) \(store.waitingChanges == 1 ? "change" : "changes") waiting for Gmail", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(.secondary)
+                Label("\(store.waitingChanges) \(store.waitingChanges == 1 ? "change" : "changes") waiting for Gmail", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(Color.opalGrey)
             }
             if !store.isSelecting && store.activeSearch == nil {
                 ViewThatFits(in: .horizontal) {
@@ -162,7 +168,7 @@ private struct ListHeader: View {
                 .font(.subheadline)
                 .frame(minHeight: 44)
                 if store.mailbox == .bin || store.mailbox == .spam {
-                    Text("Gmail deletes these for good after 30 days.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Gmail deletes these for good after 30 days.").font(.footnote).foregroundStyle(Color.opalGrey)
                 }
                 if !isWide { CategoryBar(store: store) }
             }
@@ -172,7 +178,7 @@ private struct ListHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var unreadLabel: some View { Text(unreadText).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
+    private var unreadLabel: some View { Text(unreadText).foregroundStyle(Color.opalGrey).lineLimit(1).fixedSize() }
 
     @ViewBuilder private var markAllButton: some View {
         if let unread = store.unread, unread.value > 0 {
@@ -203,12 +209,12 @@ private struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Search all mail", text: $text).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never).focused($isFocused).onSubmit(submit)
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.opalGrey).accessibilityHidden(true)
+            TextField("Search all mail", text: $text, prompt: Text("Search all mail").foregroundStyle(Color.opalGrey)).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never).focused($isFocused).onSubmit(submit)
         }
         .padding(.horizontal, 13)
         .frame(minHeight: 44)
-        .background(.fill.tertiary, in: .capsule)
+        .background(Color.opalRaised, in: .capsule)
         .onAppear { if focusesAtOnce { isFocused = true } }
     }
 }
@@ -230,7 +236,7 @@ private struct CategoryBar: View {
                         .foregroundStyle(isCurrent ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
                         .padding(.horizontal, 13)
                         .padding(.vertical, 7)
-                        .background(isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(.fill.tertiary), in: .capsule)
+                        .background(isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.opalRaised), in: .capsule)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                     }
@@ -260,7 +266,7 @@ private struct ListStatus: View {
                 }
             }
             else if let search = store.activeSearch { ContentUnavailableView.search(text: search) }
-            else { ContentUnavailableView("Nothing here", systemImage: "checkmark.circle", description: Text("You're all caught up in \(store.mailbox.title).")) }
+            else { EmptyScreen(title: "Nothing here", text: store.mailbox == .starred ? "Tap the star on an email to keep it here." : "You're all caught up in \(store.mailbox.title).") }
         }
     }
 }
@@ -272,7 +278,7 @@ struct ToastView: View {
         if let toast = store.toast {
             HStack(spacing: 6) {
                 Text(toast.text).font(.subheadline)
-                if let undo = toast.undo { Button("Undo") { store.dismissToast(toast.id); undo() }.fontWeight(.bold).tint(.opalOrange).frame(minWidth: 52, minHeight: 44) }
+                if let undo = toast.undo { Button("Undo") { store.dismissToast(toast.id); undo() }.fontWeight(.bold).tint(.opalOrangeText).frame(minWidth: 52, minHeight: 44) }
             }
             .padding(.leading, 18)
             .padding(.trailing, toast.undo == nil ? 18 : 8)
@@ -317,15 +323,15 @@ private struct ThreadRow: View {
                         Text(thread.subject).font(.subheadline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                         HStack(spacing: 5) {
                             if let label = labels.first {
-                                Text(labels.count > 1 ? "\(label) +\(labels.count - 1)" : label).font(.caption2.weight(.semibold)).foregroundStyle(.tint).lineLimit(1)
-                                    .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.14), in: .capsule).frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                                LabelTag(name: labels.count > 1 ? "\(label) +\(labels.count - 1)" : label, isOnSelected: isChecked || isOpen)
+                                    .frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
                             }
-                            Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                            Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(Color.opalGrey).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         }
                     }
                     Spacer(minLength: 0)
                     Button(action: onStar) {
-                        Image(systemName: thread.isStarred ? "star.fill" : "star").foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary))
+                        Image(systemName: thread.isStarred ? "star.fill" : "star").foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(Color.opalGrey))
                             .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -335,7 +341,6 @@ private struct ThreadRow: View {
             }
             .fontWeight(thread.isUnread ? .bold : .regular)
         }
-        .listRowBackground(isChecked || isOpen ? Color.accentColor.opacity(0.14) : Color.clear)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(labels.isEmpty ? "" : "Labelled \(labels.formatted()), ")\(thread.sender)\(thread.count > 1 ? ", \(thread.count) emails" : ""), \(thread.subject), \(thread.snippet), \(when)")
         .accessibilityAddTraits(isChecked || isOpen ? [.isButton, .isSelected] : .isButton)
@@ -347,14 +352,14 @@ private struct ThreadRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             if thread.isUnread { Circle().fill(.blue).frame(width: 9, height: 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
             Text(thread.sender).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
-            if thread.count > 1 { Text("\(thread.count)").font(.footnote).fontWeight(.regular).foregroundStyle(.secondary) }
+            if thread.count > 1 { Text("\(thread.count)").font(.footnote).fontWeight(.regular).foregroundStyle(Color.opalGrey) }
         }
     }
 
     private var dateLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             if thread.isImportant { Image(systemName: "exclamationmark").font(.footnote.weight(.black)).foregroundStyle(Color.opalOrange) }
-            Text(when).font(.footnote).lineLimit(1).fixedSize().fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            Text(when).font(.footnote).lineLimit(1).fixedSize().fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.opalGrey))
         }
     }
 

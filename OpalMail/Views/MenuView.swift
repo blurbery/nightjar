@@ -21,10 +21,10 @@ struct MenuView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
                 rows(Mailbox.main)
-                Divider().padding(8)
+                heading("Folders")
                 rows(Mailbox.folders)
                 if !store.labels.isEmpty {
-                    Divider().padding(8)
+                    heading("Labels")
                     rows(store.labels.map(Mailbox.label))
                 }
                 Divider().padding(8)
@@ -37,6 +37,10 @@ struct MenuView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 18)
         }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
     }
 
     private func rows(_ boxes: [Mailbox]) -> some View {
@@ -59,7 +63,7 @@ private struct MenuRow: View {
                 Image(systemName: symbol).foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.tint)).frame(width: 24)
                 Text(title).lineLimit(1)
                 Spacer(minLength: 4)
-                if let count { Text(count).font(.subheadline).foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).accessibilityLabel("\(count) unread") }
+                if let count { Text(count).font(.subheadline).foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(Color.opalGrey)).accessibilityLabel("\(count) unread") }
             }
             .fontWeight(isCurrent ? .semibold : .regular)
             .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -83,7 +87,7 @@ struct SidebarView: View {
             Section {
                 HStack(spacing: 10) {
                     ProfilePhoto(photo: store.photo, address: store.address)
-                    Text(store.address).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
                 }
                 .selectionDisabled()
                 rows(Mailbox.main)
@@ -95,6 +99,8 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(Color.opalSide)
         .navigationTitle("Opal Mail")
         .navigationBarTitleDisplayMode(.inline)
     }

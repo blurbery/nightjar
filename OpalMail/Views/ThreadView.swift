@@ -13,8 +13,25 @@ struct ThreadView: View {
                     Text(store.openThread?.subject ?? "").font(.title2.bold()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
                     if let thread = store.openThread {
                         Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.fill" : "star") { store.toggleStar(thread) }
-                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary)).frame(width: 44, height: 44).padding(.vertical, -6)
+                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(Color.opalGrey)).frame(width: 44, height: 44).padding(.vertical, -6)
                     }
+                }
+                if let thread = store.openThread, case let labels = store.labelNames(on: thread), thread.isImportant || !labels.isEmpty {
+                    // Scrolls sideways if there are more labels than fit, rather than squashing them all.
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            if thread.isImportant {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "exclamationmark").fontWeight(.black).foregroundStyle(Color.opalOrange).accessibilityHidden(true)
+                                    Text("Important").foregroundStyle(Color.opalGrey)
+                                }
+                            }
+                            ForEach(labels, id: \.self) { LabelTag(name: $0) }
+                        }
+                    }
+                    .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .font(.footnote)
+                    .padding(.top, -12)
                 }
                 if let reading = store.reading, let messages = reading.messages {
                     let hidden = hiddenCount(messages, reading)
@@ -28,7 +45,7 @@ struct ThreadView: View {
                     }
                     if reading.isOutdated {
                         HStack {
-                            Text(reading.errorText == nil ? "Loading a newer email…" : "A newer email here didn't load.").foregroundStyle(.secondary)
+                            Text(reading.errorText == nil ? "Loading a newer email…" : "A newer email here didn't load.").foregroundStyle(Color.opalGrey)
                             Spacer()
                             if reading.errorText != nil { Button("Try again") { store.loadMessages() } } else { ProgressView() }
                         }
@@ -44,13 +61,14 @@ struct ThreadView: View {
                         Spacer()
                         ProgressView()
                     }
-                    Text(thread.snippet).foregroundStyle(.secondary).lineSpacing(3)
+                    Text(thread.snippet).foregroundStyle(Color.opalGrey).lineSpacing(3)
                 }
             }
             .padding(.vertical, 20)
             .padding(.leading, 22)
             .padding(.trailing, dockEdge == nil ? 22 : 11)
         }
+        .background(Color.opalBase)
         .overlay(alignment: .bottom) { if !isWide { ToastView(store: store).padding(.bottom, 12) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -77,6 +95,14 @@ private struct MessageView: View {
     let reading: Reading
     let retry: () -> Void
     let toggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// On two lines when it is long or the text is large, to leave room for who sent it.
+    private var date: String {
+        let date = message.date.inFull(), isLong = textSize.isAccessibilitySize || !Calendar.current.isDate(message.date, equalTo: .now, toGranularity: .year)
+        // The time always comes last. The date itself can have a comma too.
+        guard isLong, let comma = date.range(of: ", ", options: .backwards) else { return date }
+        return date.replacingCharacters(in: comma, with: ",\n")
+    }
     private var isExpanded: Bool { reading.expanded.contains(message.id) }
     private var loadsImages: Bool { reading.imagesAllowed.contains(message.id) }
 
@@ -87,10 +113,10 @@ private struct MessageView: View {
                     Avatar(name: message.from.name)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(message.from.name).fontWeight(.semibold).lineLimit(1)
-                        Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(Color.opalGrey).lineLimit(1)
                     }
                     Spacer(minLength: 6)
-                    Text(message.date.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                    Text(date).font(.footnote).foregroundStyle(Color.opalGrey).multilineTextAlignment(.trailing).lineLimit(2).layoutPriority(1)
                 }
                 .contentShape(.rect)
             }
@@ -100,7 +126,7 @@ private struct MessageView: View {
                 if message.unfinished != nil {
                     if let error = reading.failedBodies[message.id] {
                         HStack {
-                            Text("This email couldn't be loaded. \(error)").foregroundStyle(.secondary)
+                            Text("This email couldn't be loaded. \(error)").foregroundStyle(Color.opalGrey)
                             Spacer()
                             Button("Try again", action: retry)
                         }
@@ -115,7 +141,7 @@ private struct MessageView: View {
                     Text(message.linkedText ?? AttributedString(message.text ?? "")).textSelection(.enabled).lineSpacing(3)
                 }
                 ForEach(message.attachments, id: \.self) { file in
-                    Label("\(file.name) (\(file.size.formatted(.byteCount(style: .file))))", systemImage: "paperclip").font(.subheadline).foregroundStyle(.secondary)
+                    Label("\(file.name) (\(file.size.formatted(.byteCount(style: .file))))", systemImage: "paperclip").font(.subheadline).foregroundStyle(Color.opalGrey)
                 }
             }
         }
