@@ -50,7 +50,9 @@ final class AppSettings {
     var swipeRight: SwipeAction { didSet { save(swipeRight.rawValue, "swipeRight") } }
     var images: ImageLoading { didSet { save(images.rawValue, "images") } }
     var marksReadWhenOpened: Bool { didSet { save(marksReadWhenOpened, "marksReadWhenOpened") } }
+    /// Beside the list, and by itself, as on a closed Duo.
     var afterMoving: AfterMoving { didSet { save(afterMoving.rawValue, "afterMoving") } }
+    var afterMovingAlone: AfterMoving { didSet { save(afterMovingAlone.rawValue, "afterMovingAlone") } }
     var usesSignature: Bool { didSet { save(usesSignature, "usesSignature") } }
     var signature: String { didSet { save(signature.isEmpty ? nil : signature, "signature") } }
 
@@ -75,6 +77,7 @@ final class AppSettings {
         images = choice("images") ?? .ask
         marksReadWhenOpened = saved("marksReadWhenOpened") ?? true
         afterMoving = choice("afterMoving") ?? .next
+        afterMovingAlone = choice("afterMovingAlone") ?? .list
         usesSignature = saved("usesSignature") ?? false
         signature = saved("signature") ?? ""
         allowsRules = saved("allowsRules") ?? false
@@ -84,7 +87,7 @@ final class AppSettings {
     func forSample() -> AppSettings {
         let copy = AppSettings()
         (copy.appearance, copy.previewLines, copy.swipeLeft, copy.swipeRight) = (appearance, previewLines, swipeLeft, swipeRight)
-        (copy.images, copy.marksReadWhenOpened, copy.afterMoving) = (images, marksReadWhenOpened, afterMoving)
+        (copy.images, copy.marksReadWhenOpened, copy.afterMoving, copy.afterMovingAlone) = (images, marksReadWhenOpened, afterMoving, afterMovingAlone)
         return copy
     }
 

@@ -465,7 +465,7 @@ struct MailStoreTests {
         #expect(store.openThread == nil)
         store.toast?.undo?()
         await store.settle()
-        store.opensNext = true
+        store.isBesideList = true
         store.open(try find("b", store))
         store.archive([try find("b", store)])
         #expect(store.openThread?.id == "c")
@@ -480,14 +480,14 @@ struct MailStoreTests {
     func restoringOpensTheNextEmailBesideTheList(box: Mailbox, label: String) async throws {
         let service = ControlledService(["a", "b", "c"].map { thread($0, [label]) })
         let store = await opened(service, box)
-        store.opensNext = true
+        store.isBesideList = true
         store.open(try find("b", store))
         store.restore([try find("b", store)], from: box)
         #expect(ids(store) == ["a", "c"] && store.openThread?.id == "c")
         // Not the open one, so what is being read stays.
         store.restore([try find("a", store)], from: box)
         #expect(store.openThread?.id == "c")
-        store.opensNext = false
+        store.isBesideList = false
         store.restore([try find("c", store)], from: box)
         #expect(store.openThread == nil)
         await store.settle()
@@ -543,7 +543,7 @@ struct MailStoreTests {
     @Test func archivingSeveralOpensNothing() async throws {
         let service = ControlledService(["a", "b", "c", "d", "e"].map { thread($0, unread) })
         let store = await opened(service)
-        store.opensNext = true
+        store.isBesideList = true
         store.open(try find("c", store))
         await store.settle()
         store.toggleSelection(try find("a", store))
@@ -559,7 +559,7 @@ struct MailStoreTests {
     @Test func takingAwayAStarDoesNotOpenAnother() async throws {
         let service = ControlledService(["a", "b"].map { thread($0, unread.union(["STARRED"])) })
         let store = await opened(service, .starred)
-        store.opensNext = true
+        store.isBesideList = true
         store.open(try find("a", store))
         await store.settle()
         store.toggleStar(try find("a", store))

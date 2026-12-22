@@ -157,8 +157,8 @@ final class MailStore {
     @ObservationIgnored var isInFront = true {
         didSet { if isInFront, !oldValue { markShownAsRead() } }
     }
-    /// Opens the next email after the open one is archived or binned. For layouts that show the list beside it.
-    @ObservationIgnored var opensNext = false
+    /// Whether an open email has the list beside it. What follows when it is archived or binned is chosen for each.
+    @ObservationIgnored var isBesideList = false
     /// The email at the top of the screen when each view was last scrolled.
     @ObservationIgnored var topEmails: [Mailbox: String] = [:]
 
@@ -1629,7 +1629,7 @@ final class MailStore {
     }
 
     private func openNext(at position: Int?) {
-        if opensNext, settings.afterMoving == .next, openThread == nil, let position, !threads.isEmpty { open(threads[min(position, threads.count - 1)]) }
+        if (isBesideList ? settings.afterMoving : settings.afterMovingAlone) == .next, openThread == nil, let position, !threads.isEmpty { open(threads[min(position, threads.count - 1)]) }
     }
 
     // MARK: Sending changes to Gmail
