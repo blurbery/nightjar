@@ -27,6 +27,8 @@ struct ComposeView: View {
     @State private var picked: [PhotosPickerItem] = []
     /// Files still being fetched or made ready.
     @State private var preparing = 0
+    /// The files of an email being forwarded.
+    @State private var incoming: IncomingFiles
     @State private var editor = BodyEditor()
     private enum Field { case to, cc, bcc, subject }
 
@@ -37,6 +39,7 @@ struct ComposeView: View {
         showsBcc = !draft.bcc.isEmpty
         _showsCc = State(initialValue: !draft.cc.isEmpty)
         _original = State(initialValue: Self.content(draft))
+        _incoming = State(initialValue: IncomingFiles(draft.incoming))
     }
 
     var body: some View {
@@ -53,8 +56,8 @@ struct ComposeView: View {
                         draft.body = text.plain
                         draft.rich = text.isPlain ? nil : text
                     }
-                    .frame(minHeight: draft.isReply ? 80 : 190, alignment: .top).padding(14)
-                    if !draft.files.isEmpty || preparing > 0 { images }
+                    .frame(minHeight: draft.isReply || draft.isForward ? 80 : 190, alignment: .top).padding(14)
+                    if !draft.files.isEmpty || preparing > 0 || !arriving.isEmpty { images }
                     if !draft.quoted.isEmpty { quote }
                 }
                 .padding(.vertical, 16)
@@ -72,7 +75,7 @@ struct ComposeView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { if hasChanges { asksToDiscard = true } else { dismiss() } }.disabled(isSending) }
                 ToolbarItem(placement: .topBarPinnedTrailing) {
                     Button("Send", systemImage: isSending ? "ellipsis" : "paperplane.fill") { send() }
-                        .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending || preparing > 0)
+                        .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending || preparing > 0 || incoming.isLoading)
                 }
             }
         }
@@ -127,6 +130,8 @@ struct ComposeView: View {
         }
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
+        .onAppear(perform: fetchFiles)
+        .onDisappear { incoming.stop() }
         .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = .to } }
     }
 
@@ -139,13 +144,53 @@ struct ComposeView: View {
             for item in items {
                 do {
                     let file = try await Self.prepare(item)
-                    if draft.files.reduce(file.data.count, { $0 + $1.data.count }) > DraftFile.limit { tooBig = true } else { draft.files.append(file) }
+                    if draft.size + file.data.count > DraftFile.limit { tooBig = true } else { draft.files.append(file) }
                 } catch DraftFile.Problem.tooBig { tooBig = true } catch { failed += 1 }
                 preparing -= 1
             }
             if tooBig { fail("Too much for one email", "Gmail takes emails up to 25 MB, so not everything was added.") }
             else if failed > 0 { fail(failed == 1 ? "Couldn't add a file" : "Couldn't add \(failed) files", "If they're kept in iCloud, check that you're online, then try again.") }
         }
+    }
+
+    /// Tiles for forwarded files that aren't here yet. Pictures inside the design show up only if they fail.
+    private var arriving: [IncomingFiles.Item] { incoming.items.filter { !$0.isPicture || $0.problem != nil } }
+
+    /// Fetches the files of the email being forwarded, in the background.
+    private func fetchFiles() {
+        incoming.start(store.fetch, room: { DraftFile.limit - draft.size }, add: { file, isPicture in
+            // They came with the email, so on their own they are nothing to ask about when closing.
+            let isUntouched = !hasChanges
+            if isPicture { draft.original?.pictures.append(file) } else { draft.files.append(file) }
+            if isUntouched { original = Self.content(draft) }
+        }, finished: explainMissing)
+    }
+
+    private func tryAgain() {
+        incoming.forgetProblems()
+        fetchFiles()
+    }
+
+    private var missing: String {
+        let failed = incoming.failed
+        return failed.count > 1 ? "\(failed.count) files" : failed.first.map { $0.isPicture ? "a picture" : "“\($0.file.name)”" } ?? ""
+    }
+
+    private func explainMissing() {
+        guard let problem = incoming.failed.first?.problem else { return }
+        if case .failed(let error) = problem, error.needsSignIn { return fail("Couldn't add \(missing)", error.localizedDescription + " Then tap the file to try again.", needsSignIn: true) }
+        let isTooBig = incoming.failed.allSatisfy { $0.problem == .tooBig }
+        failure = Prompt(title: isTooBig ? "Too much for one email" : "Couldn't add \(missing)", text: isTooBig ? "Gmail takes emails up to 25 MB, so there's no room for \(missing)." : problem.text, choices:
+            [.init(title: "Leave out", role: .destructive) { incoming.removeFailed() }, .init(title: "Not now", role: .cancel)] + (isTooBig ? [] : [.init(title: "Try again") { tryAgain() }]))
+    }
+
+    /// Asks before going on without files that couldn't be fetched. Returns false if there is something to ask.
+    private func isComplete(_ action: String, _ carryOn: @escaping () -> Void) -> Bool {
+        guard !incoming.failed.isEmpty else { return true }
+        failure = Prompt(title: "\(action) without \(missing)?", text: incoming.failed.first?.problem?.text, choices: [
+            .init(title: "\(action) without", role: .destructive) { incoming.removeFailed(); carryOn() }, .init(title: "Not now", role: .cancel), .init(title: "Try again") { tryAgain() },
+        ])
+        return false
     }
 
     /// Away from the screen's own work, because large photos take a moment.
@@ -206,12 +251,34 @@ struct ComposeView: View {
                         }
                         .accessibilityElement(children: .contain).accessibilityLabel(file.name)
                 }
+                ForEach(arriving) { arrivingTile($0) }
                 if preparing > 0 { ProgressView().frame(width: 92, height: 92).background(Color.opalCard, in: .rect(cornerRadius: 14)).accessibilityLabel("Adding files") }
             }
             .padding(.horizontal, 14)
         }
         .scrollIndicators(.hidden)
         .padding(.bottom, 14)
+    }
+
+    /// A forwarded file on its way, or one that didn't arrive.
+    private func arrivingTile(_ item: IncomingFiles.Item) -> some View {
+        Button { if item.problem != nil { tryAgain() } } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.isPicture ? "Picture" : item.file.name).font(.caption).lineLimit(2).padding(.trailing, 18)
+                Spacer(minLength: 0)
+                if item.problem == nil { ProgressView(value: item.progress).accessibilityLabel("Downloading") }
+                else { Label("Try again", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon).font(.caption2.weight(.semibold)).foregroundStyle(Color.opalOrangeText) }
+            }
+            .padding(9).frame(width: 92, height: 92, alignment: .leading).background(Color.opalRaised, in: .rect(cornerRadius: 14)).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            Button { withAnimation(.snappy) { incoming.remove(item.id) } } label: {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: .circle).frame(width: 44, height: 44, alignment: .topTrailing).padding(5).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Remove \(item.isPicture ? "picture" : item.file.name)")
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var hasChanges: Bool { preparing > 0 || Self.content(draft) != original }
@@ -223,12 +290,13 @@ struct ComposeView: View {
         let isSaved = draft.savedID != nil
         var choices = [Prompt.Choice(title: isSaved ? "Discard changes" : "Discard", role: .destructive) { dismiss() }, .init(title: "Keep writing", role: .cancel)]
         // Not until every image is ready, or the draft would be saved without some.
-        if preparing == 0 { choices.insert(.init(title: isSaved ? "Save changes" : "Save draft") { save() }, at: 0) }
-        return Prompt(title: isSaved ? "Save your changes?" : "Save this as a draft?", choices: choices)
+        let isWaiting = preparing > 0 || incoming.isLoading
+        if !isWaiting { choices.insert(.init(title: isSaved ? "Save changes" : "Save draft") { save() }, at: 0) }
+        return Prompt(title: isWaiting ? "Leave this email?" : isSaved ? "Save your changes?" : "Save this as a draft?", text: isWaiting ? "It can be saved once its files have finished loading." : nil, choices: choices)
     }
 
     private func save(leavingOut isAgreed: Bool = false) {
-        guard !isSending else { return }
+        guard !isSending, isComplete("Save", { save(leavingOut: isAgreed) }) else { return }
         let unfinished = draft.unfinishedRecipients
         if !unfinished.isEmpty, !isAgreed {
             failure = Prompt(title: "Check who it's for", text: "Gmail can't keep “\(unfinished.joined(separator: ", "))” in a draft, because it isn't a full email address.", choices: [
@@ -276,8 +344,8 @@ struct ComposeView: View {
         ])
     }
 
-    private var title: String { draft.savedID != nil ? "Draft" : draft.isReply ? "Reply" : "New email" }
-    private var bodyPrompt: String { draft.isReply ? "Write your reply" : "Write your email" }
+    private var title: String { draft.savedID != nil ? "Draft" : draft.isReply ? "Reply" : draft.isForward ? "Forward" : "New email" }
+    private var bodyPrompt: String { draft.isReply ? "Write your reply" : draft.isForward ? "Add a message" : "Write your email" }
     private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(Color.opalGrey) }
 
     /// Who it is for and what it is about.
@@ -309,15 +377,21 @@ struct ComposeView: View {
         .background(Color.opalCard, in: .rect(cornerRadius: 18))
     }
 
-    /// The email being answered. What is sent quotes it in the usual way, whatever is showing here.
+    /// The email being answered or forwarded. What is sent quotes it in the usual way, whatever is showing here.
     private var quote: some View {
         let lines = draft.quoted.split(separator: "\n", omittingEmptySubsequences: false)
-        let text = lines.dropFirst().map { $0.hasPrefix("> ") ? $0.dropFirst(2) : $0 }.joined(separator: "\n")
+        // A forwarded email starts with who it was from, and its own words may quote someone.
+        let isForward = draft.isForward, limit = isForward ? 9 : 5
+        let text = lines.dropFirst().map { !isForward && $0.hasPrefix("> ") ? $0.dropFirst(2) : $0 }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 6) {
-            Text(lines.first ?? "").font(.footnote.weight(.semibold))
-            Text(text).font(.subheadline).lineLimit(showsWholeQuote ? nil : 5)
-            if !showsWholeQuote, text.count > 200 || lines.count > 6 {
+            Text(isForward ? "Forwarded email" : lines.first ?? "").font(.footnote.weight(.semibold))
+            Text(text).font(.subheadline).lineLimit(showsWholeQuote ? nil : limit)
+            if !showsWholeQuote, text.count > 200 || lines.count > limit + 1 {
                 Button("Show all") { showsWholeQuote = true }.font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
+            }
+            if draft.original != nil {
+                let isLoading = incoming.items.contains { $0.isPicture && $0.problem == nil }
+                Label(isLoading ? "Getting its pictures…" : "Sent with its original design", systemImage: isLoading ? "arrow.down.circle" : "checkmark.circle").font(.footnote)
             }
         }
         .foregroundStyle(Color.opalGrey)
@@ -330,7 +404,7 @@ struct ComposeView: View {
 
     private func send() {
         // Set before anything else happens, so a second tap can't start a second send.
-        guard !isSending else { return }
+        guard !isSending, isComplete("Send", send) else { return }
         if mayHaveSent {
             failure = Prompt(title: "Send it again?", text: "The last try may have gone through. Look in Sent first, in Gmail or on another device, so it doesn't go twice.", choices: [
                 .init(title: "Not now", role: .cancel), .init(title: "Send again") { mayHaveSent = false; send() },

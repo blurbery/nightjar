@@ -19,7 +19,7 @@ flowchart LR
 ```
 
 - **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore`.
-- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf` and `MailStore`.
+- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`, `HTMLText`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf` and `MailStore`.
 - **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache), `Download` (files) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
 - **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `ComposeView`, `HTMLMessage` and `Style`.
 
@@ -81,6 +81,10 @@ flowchart LR
 - `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently. If there are no plain words either, opening it throws `draftUnreadable`.
 - `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
 - `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, under the same rules for trying again as any other email.
+- `Draft.forward` ([Forward.swift](../OpalMail/Model/Forward.swift)) starts a forward. `quoted` holds the header and the original's words, taken from its HTML by `HTMLText` ([HTMLText.swift](../OpalMail/Model/HTMLText.swift)) if it had no plain text. `original` holds its untouched HTML (`MailMessage.source`) and the pictures it refers to by `cid:`. The only thing changed is a `<meta charset>`, because it is sent as UTF-8.
+- `ForwardedHTML.page(after:)` puts your words, the header and the original in one page with two HTML comments between them. `ForwardedHTML.read(_:)` uses those to take a saved draft apart again. If another app removed them, the draft opens as plain text with the usual warning.
+- A forward with pictures is `multipart/related` around the text and HTML, inside `multipart/mixed` if it has files. Attached emails are sent as `application/octet-stream`, because `message/rfc822` may not be base64.
+- `IncomingFiles` fetches a forward's files one at a time while the write page is open. It checks each size before downloading, and keeps the ones that failed until you try again or leave them out.
 - Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Gmail gives a draft a new message each time it is saved, so `savedMessageID` is checked before every replacement (including each retry) and before sending. A different one throws `draftChanged`, and the write page offers to carry on as a separate email. `deleteDraft(messageID:)` deletes only a draft that still holds that message. `draft(messageID:)` opens a draft only if every piece of it arrived.
 - A conversation's drafts are in `MailThread.drafts`, not `messages`, because Gmail refuses label changes on them.
 - `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.

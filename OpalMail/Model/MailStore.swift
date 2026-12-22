@@ -904,6 +904,21 @@ final class MailStore {
         draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all)
     }
 
+    /// Starts a new conversation with this email's words, design and files in it.
+    func forward(_ message: MailMessage) {
+        guard let openThread, reading?.isOutdated == false, message.unfinished == nil else { return }
+        draft = .forward(message, subject: openThread.subject)
+    }
+
+    /// A file for the email being written.
+    func fetch(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        guard !isStopped else { throw MailError.signInExpired }
+        do { return try await service.attachment(file, of: messageID, progress: progress) } catch {
+            if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
+            throw error
+        }
+    }
+
     func canReplyAll(to message: MailMessage) -> Bool {
         let people = Draft.recipients(replyingTo: message, ownAddress: address)
         return people.to.count + people.others.count > 1

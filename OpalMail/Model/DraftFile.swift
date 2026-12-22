@@ -11,6 +11,8 @@ struct DraftFile: Identifiable, Hashable, Sendable {
     let data: Data
     /// A small version for the screen.
     var preview: Data?
+    /// Set for a picture that a forwarded email's design may refer to.
+    var contentID: String?
 
     /// Gmail takes emails up to 25 MB, and files grow by about a third on the way.
     static let limit = 18_000_000

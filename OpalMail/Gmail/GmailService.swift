@@ -85,7 +85,7 @@ struct GmailService: MailService {
         do { return try await contents(of: file, in: messageID, progress) } catch MailError.server(let code) where Self.isGone(code) && file.attachmentID != nil {
             // Gmail's IDs for files don't last. The email itself never changes, so the same file is in the same place.
             do {
-                let files = try await get(GmailMessage.self, "messages/\(messageID)", [.init(name: "format", value: "full")]).payload?.attachments ?? []
+                let files = try await get(GmailMessage.self, "messages/\(messageID)", [.init(name: "format", value: "full")]).payload.map { $0.attachments + $0.embedded } ?? []
                 guard let same = files.first(where: { ($0.position, $0.name, $0.type, $0.size) == (file.position, file.name, file.type, file.size) }) else { throw MailError.fileUnavailable }
                 return try await contents(of: same, in: messageID, progress)
             } catch MailError.server(let code) where Self.isGone(code) { throw MailError.fileUnavailable }
@@ -189,7 +189,7 @@ struct GmailService: MailService {
             else if let inline = part.body?.data.flatMap(Data.init(base64URL:)) { data = inline }
             else { throw MailError.badResponse }
             let name = (part.filename ?? "").isEmpty ? "Attachment" : part.filename ?? ""
-            files.append(DraftFile(name: name, type: part.mimeType ?? "application/octet-stream", data: data, preview: DraftFile.preview(data)))
+            files.append(DraftFile(name: name, type: part.mimeType ?? "application/octet-stream", data: data, preview: DraftFile.preview(data), contentID: part.header("Content-ID")))
         }
         return try Draft(message, savedID: found, files: files, fetched: fetched)
     }
@@ -198,7 +198,7 @@ struct GmailService: MailService {
     private func post(_ draft: Draft, to path: String, method: String, isRepeatable: Bool) async throws -> Data {
         struct Message: Encodable { var raw: String?, threadId: String? }
         struct Saved: Encodable { let id: String?, message: Message }
-        let raw = draft.files.isEmpty ? Data(draft.encoded.utf8).base64URL : nil, message = Message(raw: raw, threadId: draft.threadID)
+        let raw = draft.files.isEmpty && draft.original?.pictures.isEmpty != false ? Data(draft.encoded.utf8).base64URL : nil, message = Message(raw: raw, threadId: draft.threadID)
         let details = try path.hasPrefix("drafts") ? JSONEncoder().encode(Saved(id: draft.savedID, message: message)) : JSONEncoder().encode(message)
         guard raw == nil else { return try await request(path, method: method, body: details, isRepeatable: isRepeatable) }
         // Sent as it is, not wrapped in JSON, which would make it a third bigger again.

@@ -12,6 +12,8 @@ struct MailAttachment: Identifiable, Hashable, Sendable {
     var attachmentID: String?
     /// Small files can arrive with the email itself, encoded.
     var data: String?
+    /// What a picture inside the email is called there.
+    var contentID: String?
 
     var id: Int { position }
 

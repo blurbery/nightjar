@@ -73,10 +73,10 @@ private let me = SavedSignIn(refreshToken: "saved", address: "me@example.com")
 @Suite(.serialized)
 struct GmailServiceTests {
     private let config = GoogleConfig(clientID: "123-abc.apps.googleusercontent.com")!
-    private static let token = "{\"access_token\":\"fresh\",\"expires_in\":3600}"
+    static let token = "{\"access_token\":\"fresh\",\"expires_in\":3600}"
     private static let photoToken = "{\"access_token\":\"fresh\",\"expires_in\":3600,\"scope\":\"\(GoogleConfig.scope) \(GoogleConfig.photoScope)\"}"
 
-    private func service(token: String = Self.token, _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
+    func service(token: String = Self.token, _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
         let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: token) : handler($0) }
         return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1))
     }
