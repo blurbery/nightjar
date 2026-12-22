@@ -941,6 +941,19 @@ struct MailStoreTests {
         #expect(await service.labels(of: "a0").contains("UNREAD") == false)
     }
 
+    /// Gmail knows best what is unread. This was moved in here, then marked unread on another device.
+    @Test func mailMarkedUnreadElsewhereIsStillMarkedRead() async throws {
+        let service = ControlledService([thread("s", ["INBOX", "CATEGORY_SOCIAL"])]), store = await opened(service, .social)
+        store.move([try find("s", store)], to: .primary)
+        await store.settle()
+        store.show(.primary)
+        await store.settle()
+        await service.setThreads([thread("s", ["INBOX", "CATEGORY_PERSONAL", "UNREAD"])])
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.labels(of: "s0") == ["INBOX", "CATEGORY_PERSONAL"])
+    }
+
     /// Moved out, but search still counts it.
     @Test func mailJustMovedOutIsNotCounted() async throws {
         let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
