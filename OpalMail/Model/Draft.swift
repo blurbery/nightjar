@@ -75,7 +75,7 @@ struct Draft: Identifiable, Codable, Sendable {
         if let inReplyTo { lines.append("In-Reply-To: \(Self.oneLine(inReplyTo))") }
         if let references { lines.append("References: \(Self.oneLine(references))") }
         lines.append("MIME-Version: 1.0")
-        func part(_ type: String, _ text: String) -> [String] { ["Content-Type: \(type); charset=utf-8", "Content-Transfer-Encoding: base64", "", Self.base64(Data(text.utf8))] }
+        func part(_ type: String, _ text: String) -> [String] { ["Content-Type: \(type); charset=utf-8", "Content-Transfer-Encoding: quoted-printable", "", Self.quotedPrintable(text)] }
         var text = part("text/plain", fullBody)
         if let html {
             // Both, so an app that can't show formatting still has the words.
@@ -97,6 +97,36 @@ struct Draft: Identifiable, Codable, Sendable {
             lines += ["--\(edge)", "Content-Type: \(Self.type(file))", "Content-Disposition: attachment; \(Self.fileName(file.name))", "Content-Transfer-Encoding: base64", "", Self.base64(file.data)]
         }
         return (lines + ["--\(edge)--", ""]).joined(separator: "\r\n")
+    }
+
+    /// Words stay readable, as in most email. Base64 would carry them too, but hiding plain words in it is what junk mail
+    /// does, so spam filters count it against an email.
+    static func quotedPrintable(_ text: String) -> String {
+        let bytes = Array(text.utf8), hex = Array("0123456789ABCDEF".utf8)
+        var result: [UInt8] = [], width = 0, index = 0
+        result.reserveCapacity(bytes.count + bytes.count / 8)
+        /// How long the line break here is, if there is one.
+        func lineBreak(at index: Int) -> Int { index >= bytes.count ? 0 : bytes[index] == 10 ? 1 : bytes[index] == 13 && index + 1 < bytes.count && bytes[index + 1] == 10 ? 2 : 0 }
+        while index < bytes.count {
+            let end = lineBreak(at: index), byte = bytes[index]
+            if end > 0 {
+                result += [13, 10]
+                (width, index) = (0, index + end)
+                continue
+            }
+            // Spaces that end a line can be lost on the way.
+            let endsLine = index + 1 == bytes.count || lineBreak(at: index + 1) > 0
+            let isPlain = (33...126).contains(byte) && byte != UInt8(ascii: "=") || (byte == 32 || byte == 9) && !endsLine
+            // No line may pass 76, with the "=" that says it carries on.
+            if width + (isPlain ? 1 : 3) > 75 {
+                result += [UInt8(ascii: "="), 13, 10]
+                width = 0
+            }
+            if isPlain { result.append(byte) } else { result += [UInt8(ascii: "="), hex[Int(byte >> 4)], hex[Int(byte & 15)]] }
+            width += isPlain ? 1 : 3
+            index += 1
+        }
+        return String(decoding: result, as: UTF8.self)
     }
 
     private static func base64(_ data: Data) -> String { data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed]) }

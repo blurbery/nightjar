@@ -48,7 +48,16 @@ struct DraftTests {
         #expect(!lines.contains { $0.hasPrefix("Bcc") || $0.hasPrefix("References") })
         let word = try #require(lines.first { $0.hasPrefix("Subject: ") }?.firstMatch(of: /B\?(.+)\?=/)?.1)
         #expect(String(decoding: Data(base64Encoded: String(word))!, as: UTF8.self) == "Café Bcc: spy@example.com")
-        #expect(String(decoding: Data(base64Encoded: lines.last!)!, as: UTF8.self) == "Olá 👋")
+        #expect(lines.last == "Ol=C3=A1 =F0=9F=91=8B" && String(decoding: unquoted(lines.last!), as: UTF8.self) == "Olá 👋")
+    }
+
+    /// Spam filters count words hidden in base64 against an email, so they are sent as most email is.
+    @Test(arguments: ["Hello", "", "a = b", "ends with space ", "tab\t\nnext \n\n", String(repeating: "long words ", count: 40), String(repeating: "é👋", count: 90), String(repeating: "x", count: 75), String(repeating: "x", count: 76), "\r alone", ".\n--edge\nFrom me"])
+    func wordsAreSentReadably(text: String) {
+        let sent = Draft(to: "a@example.com", body: text).encoded, body = sent[(sent.range(of: "\r\n\r\n")?.upperBound ?? sent.endIndex)...]
+        #expect(sent.contains("Content-Transfer-Encoding: quoted-printable") && !sent.contains("base64"))
+        #expect(body.components(separatedBy: "\r\n").allSatisfy { $0.utf8.count <= 76 && $0.utf8.allSatisfy { $0 == 9 || (32...126).contains($0) } })
+        #expect(String(decoding: unquoted(String(body)), as: UTF8.self) == text.replacing("\n", with: "\r\n"))
     }
 
     @Test func unfinishedAddressesAreFoundAndLeftOut() {
@@ -285,7 +294,7 @@ struct DraftFileTests {
         let parts = text.components(separatedBy: "\r\n--\(edge)")
         #expect(parts.count == 4 && parts[3] == "--\r\n")
         #expect(parts[0].contains("Content-Type: multipart/mixed; boundary=\"\(edge)\""))
-        #expect(parts[1].hasSuffix("\r\n\r\n" + Data("Look".utf8).base64EncodedString()))
+        #expect(parts[1].hasSuffix("\r\n\r\nLook"))
         #expect(parts[2].hasSuffix("\r\n\r\nAQID"))
         #expect(parts[2].contains("filename=\"caf_ _1_ X: y.jpg\"; filename*=UTF-8''caf%C3%A9%20%221%22%20X%3A%20y.jpg\r\n"))
         #expect(!parts[2].contains("\r\nX: y"))
@@ -338,9 +347,9 @@ struct RichTextTests {
         #expect(!draft.encoded.contains("text/html"))
         draft.rich = RichText(paragraphs: [.init(runs: [Run(text: "x", style: .init(isBold: true))])])
         draft.files = [DraftFile(name: "a.jpg", type: "image/jpeg", data: Data([1]))]
-        let text = draft.encoded, html = Data("<div><b>x</b></div><div><br></div><div>On Monday, Sam wrote:</div><div>&gt; hi</div>".utf8).base64EncodedString()
+        let text = draft.encoded, html = "<div><b>x</b></div><div><br></div><div>On Monday, Sam wrote:</div><div>&gt; hi</div>"
         #expect(text.contains("multipart/mixed") && text.contains("multipart/alternative") && text.contains("text/plain"))
-        #expect(text.replacing("\r\n", with: "").contains(html))
+        #expect(text.replacing("=\r\n", with: "").contains(html))
         #expect(text.contains("--opal-text-\(draft.id.uuidString)--\r\n--opal-\(draft.id.uuidString)\r\n"))
     }
 }

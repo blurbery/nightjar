@@ -114,7 +114,7 @@ flowchart LR
 
 ## Writing
 
-- `Draft` ([Draft.swift](../OpalMail/Model/Draft.swift)) holds the email. `body` is always the plain words, and `rich` is a `RichText` only when there is formatting. `encoded` builds the finished email: plain text alone, or plain text and HTML together, with files beside them.
+- `Draft` ([Draft.swift](../OpalMail/Model/Draft.swift)) holds the email. `body` is always the plain words, and `rich` is a `RichText` only when there is formatting. `encoded` builds the finished email: plain text alone, or plain text and HTML together, with files beside them. Words are sent as quoted-printable, which stays readable, because spam filters count words hidden in base64 against an email. Files are base64.
 - `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently. If there are no plain words either, opening it throws `draftUnreadable`.
 - `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
 - `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, under the same rules for trying again as any other email.
