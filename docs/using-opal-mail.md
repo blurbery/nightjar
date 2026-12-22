@@ -67,6 +67,7 @@ Swipe a row in the list for quick actions. You can change the first two in [Sett
 - In **Bin**, tap **Restore** (in the toolbar or by swiping left) to put received emails back in the inbox and your own replies back in **Sent**.
 - In **Spam**, tap **Not spam** to do the same.
 - You can also use **More > Move to** from **Bin** or **Spam** to place a conversation straight into an inbox category (**Primary**, **Social**, **Promotions**, **Updates** or **Forums**).
+- On an open iPhone Duo and iPad, archiving, deleting or restoring the open email opens the next one, unless **After archiving or deleting** in **Settings** says otherwise.
 
 There is no permanent delete button. As noted in the **Bin** and **Spam** headers, Gmail deletes messages in those folders permanently after 30 days.
 
@@ -88,7 +89,7 @@ Press and hold an email to select it. **Mark as read** appears at the top. Selec
 
 - **Stars**: tap the star on any list row or next to the subject of an open conversation to **Add star** or **Remove star**. Tapping a star does not cancel a multi-email selection.
 - **Labels**: open **More > Label as** and choose one of your Gmail labels to add it. Removing or creating labels is not built yet.
-- **Categories**: open **More > Move to** and choose **Primary**, **Social**, **Promotions**, **Updates** or **Forums**.
+- **Categories**: open **More > Move to** and choose **Primary**, **Social**, **Promotions**, **Updates** or **Forums**. **Move to**, **Mark important** and **Report spam** aren't shown for conversations that hold only emails you sent.
 - **Importance**: open **More** and tap **Mark important** or **Mark not important**.
 
 ## Search

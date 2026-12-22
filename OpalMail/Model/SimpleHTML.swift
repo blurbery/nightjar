@@ -8,7 +8,7 @@ enum SimpleHTML {
 
     static func text(_ html: String) -> AttributedString? {
         guard html.utf8.count < 60_000 else { return nil }
-        var result = AttributedString(), line = "", links: [URL?] = [], bold = 0, italic = 0, quote = 0, pendingBreaks = 0
+        var result = AttributedString(), line = "", links: [URL?] = [], lists: [Int?] = [], bold = 0, italic = 0, quote = 0, pendingBreaks = 0
         var rest = html[...]
 
         func flush() {
@@ -59,8 +59,18 @@ enum SimpleHTML {
             case "br": flush(); if !result.characters.isEmpty || pendingBreaks > 0 { pendingBreaks += 1 }
             case "p": newline(2)
             case "blockquote": newline(2); quote = max(0, quote + (isEnd ? -1 : 1))
-            case "li": newline(1); if !isEnd { add("• ") }
-            case "div", "ul", "ol": newline(1)
+            case "li":
+                newline(1)
+                if isEnd { break }
+                if tag.firstMatch(of: /\svalue\s*=/.ignoresCase()) != nil { return nil }
+                // The number so far, or nil in a list with bullets.
+                if let last = lists.last, let number = last { lists[lists.count - 1] = number + 1; add("\(number + 1). ") } else { add("• ") }
+            case "ul", "ol":
+                newline(1)
+                // Numbers that start somewhere else, count down or are letters are left to the web page.
+                if name == "ol", tag.firstMatch(of: /\s(?:start|type|reversed)\b/.ignoresCase()) != nil { return nil }
+                if isEnd { _ = lists.popLast() } else { lists.append(name == "ol" ? 0 : nil) }
+            case "div": newline(1)
             case "a":
                 flush()
                 if isEnd { _ = links.popLast() } else {

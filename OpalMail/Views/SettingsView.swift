@@ -113,7 +113,7 @@ private struct ReadingSettings: View {
             Picker("Load images", selection: $settings.images) { ForEach(ImageLoading.allCases, id: \.self) { Text($0.title) } }
             Toggle("Mark as read when opened", isOn: $settings.marksReadWhenOpened)
         }
-        SettingsSection(note: "For when the list and the email are side by side, as on an open iPhone Duo or iPad. Moving an email or reporting spam does the same. Otherwise you always go back to the list.") {
+        SettingsSection(note: "For when the list and the email are side by side, as on an open iPhone Duo or iPad. Moving, restoring or reporting an email does the same. Otherwise you always go back to the list.") {
             Picker("After archiving or deleting", selection: $settings.afterMoving) { ForEach(AfterMoving.allCases, id: \.self) { Text($0.title) } }
         }
     }

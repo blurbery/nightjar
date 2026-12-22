@@ -26,17 +26,22 @@ struct ActionItems: ToolbarContent {
             if isSelection, let title = store.markReadTitle { Button(title, systemImage: "envelope.open") { withAnimation(.snappy) { store.markSelectedRead() } } } else { readButton }
             Menu("More", systemImage: "ellipsis") {
                 if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
-                Menu("Move to", systemImage: "folder") {
-                    ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { withAnimation(.snappy) { store.move(targets, to: box) } } }
+                let hasReceived = store.hasReceived(targets)
+                if hasReceived {
+                    Menu("Move to", systemImage: "folder") {
+                        ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { withAnimation(.snappy) { store.move(targets, to: box) } } }
+                    }
                 }
                 if !store.labels.isEmpty {
                     Menu("Label as", systemImage: "tag") {
                         ForEach(store.labels) { label in Button(label.name) { store.addLabel(label, to: targets) } }
                     }
                 }
-                let important = targets.contains(where: \.isImportant)
-                Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, targets) }
-                if box != .spam && box != .bin { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
+                if hasReceived {
+                    let important = targets.contains(where: \.isImportant)
+                    Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, targets) }
+                }
+                if hasReceived, box != .spam, box != .bin { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
             }
         }
     }
