@@ -57,6 +57,9 @@ private struct CompactLayout: View {
             ThreadListView(store: store, session: session, isWide: false) { withAnimation(.snappy) { showsMenu = true } }
                 .navigationDestination(for: String.self) { id in ThreadView(store: store, isWide: false).id(id) }
         }
+        // Folding while choosing emails: the choice is what matters now, not the email that was open beside it.
+        .onAppear { if store.isSelecting { store.closeThread() } }
+        .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
         .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, session: session, onPick: close) } }
     }
@@ -64,7 +67,7 @@ private struct CompactLayout: View {
     private func close() { withAnimation(.snappy) { showsMenu = false } }
 
     private var path: Binding<[String]> {
-        Binding { store.openThread.map { [$0.id] } ?? [] } set: { if $0.isEmpty { store.closeThread() } }
+        Binding { store.isSelecting ? [] : store.openThread.map { [$0.id] } ?? [] } set: { if $0.isEmpty { store.closeThread() } }
     }
 }
 
@@ -102,7 +105,7 @@ private struct WideLayout: View {
     @ViewBuilder private var detail: some View {
         if store.isSelecting {
             ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
-                .toolbar { ActionItems(store: store, placement: .topBarTrailing) }
+                .toolbar { ActionItems(store: store, targets: store.selectedThreads, placement: .topBarTrailing) }
         } else if let thread = store.openThread {
             ThreadView(store: store, isWide: true).id(thread.id)
         } else {

@@ -14,7 +14,16 @@ actor Gate {
         arrivals += 1
         if !isOpen { await withCheckedContinuation { waiting.append($0) } }
     }
-    func waitForArrival(_ count: Int = 1) async { while arrivals < count { try? await Task.sleep(for: .milliseconds(2)) } }
+    func waitForArrival(_ count: Int = 1) async { await eventually { self.arrivals >= count } }
+}
+
+/// Waits for something to become true, for up to 5 seconds, so a broken app fails a test instead of hanging it.
+func eventually(isolation: isolated (any Actor)? = #isolation, _ condition: () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+    for _ in 0..<2500 {
+        if await condition() { return }
+        try? await Task.sleep(for: .milliseconds(2))
+    }
+    Issue.record("Timed out", sourceLocation: sourceLocation)
 }
 
 /// A mailbox whose replies can be delayed or refused.
@@ -24,12 +33,20 @@ actor ControlledService: MailService {
     private(set) var changes = 0
     let listing = Gate(), changing = Gate(), sending = Gate()
     private var failures: [Int: MailError] = [:]
+    /// Changes that work, but whose answer is lost.
+    private var lostAnswers: Set<Int> = []
+    private var isOffline = false
+    private var details: [String: [MailMessage]] = [:]
     private var messageError: MailError?
     private var pageError: MailError?
     private var pageSize = 100
 
     init(_ threads: [MailThread]) { self.threads = threads }
-    func failChange(_ number: Int, with error: MailError = .server(500)) { failures[number] = error }
+    func failChange(_ number: Int, with error: MailError = .server(400)) { failures[number] = error }
+    func loseAnswer(to number: Int) { lostAnswers.insert(number) }
+    func setOffline(_ offline: Bool) { isOffline = offline }
+    func setThreads(_ new: [MailThread]) { threads = new }
+    func setMessages(_ messages: [MailMessage], in id: String) { details[id] = messages }
     func failMessages(_ error: MailError?) { messageError = error }
     func page(size: Int, error: MailError?) { pageSize = size; pageError = error }
     func labels(of id: String) -> Set<String> { threads.flatMap(\.messages).first { $0.id == id }?.labels ?? [] }
@@ -46,17 +63,21 @@ actor ControlledService: MailService {
     func search(_ text: String, pageToken: String?) -> ThreadPage { ThreadPage(threads: threads.filter { $0.subject.contains(text) }) }
     func messages(in threadID: String) throws -> [MailMessage] {
         if let messageError { throw messageError }
-        return [MailMessage(id: threadID, from: MailContact(name: "A", address: "a@example.com"), date: .now)]
+        if let messages = details[threadID] { return messages }
+        guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.server(404) }
+        return thread.messages.map { MailMessage(id: $0.id, from: MailContact(name: "A", address: "a@example.com"), date: .now) }
     }
     func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unreadMessageIDs(in: mailbox).count) }
     func unreadMessageIDs(in mailbox: Mailbox) -> [String] { threads.flatMap(\.messages).filter { mailbox.contains($0) && $0.has(GmailLabel.unread) }.map(\.id) }
     func modify(messageIDs: [String], change: LabelChange) async throws {
+        if isOffline { throw MailError.offline }
         changes += 1
         let number = changes
         await changing.pass()
         if let error = failures[number] { throw error }
         #expect(messageIDs.count <= 1000)
         for index in threads.indices { _ = threads[index].apply([LabelEdit(messageIDs: Set(messageIDs), change: change)]) }
+        if lostAnswers.contains(number) { throw MailError.noAnswer }
     }
     func send(_ draft: Draft) async throws { sent += 1; await sending.pass() }
 }
@@ -70,7 +91,7 @@ struct MailStoreTests {
         MailThread(id: id, sender: id, subject: id, snippet: "", date: .now, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
     }
     private func opened(_ service: any MailService, _ mailbox: Mailbox = .primary) async -> MailStore {
-        let store = MailStore(service: service)
+        let store = MailStore(service: service, retryDelay: .seconds(600))
         await store.start()
         if mailbox != .primary { store.show(mailbox) }
         await store.settle()
@@ -98,15 +119,13 @@ struct MailStoreTests {
             store.toggleSelection(before[0])
             store.toggleSelectAll()
             #expect(store.allSelected)
-            act(store)(store.targets)
+            act(store)(store.selectedThreads)
             #expect(store.threads.isEmpty && !store.isSelecting)
             await store.settle()
             await store.refresh()
             #expect(store.threads.isEmpty)
             store.toast?.undo?()
-            #expect(store.threads.isEmpty == false || store.isLoading == false)
             await store.settle()
-            await store.refresh()
             #expect(store.threads == before)
         }
     }
@@ -137,7 +156,7 @@ struct MailStoreTests {
         async let refresh: Void = store.refresh()
         await service.listing.waitForArrival(2)
         store.archive([try find("a", store)])
-        while await service.labels(of: "a0").contains("INBOX") { try await Task.sleep(for: .milliseconds(2)) }
+        await eventually { await !service.labels(of: "a0").contains("INBOX") }
         await service.listing.open()
         await refresh
         await store.settle()
@@ -185,6 +204,95 @@ struct MailStoreTests {
         #expect(ids(store) == ["a"] && store.toast?.undo == nil)
     }
 
+    @Test func newestRequestWinsOverAnUndo() async throws {
+        let service = ControlledService([thread("a", unread)])
+        let store = await opened(service)
+        await service.changing.close()
+        store.setRead(true, [try find("a", store)])
+        await service.changing.waitForArrival()
+        store.toast?.undo?()
+        #expect(store.threads[0].isUnread)
+        store.setRead(true, [try find("a", store)])
+        await service.changing.open()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(!store.threads[0].isUnread)
+    }
+
+    @Test func undoReversesWhatReallyHappenedAfterAFailure() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service, .inbox)
+        await service.failChange(1)
+        await service.changing.close()
+        store.move([try find("a", store)], to: .social)
+        store.move([try find("a", store)], to: .updates)
+        let undo = store.toast?.undo
+        await service.changing.open()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == ["INBOX", "CATEGORY_UPDATES"])
+        undo?()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+    }
+
+    @Test func lostAnswerIsSentAgain() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.loseAnswer(to: 1)
+        store.archive([try find("a", store)])
+        let undo = store.toast?.undo
+        await store.settle()
+        #expect(store.waitingChanges == 1 && store.threads.isEmpty)
+        await store.refresh()
+        await store.settle()
+        #expect(store.waitingChanges == 0)
+        #expect(await service.changes == 2)
+        undo?()
+        await store.settle()
+        #expect(ids(store) == ["a"])
+        #expect(await service.labels(of: "a0") == inbox)
+    }
+
+    @Test func undoWorksEvenIfTheAnswerWasLost() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.loseAnswer(to: 1)
+        store.archive([try find("a", store)])
+        await store.settle()
+        #expect(await service.labels(of: "a0") == ["CATEGORY_PERSONAL"])
+        store.toast?.undo?()
+        await store.settle()
+        #expect(ids(store) == ["a"] && store.waitingChanges == 0)
+        #expect(await service.labels(of: "a0") == inbox)
+    }
+
+    @Test func changesMadeOfflineAreSentLaterInOrder() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
+        let store = await opened(service)
+        await service.setOffline(true)
+        store.setRead(true, [try find("a", store)])
+        store.archive([try find("a", store)])
+        store.bin([try find("b", store)])
+        await store.settle()
+        #expect(store.waitingChanges == 3 && store.threads.isEmpty && store.toast?.undo != nil)
+        await service.setOffline(false)
+        await store.refresh()
+        await store.settle()
+        #expect(store.waitingChanges == 0 && store.threads.isEmpty)
+        #expect(await service.labels(of: "a0") == ["CATEGORY_PERSONAL"])
+        #expect(await service.labels(of: "b0") == ["CATEGORY_PERSONAL", "UNREAD", "TRASH"])
+    }
+
+    @Test func serverTroubleDoesNotBlockForEver() async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox)])
+        let store = await opened(service)
+        for number in 1...4 { await service.failChange(number, with: .server(500)) }
+        store.archive([try find("a", store)])
+        store.archive([try find("b", store)])
+        for _ in 0..<4 { await store.refresh(); await store.settle() }
+        #expect(ids(store) == ["a"] && store.waitingChanges == 0)
+    }
+
     // MARK: Mark all read
 
     @Test func markAllReadKeepsToTheViewItWasPressedIn() async throws {
@@ -208,6 +316,10 @@ struct MailStoreTests {
         await store.settle()
         #expect(await service.unreadMessageIDs(in: .primary).count == 500)
         #expect(store.toast?.text.hasPrefix("Only 1000 messages") == true)
+        await service.listing.close()
+        async let failing: Void = store.refresh()
+        await service.listing.open()
+        await failing
         store.toast?.undo?()
         await store.settle()
         #expect(await service.unreadMessageIDs(in: .primary).count == 1500)
@@ -258,12 +370,97 @@ struct MailStoreTests {
         #expect(store.unread?.value == 1)
     }
 
+    @Test func draftsAndTheEmailsAroundThemAreLeftAlone() async throws {
+        let service = ControlledService([thread("a", unread)])
+        await service.setMessages([MailMessage(id: "a0", from: .unknown, date: .now), MailMessage(id: "d", from: .unknown, date: .now, isDraft: true)], in: "a")
+        let store = await opened(service)
+        // Gmail lists the conversation under Drafts because of a draft that isn't among its messages here.
+        await service.setThreads([thread("a", unread.union(["DRAFT"]))])
+        store.show(.drafts)
+        await store.settle()
+        let row = try find("a", store)
+        store.bin([row])
+        store.open(row)
+        await store.settle()
+        #expect(store.reading?.messages?.map(\.id) == ["d"])
+        #expect(await service.changes == 0)
+    }
+
+    @Test func starsInBinAreLeftAlone() async throws {
+        let service = ControlledService([thread("a", inbox.union(["STARRED"]), ["TRASH", "STARRED"])])
+        let store = await opened(service)
+        store.toggleStar(try find("a", store))
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == ["TRASH", "STARRED"])
+    }
+
+    @Test func searchingDoesNotWidenActionsOnAnOpenEmail() async throws {
+        let service = ControlledService([thread("a", ["TRASH", "CATEGORY_PERSONAL"], inbox)])
+        let store = await opened(service, .bin)
+        store.open(try find("a", store))
+        await store.settle()
+        store.search("zzz")
+        store.move([try #require(store.openThread)], to: .social)
+        await store.settle()
+        #expect(await service.labels(of: "a0") == ["INBOX", "CATEGORY_SOCIAL"])
+        #expect(await service.labels(of: "a1") == inbox)
+    }
+
+    @Test func unreadMailInBinDoesNotMakeAnInboxRowBold() async throws {
+        let store = await opened(ControlledService([thread("a", inbox, ["TRASH", "UNREAD"])]))
+        #expect(try !find("a", store).isUnread)
+    }
+
     // MARK: Reading, searching, signing in, sending
+
+    @Test func newEmailInTheOpenConversationAppears() async throws {
+        let service = ControlledService([thread("a", unread)])
+        let store = await opened(service)
+        store.open(try find("a", store))
+        await store.settle()
+        await service.setThreads([thread("a", inbox, unread)])
+        await store.refresh()
+        await store.settle()
+        #expect(store.reading?.messages?.map(\.id) == ["a0", "a1"])
+        #expect(await service.labels(of: "a1") == inbox)
+    }
+
+    @Test func onlyEmailsThatArrivedAreMarkedRead() async throws {
+        let service = ControlledService([thread("a", unread, unread)])
+        await service.setMessages([MailMessage(id: "a0", from: .unknown, date: .now)], in: "a")
+        let store = await opened(service)
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == unread)
+    }
+
+    @Test func readingAndStarringKeepTheSelection() async throws {
+        let store = await opened(ControlledService([thread("a", unread), thread("b", inbox)]))
+        store.open(try find("a", store))
+        store.toggleSelection(try find("b", store))
+        await store.settle()
+        store.toggleStar(try find("a", store))
+        await store.settle()
+        #expect(store.isSelecting && store.selectedThreads.map(\.id) == ["b"])
+    }
+
+    @Test func loadingCarriesOnWhenEverythingShownIsArchived() async {
+        let service = ControlledService((0..<5).map { thread("t\($0)-", inbox) })
+        await service.page(size: 3, error: nil)
+        let store = await opened(service)
+        store.archive(store.threads)
+        #expect(store.threads.isEmpty && store.hasMore)
+        await store.loadMore()
+        #expect(!store.threads.isEmpty)
+        await store.settle()
+    }
 
     @Test func onlyMarksReadOnceItHasLoaded() async throws {
         let service = ControlledService([thread("a", unread)])
         let store = await opened(service)
-        await service.failMessages(.server(500))
+        await service.failMessages(.badResponse)
         store.open(try find("a", store))
         await store.settle()
         #expect(store.reading?.errorText != nil && store.openThread?.isUnread == true)
@@ -280,9 +477,11 @@ struct MailStoreTests {
         await service.failChange(1, with: .signInExpired)
         store.archive(store.threads)
         await store.settle()
-        #expect(store.needsSignIn && ids(store) == ["a"])
-        store.signedInAgain()
-        #expect(!store.needsSignIn)
+        #expect(store.needsSignIn && store.waitingChanges == 1)
+        store.signedInAgain(using: service)
+        await store.settle()
+        #expect(!store.needsSignIn && store.threads.isEmpty)
+        #expect(await !service.labels(of: "a0").contains("INBOX"))
     }
 
     @Test func failedPagingCanBeRetried() async {
@@ -312,11 +511,13 @@ struct MailStoreTests {
         let service = ControlledService([]), draft = Draft(to: "a@example.com")
         let store = await opened(service)
         await service.sending.close()
-        async let first: Void = store.send(draft)
+        let first = Task { try await store.send(draft) }
         await service.sending.waitForArrival()
-        try await store.send(draft)
+        let second = Task { try await store.send(draft) }
+        try await Task.sleep(for: .milliseconds(50))
         await service.sending.open()
-        try await first
+        try await first.value
+        try await second.value
         #expect(await service.sent == 1)
     }
 }

@@ -41,10 +41,11 @@ struct ThreadView: View {
             .padding(.leading, 22)
             .padding(.trailing, dockEdge == nil ? 22 : 11)
         }
+        .overlay(alignment: .bottom) { if !isWide { ToastView(store: store).padding(.bottom, 12) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            ActionItems(store: store, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar)
+            ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar)
             if !isWide, let last = store.reading?.messages?.last {
                 if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
                 ToolbarItem(placement: .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }

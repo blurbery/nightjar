@@ -40,8 +40,7 @@ struct MailThread: Identifiable, Hashable, Sendable {
         var changed = false
         for edit in edits {
             for index in messages.indices where edit.messageIDs.contains(messages[index].id) {
-                messages[index].labels.subtract(edit.change.remove)
-                messages[index].labels.formUnion(edit.change.add)
+                messages[index].labels = edit.change.applied(to: messages[index].labels)
                 changed = true
             }
         }
@@ -55,6 +54,7 @@ struct LabelChange: Hashable, Sendable {
 
     /// Leaves out anything already true of these labels, so undo restores only what really changed.
     func effective(on labels: Set<String>) -> LabelChange { LabelChange(add: add.subtracting(labels), remove: remove.intersection(labels)) }
+    func applied(to labels: Set<String>) -> Set<String> { labels.subtracting(remove).union(add) }
     var inverse: LabelChange { LabelChange(add: remove, remove: add) }
     var isEmpty: Bool { add.isEmpty && remove.isEmpty }
 }
@@ -93,6 +93,11 @@ struct MailMessage: Identifiable, Hashable, Sendable {
     var attachments: [MailAttachment] = []
     var messageID: String?
     var references: String?
+    var isDraft = false
+    /// The sender asked for replies somewhere Opal Mail can't read, so a reply mustn't guess.
+    var unreadableReplyTo: String?
+    /// Someone in To or Cc couldn't be read, so "Reply all" would miss them.
+    var hasUnreadableRecipients = false
 }
 
 struct ThreadPage: Sendable {

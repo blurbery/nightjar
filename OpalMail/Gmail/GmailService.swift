@@ -49,13 +49,13 @@ struct GmailService: MailService {
     }
 
     func messages(in threadID: String) async throws -> [MailMessage] {
-        let all = try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? []
-        let real = all.filter { !$0.isDraft }
         var messages: [MailMessage] = []
-        for message in real.isEmpty ? all : real {
+        for message in try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? [] {
             var fetched: [String: Data] = [:]
             for id in message.payload?.missingBodyIDs ?? [] {
-                fetched[id] = try await get(AttachmentBody.self, "messages/\(message.id)/attachments/\(id)").data.flatMap(Data.init(base64URL:))
+                // Better to say it couldn't load than to show a blank email and mark it read.
+                guard let data = try await get(AttachmentBody.self, "messages/\(message.id)/attachments/\(id)").data.flatMap(Data.init(base64URL:)), !data.isEmpty else { throw MailError.badResponse }
+                fetched[id] = data
             }
             messages.append(MailMessage(message, fetched: fetched))
         }
@@ -155,7 +155,14 @@ struct GmailService: MailService {
             let data: Data, response: URLResponse
             do { (data, response) = try await session.data(for: request) }
             catch let error as URLError where error.neverConnected { throw MailError.offline }
+            catch let error as URLError where error.code == .cancelled { throw isRepeatable ? CancellationError() : MailError.maybeSent }
             catch where !isRepeatable { throw MailError.maybeSent }
+            catch {
+                guard waits < 2 else { throw MailError.noAnswer }
+                try await Task.sleep(for: retryDelay * (1 << waits))
+                waits += 1
+                continue
+            }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if (200..<300).contains(status) { return data }
             let reason = String(decoding: data, as: UTF8.self)

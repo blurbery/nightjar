@@ -48,32 +48,37 @@ struct GmailPart: Decodable {
     private var isBody: Bool { !isMultipart && !isFile && (type == "text/plain" || type == "text/html") }
 
     /// Every part of this message, without looking inside emails attached to it.
-    private var all: [GmailPart] { [self] + (isMultipart ? parts ?? [] : []).flatMap(\.all) }
+    private var all: [GmailPart] { [self] + (isMultipart && !isFile ? parts ?? [] : []).flatMap(\.all) }
 
     /// Long bodies that Gmail stores separately and must be asked for.
     var missingBodyIDs: [String] { all.filter { $0.isBody && ($0.body?.data ?? "").isEmpty }.compactMap { $0.body?.attachmentId } }
 
     var attachments: [MailAttachment] {
-        all.filter { $0.isFile && !$0.isMultipart }.map { part in
+        all.filter(\.isFile).map { part in
             MailAttachment(name: (part.filename ?? "").isEmpty ? (part.type == "message/rfc822" ? "Attached email" : "Attachment") : part.filename ?? "", size: part.body?.size ?? 0)
         }
     }
 
     /// The message itself as plain text and, if it has any, HTML. `fetched` holds bodies that had to be asked for.
     func content(fetched: [String: Data] = [:]) -> (text: String?, html: String?) {
-        let segments = segments(fetched)
+        Self.join(segments(fetched))
+    }
+
+    private static func join(_ segments: [(text: String?, html: String?)]) -> (text: String?, html: String?) {
         let texts = segments.compactMap(\.text)
-        let html = segments.contains { $0.html != nil } ? segments.map { $0.html ?? Self.paragraph($0.text ?? "") }.joined() : nil
+        let html = segments.contains { $0.html != nil } ? segments.map { $0.html ?? paragraph($0.text ?? "") }.joined() : nil
         return (texts.isEmpty ? nil : texts.joined(separator: "\n\n"), html)
     }
 
     /// The readable pieces in order. Alternatives are one piece in two formats; anything else is several pieces.
     private func segments(_ fetched: [String: Data]) -> [(text: String?, html: String?)] {
         if isMultipart {
-            let inner = (parts ?? []).flatMap { $0.segments(fetched) }
-            guard type == "multipart/alternative", inner.count > 1 else { return inner }
-            let text = inner.compactMap(\.text), html = inner.compactMap(\.html)
-            return [(text.isEmpty ? nil : text.joined(separator: "\n\n"), html.isEmpty ? nil : html.joined())]
+            guard !isFile else { return [] }
+            guard type == "multipart/alternative" else { return (parts ?? []).flatMap { $0.segments(fetched) } }
+            // The same message in several formats, simplest first. Use one of each, never all of them.
+            let choices = (parts ?? []).map { Self.join($0.segments(fetched)) }
+            let html = choices.last { $0.html != nil }?.html, text = choices.first { $0.text != nil }?.text
+            return html == nil && text == nil ? [] : [(text, html)]
         }
         guard isBody, let text = decoded(fetched) else { return [] }
         return [type == "text/html" ? (nil, text) : (text, nil)]
@@ -84,7 +89,8 @@ struct GmailPart: Decodable {
     }
 
     private func decoded(_ fetched: [String: Data]) -> String? {
-        let data = body?.data.flatMap(Data.init(base64URL:)) ?? body?.attachmentId.flatMap { fetched[$0] }
+        let inline = body?.data.flatMap { $0.isEmpty ? nil : Data(base64URL: $0) }
+        let data = inline ?? body?.attachmentId.flatMap { fetched[$0] }
         guard let data, !data.isEmpty else { return nil }
         let charset = header("Content-Type")?.firstMatch(of: /charset="?([^";\s]+)/.ignoresCase()).map { String($0.1) }
         func declared() -> String? {
@@ -134,9 +140,11 @@ extension MailThread {
 extension MailMessage {
     init(_ message: GmailMessage, fetched: [String: Data] = [:]) {
         let content = message.payload?.content(fetched: fetched)
-        self.init(id: message.id, from: MailContact.list(message.header("From")).first ?? .unknown, to: MailContact.list(message.header("To")),
-                  cc: MailContact.list(message.header("Cc")), replyTo: MailContact.list(message.header("Reply-To")), date: message.date,
+        let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), replyTo = MailContact.parse(message.header("Reply-To"))
+        self.init(id: message.id, from: MailContact.list(message.header("From")).first ?? .unknown, to: to.contacts,
+                  cc: cc.contacts, replyTo: replyTo.contacts, date: message.date,
                   snippet: (message.snippet ?? "").unescapingHTML, text: content?.text, html: content?.html, attachments: message.payload?.attachments ?? [],
-                  messageID: message.header("Message-ID"), references: message.header("References"))
+                  messageID: message.header("Message-ID"), references: message.header("References"), isDraft: message.isDraft,
+                  unreadableReplyTo: replyTo.isComplete ? nil : message.header("Reply-To"), hasUnreadableRecipients: !to.isComplete || !cc.isComplete)
     }
 }

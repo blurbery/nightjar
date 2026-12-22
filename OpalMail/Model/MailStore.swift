@@ -23,15 +23,19 @@ final class Reading {
 ///
 /// It keeps what Gmail last said (`base`) apart from the changes you have made (`operations`), and shows one laid
 /// over the other. So a slow reply can't bring back something you archived, a failed change disappears without
-/// disturbing the others, and undo reverses only what Gmail confirmed.
+/// disturbing the others, and undo reverses only what really changed.
+///
+/// A label change is safe to repeat. When Gmail doesn't answer, the change waits and is sent again, because it may
+/// or may not have gone through. Only a clear refusal makes the app give up on it.
 @MainActor @Observable
 final class MailStore {
-    private(set) var address = ""
+    private(set) var address: String
     private(set) var labels: [UserLabel] = []
     private(set) var mailbox: Mailbox = .primary
     private(set) var threads: [MailThread] = []
     private(set) var counts: [Mailbox: UnreadCount] = [:]
     private(set) var isLoading = false
+    private(set) var hasMore = false
     private(set) var errorText: String?
     private(set) var loadMoreFailed = false
     private(set) var activeSearch: String?
@@ -40,20 +44,31 @@ final class MailStore {
     private(set) var isSelecting = false
     private(set) var selection: Set<String> = []
     private(set) var isMarkingAllRead = false
+    /// Changes held back until Gmail can be reached again.
+    private(set) var waitingChanges = 0
     var needsSignIn = false
     var searchText = ""
     var isSearching = false
     var toast: Toast?
     var draft: Draft?
 
-    /// A change on its way to Gmail.
+    /// What you asked for, on its way to Gmail. It says how things should end up, not what differs right now,
+    /// so it still means the same thing if an earlier change fails.
     private struct Operation {
+        enum Kind { case change, undo, markAllRead(Mailbox) }
         let id: Int
-        var edits: [LabelEdit]
-        /// Set for "Mark all read": the messages are looked up when its turn comes, in the view that was showing.
-        var markAllReadIn: Mailbox?
-        var isUndo = false
+        let kind: Kind
+        var steps: [LabelEdit]
+        /// Messages finished so far in each step, for carrying on after an interruption.
+        var sent: [Int: Set<String>] = [:]
+        var applied: [LabelEdit] = []
+        /// Sent, but Gmail never answered, so it may have gone through.
+        var uncertain: [LabelEdit] = []
         var isCancelled = false
+        var serverErrors = 0
+
+        var isMarkAllRead: Bool { if case .markAllRead = kind { true } else { false } }
+        var isUndo: Bool { if case .undo = kind { true } else { false } }
     }
 
     private struct Entry {
@@ -62,34 +77,46 @@ final class MailStore {
         var isChanged = false
     }
 
-    @ObservationIgnored private let service: any MailService
+    private struct Confirmed { let number: Int, edits: [LabelEdit], unread: [Mailbox: Int] }
+
+    @ObservationIgnored private var service: any MailService
+    @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var base: [Entry] = []
     @ObservationIgnored private var openBase: Entry?
+    /// The view the open conversation came from, which decides what its actions touch even if you start a search.
+    @ObservationIgnored private var openScope: Mailbox = .primary
     @ObservationIgnored private var baseCounts: [Mailbox: (count: UnreadCount, asOf: Int)] = [:]
+    /// Every message's labels as Gmail last confirmed them, in any view.
+    @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
     @ObservationIgnored private var operations: [Operation] = []
     /// Changes Gmail has confirmed, kept for a while because a reply requested earlier won't include them.
-    @ObservationIgnored private var confirmed: [(number: Int, edits: [LabelEdit], unread: [Mailbox: Int])] = []
+    @ObservationIgnored private var confirmed: [Confirmed] = []
     @ObservationIgnored private var confirmedCount = 0
     /// What each finished change really did, for its Undo.
     @ObservationIgnored private var applied: [Int: [LabelEdit]] = [:]
     @ObservationIgnored private var nextOperationID = 0
-    @ObservationIgnored private var nextPageToken: String?
+    @ObservationIgnored private var nextPageToken: String? { didSet { hasMore = nextPageToken != nil } }
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var countTask: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var runner: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var sendingDrafts: Set<UUID> = []
 
-    init(service: any MailService) { self.service = service }
+    init(service: any MailService, address: String = "", retryDelay: Duration = .seconds(15)) {
+        self.service = service
+        self.address = address
+        self.retryDelay = retryDelay
+    }
 
     var allSelected: Bool { !threads.isEmpty && selection.count == threads.count }
     var unread: UnreadCount? { counts[mailbox] }
+    var selectedThreads: [MailThread] { threads.filter { selection.contains($0.id) } }
 
-    /// What the action buttons apply to: the selection, or the open conversation.
-    var targets: [MailThread] {
-        isSelecting ? threads.filter { selection.contains($0.id) } : openThread.map { [$0] } ?? []
-    }
+    /// Search results span the whole mailbox, so they follow the same rules as All mail.
+    private var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
 
     // MARK: Loading
 
@@ -105,10 +132,11 @@ final class MailStore {
         } catch { report(error) }
     }
 
-    /// Stops everything, when signing out.
+    /// Stops everything, when signing out or changing account.
     func stop() {
+        isStopped = true
         generation += 1
-        [loadTask, countTask, readTask, runner].forEach { $0?.cancel() }
+        [loadTask, countTask, readTask, runner, retry].forEach { $0?.cancel() }
         operations = []
     }
 
@@ -156,7 +184,9 @@ final class MailStore {
     }
 
     func refresh() async {
-        if address.isEmpty { await loadAccount() }
+        guard !isStopped else { return }
+        resume()
+        if labels.isEmpty || address.isEmpty { await loadAccount() }
         await startLoading().value
         await countTask?.value
     }
@@ -166,11 +196,12 @@ final class MailStore {
         do {
             let page = try await page(after: nil)
             guard current == generation else { return }
+            guard remembersChanges(since: asOf) else { startLoading(); return }
             base = entries(page.threads, asOf: asOf)
-            if let open = openBase, let fresh = base.first(where: { $0.thread.id == open.thread.id }) { openBase = fresh }
             nextPageToken = page.nextPageToken
             errorText = nil
             loadMoreFailed = false
+            if let open = openBase, let fresh = base.first(where: { $0.thread.id == open.thread.id }) { updateOpen(fresh) }
             rebuild()
         } catch {
             guard current == generation else { return }
@@ -194,8 +225,11 @@ final class MailStore {
             rebuild()
         } catch {
             guard current == generation else { return }
-            loadMoreFailed = true
-            report(error)
+            // Scrolling away cancels the request. It starts again when the end comes back into view.
+            if !Self.isCancellation(error) {
+                loadMoreFailed = true
+                report(error)
+            }
         }
         isLoading = false
     }
@@ -205,14 +239,24 @@ final class MailStore {
         return try await service.threads(in: mailbox, pageToken: token)
     }
 
+    private func remembersChanges(since number: Int) -> Bool { number >= (confirmed.first?.number ?? 1) - 1 }
+
     /// Brings a reply up to date with changes confirmed after it was requested.
     private func entries(_ threads: [MailThread], asOf: Int) -> [Entry] {
         let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits)
         return threads.map { thread in
             var entry = Entry(thread: thread)
             entry.isChanged = entry.thread.apply(later)
+            for message in entry.thread.messages { confirmedLabels[message.id] = message.labels }
             return entry
         }
+    }
+
+    /// Takes in news about the open conversation, and fetches any email that has just arrived in it.
+    private func updateOpen(_ fresh: Entry) {
+        openBase = fresh
+        guard let shown = reading?.messages, openScope != .drafts else { return }
+        if Set(shown.filter { !$0.isDraft }.map(\.id)) != Set(fresh.thread.messages.map(\.id)) { loadMessages() }
     }
 
     private func refreshCounts() {
@@ -220,7 +264,9 @@ final class MailStore {
         countTask = Task { [service] in
             for box in Set(Mailbox.main + [mailbox]) {
                 let asOf = confirmedCount
-                guard let count = try? await service.unreadCount(in: box), !Task.isCancelled else { continue }
+                let count = try? await service.unreadCount(in: box)
+                guard !Task.isCancelled else { return }
+                guard let count, remembersChanges(since: asOf) else { continue }
                 baseCounts[box] = (count, asOf)
                 rebuildCounts()
             }
@@ -229,31 +275,32 @@ final class MailStore {
 
     // MARK: What is shown
 
-    private var pendingEdits: [LabelEdit] { operations.filter { !$0.isCancelled }.flatMap(\.edits) }
+    private var pendingEdits: [LabelEdit] { operations.filter { !$0.isCancelled }.flatMap(\.steps) }
 
     private func rebuild() {
         let edits = pendingEdits
-        threads = base.compactMap { visible($0, edits) }
+        threads = base.compactMap { visible($0, edits, in: scope) }
         selection.formIntersection(threads.map(\.id))
         if isSelecting && selection.isEmpty { isSelecting = false }
-        openThread = openBase.flatMap { visible($0, edits) }
-        if openThread == nil { closeThread() }
+        openThread = openBase.flatMap { visible($0, edits, in: openScope) }
+        if openThread == nil, reading != nil { closeThread() }
         rebuildCounts()
     }
 
     /// A conversation stays listed after a read, star or label change, and leaves when it no longer belongs here.
-    private func visible(_ entry: Entry, _ edits: [LabelEdit]) -> MailThread? {
+    private func visible(_ entry: Entry, _ edits: [LabelEdit], in box: Mailbox) -> MailThread? {
         var thread = entry.thread
-        guard thread.apply(edits) || entry.isChanged else { return thread }
-        return (activeSearch == nil ? mailbox : .allMail).contains(thread) ? thread : nil
+        if thread.apply(edits) || entry.isChanged, !box.contains(thread) { return nil }
+        return box.scoped(thread)
     }
 
     private func rebuildCounts() {
+        let pending = unreadDelta(pendingEdits)
         for (box, base) in baseCounts {
             var count = base.count
             if !count.hasMore {
                 count.value += confirmed.filter { $0.number > base.asOf }.reduce(0) { $0 + ($1.unread[box] ?? 0) }
-                count.value = max(0, count.value + (unreadDelta(pendingEdits)[box] ?? 0))
+                count.value = max(0, count.value + (pending[box] ?? 0))
             }
             counts[box] = count
         }
@@ -261,30 +308,32 @@ final class MailStore {
 
     /// How edits change the unread totals, counting messages as Gmail does.
     private func unreadDelta(_ edits: [LabelEdit]) -> [Mailbox: Int] {
-        var known: [String: MessageRef] = [:]
-        for message in base.flatMap(\.thread.messages) + (openBase?.thread.messages ?? []) { known[message.id] = message }
         var delta: [Mailbox: Int] = [:]
-        for message in known.values {
-            var after = MailThread(id: "", sender: "", subject: "", snippet: "", date: .distantPast, messages: [message])
-            guard after.apply(edits), let changed = after.messages.first else { continue }
+        for id in edits.reduce(into: Set<String>(), { $0.formUnion($1.messageIDs) }) {
+            guard let labels = confirmedLabels[id] else { continue }
+            let before = MessageRef(id: id, labels: labels)
+            let after = MessageRef(id: id, labels: edits.reduce(labels) { $1.messageIDs.contains(id) ? $1.change.applied(to: $0) : $0 })
             for box in baseCounts.keys where box.query == nil {
-                let was = message.has(GmailLabel.unread) && box.contains(message), isNow = changed.has(GmailLabel.unread) && box.contains(changed)
+                let was = before.has(GmailLabel.unread) && box.contains(before), isNow = after.has(GmailLabel.unread) && box.contains(after)
                 if was != isNow { delta[box, default: 0] += isNow ? 1 : -1 }
             }
         }
         return delta
     }
 
+    private static func isCancellation(_ error: any Error) -> Bool { error is CancellationError || (error as? URLError)?.code == .cancelled }
+
     private func report(_ error: any Error) {
-        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        if Self.isCancellation(error) || isStopped { return }
         if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
         errorText = error.localizedDescription
-        // With mail on screen there is no room for a full error page, so say it in passing.
-        if !threads.isEmpty { toast = Toast(text: error.localizedDescription) }
+        // With mail on screen there is no room for a full error page, so say it in passing, but never over an Undo.
+        if !threads.isEmpty, toast?.undo == nil { toast = Toast(text: error.localizedDescription) }
     }
 
     /// Carries on after signing in again to the same account.
-    func signedInAgain() {
+    func signedInAgain(using service: any MailService) {
+        self.service = service
         needsSignIn = false
         errorText = nil
         if reading?.errorText != nil { loadMessages() }
@@ -296,6 +345,7 @@ final class MailStore {
     func open(_ thread: MailThread) {
         guard reading?.threadID != thread.id else { return }
         openBase = base.first { $0.thread.id == thread.id } ?? Entry(thread: thread)
+        openScope = scope
         openThread = thread
         reading = Reading(threadID: thread.id)
         loadMessages()
@@ -308,18 +358,22 @@ final class MailStore {
         reading = nil
     }
 
-    /// Loads the open conversation, and marks it read only once it is really on screen.
+    /// Loads the open conversation, and marks as read only the emails that really arrived on screen.
     func loadMessages() {
         guard let reading else { return }
         reading.errorText = nil
         readTask?.cancel()
         readTask = Task { [service] in
             do {
-                let messages = try await service.messages(in: reading.threadID)
+                let all = try await service.messages(in: reading.threadID)
                 guard !Task.isCancelled, self.reading === reading else { return }
-                if reading.messages == nil || reading.messages?.last?.id != messages.last?.id, let last = messages.last { reading.expanded.insert(last.id) }
+                let drafts = all.filter(\.isDraft), real = all.filter { !$0.isDraft }
+                let messages = openScope == .drafts || real.isEmpty ? drafts : real
+                if reading.messages?.last?.id != messages.last?.id, let last = messages.last { reading.expanded.insert(last.id) }
                 reading.messages = messages
-                if let openThread, openThread.isUnread { setRead(true, [openThread], announce: false) }
+                let loaded = Set(messages.map(\.id))
+                let unread = openThread?.messages.filter { $0.has(GmailLabel.unread) && loaded.contains($0.id) } ?? []
+                if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
             } catch {
                 guard !Task.isCancelled, self.reading === reading else { return }
                 if reading.messages == nil { reading.errorText = error.localizedDescription }
@@ -344,6 +398,7 @@ final class MailStore {
 
     /// Sends an email once. A second request for the same draft is ignored while the first is running.
     func send(_ draft: Draft) async throws {
+        guard !isStopped else { throw MailError.signInExpired }
         guard sendingDrafts.insert(draft.id).inserted else { return }
         defer { sendingDrafts.remove(draft.id) }
         do { try await service.send(draft) } catch {
@@ -371,30 +426,21 @@ final class MailStore {
 
     // MARK: Actions
 
-    /// The messages to act on. Search results span the whole mailbox, so there they follow the same rule as All mail.
-    private func actionable(_ thread: MailThread) -> [MessageRef] {
-        let messages = (activeSearch == nil ? mailbox : .allMail).actionable(thread)
-        return messages.isEmpty ? thread.messages : messages
-    }
+    /// Emails that came to you, leaving out your own replies in the same conversation.
+    private func received(_ thread: MailThread) -> [MessageRef] { thread.messages.filter { !$0.has(GmailLabel.sent) || $0.has(GmailLabel.inbox) } }
 
-    private func received(_ thread: MailThread) -> [MessageRef] {
-        actionable(thread).filter { !$0.has(GmailLabel.sent) || $0.has(GmailLabel.inbox) }
-    }
-
-    func archive(_ threads: [MailThread]) {
-        change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), to: actionable)
-    }
+    func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), to: \.messages) }
 
     func bin(_ threads: [MailThread]) {
-        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), to: actionable)
+        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), to: \.messages)
     }
 
-    func setRead(_ read: Bool, _ threads: [MailThread], announce: Bool = true) {
+    func setRead(_ read: Bool, _ threads: [MailThread]) {
         if read {
-            change(threads, announce ? "marked as read" : nil, LabelChange(remove: [GmailLabel.unread]), to: actionable)
+            change(threads, "marked as read", LabelChange(remove: [GmailLabel.unread]), to: \.messages)
         } else {
             // Like Gmail, only the newest message becomes unread, not the whole history.
-            change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread])) { thread in (self.received(thread).last ?? self.actionable(thread).last).map { [$0] } ?? [] }
+            change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread])) { (self.received($0).last ?? $0.messages.last).map { [$0] } ?? [] }
         }
     }
 
@@ -404,8 +450,8 @@ final class MailStore {
     }
 
     func toggleStar(_ thread: MailThread) {
-        if thread.isStarred { change([thread], nil, LabelChange(remove: [GmailLabel.starred])) { $0.messages } }
-        else { change([thread], nil, LabelChange(add: [GmailLabel.starred])) { thread in self.actionable(thread).last.map { [$0] } ?? [] } }
+        if thread.isStarred { change([thread], nil, LabelChange(remove: [GmailLabel.starred]), to: \.messages) }
+        else { change([thread], nil, LabelChange(add: [GmailLabel.starred])) { $0.messages.last.map { [$0] } ?? [] } }
     }
 
     /// Moves mail to an inbox category, bringing it out of Bin or Spam if that's where it was.
@@ -415,7 +461,7 @@ final class MailStore {
         change(threads, "moved to \(mailbox.title)", LabelChange(add: [GmailLabel.inbox, category], remove: others.union([GmailLabel.spam, GmailLabel.trash])), to: received)
     }
 
-    func addLabel(_ label: UserLabel, to threads: [MailThread]) { change(threads, "labelled \(label.name)", LabelChange(add: [label.id]), to: actionable) }
+    func addLabel(_ label: UserLabel, to threads: [MailThread]) { change(threads, "labelled \(label.name)", LabelChange(add: [label.id]), to: \.messages) }
 
     func reportSpam(_ threads: [MailThread]) {
         change(threads, "reported as spam", LabelChange(add: [GmailLabel.spam], remove: [GmailLabel.inbox]), to: received)
@@ -425,117 +471,170 @@ final class MailStore {
     func markAllRead() {
         guard !isMarkingAllRead, activeSearch == nil else { return }
         isMarkingAllRead = true
-        enqueue(edits: [], markAllReadIn: mailbox)
+        enqueue(.markAllRead(mailbox), [])
     }
 
     private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, to messages: (MailThread) -> [MessageRef]) {
         guard !targets.isEmpty else { return }
-        let edits = LabelEdit.edits(for: targets.flatMap(messages), change)
-        endSelecting()
-        guard !edits.isEmpty else {
-            if text != nil, targets.allSatisfy(\.messages.isEmpty) { toast = Toast(text: "Drafts can't be changed here yet") }
+        let affected = targets.flatMap(messages).filter { !change.effective(on: $0.labels).isEmpty }
+        // A star is its own small action, and shouldn't throw away what you were selecting.
+        if text != nil { endSelecting() }
+        guard !affected.isEmpty else {
+            if text != nil { toast = Toast(text: targets.allSatisfy(\.messages.isEmpty) ? "Drafts can't be changed here yet" : "Nothing to change") }
             return
         }
         let count = targets.count
-        let id = enqueue(edits: edits)
-        guard let text else { return }
-        showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id)
+        let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
+        if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
     }
 
     // MARK: Sending changes to Gmail
 
     @discardableResult
-    private func enqueue(edits: [LabelEdit], markAllReadIn box: Mailbox? = nil, isUndo: Bool = false) -> Int {
+    private func enqueue(_ kind: Operation.Kind, _ steps: [LabelEdit], first: Bool = false) -> Int {
         nextOperationID += 1
-        operations.append(Operation(id: nextOperationID, edits: edits, markAllReadIn: box, isUndo: isUndo))
+        let operation = Operation(id: nextOperationID, kind: kind, steps: steps)
+        if first { operations.insert(operation, at: 0) } else { operations.append(operation) }
         rebuild()
-        if runner == nil {
-            runner = Task {
-                // One at a time, so an undo can never overtake the change it reverses.
-                while let next = operations.first, !Task.isCancelled { await run(next) }
-                runner = nil
-            }
-        }
-        return nextOperationID
+        resume()
+        return operation.id
     }
 
-    private func run(_ operation: Operation) async {
-        var applied: [LabelEdit] = [], failure: (any Error)?
-        func isCancelled() -> Bool { operations.first { $0.id == operation.id }?.isCancelled ?? true }
+    /// Starts sending, or carries on after waiting for a connection or a new sign-in.
+    private func resume() {
+        guard runner == nil, !operations.isEmpty, !isStopped else { return }
+        retry?.cancel()
+        retry = nil
+        runner = Task {
+            // One at a time, in order, so nothing can overtake the change it depends on.
+            while !Task.isCancelled, let next = operations.first, await run(next.id) {}
+            guard !isStopped else { return }
+            runner = nil
+            waitingChanges = operations.count
+            if !operations.isEmpty { waitAndRetry() }
+        }
+    }
+
+    private func waitAndRetry() {
+        retry = Task { [retryDelay] in
+            try? await Task.sleep(for: retryDelay)
+            if !Task.isCancelled, !needsSignIn { resume() }
+        }
+    }
+
+    private func update(_ id: Int, _ work: (inout Operation) -> Void) {
+        if let index = operations.firstIndex(where: { $0.id == id }) { work(&operations[index]) }
+    }
+
+    private func operation(_ id: Int) -> Operation? { operations.first { $0.id == id } }
+
+    /// Sends one operation. Returns false if it has to wait.
+    private func run(_ id: Int) async -> Bool {
         do {
-            var edits = operation.edits
-            if let box = operation.markAllReadIn {
-                edits = [LabelEdit(messageIDs: Set(try await service.unreadMessageIDs(in: box)), change: LabelChange(remove: [GmailLabel.unread]))]
+            if let current = operation(id), !current.isCancelled, case .markAllRead(let box) = current.kind, current.steps.isEmpty {
+                let ids = Set(try await service.unreadMessageIDs(in: box))
+                guard !isStopped else { return false }
+                // Known to be unread, even if never loaded, so undo can restore them.
+                for id in ids { confirmedLabels[id, default: []].insert(GmailLabel.unread) }
+                update(id) { $0.steps = [LabelEdit(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))] }
             }
-            sending: for edit in edits {
-                let ids = Array(edit.messageIDs)
+            for (number, step) in (operation(id)?.steps ?? []).enumerated() {
+                let ids = Array(step.messageIDs.subtracting(operation(id)?.sent[number] ?? []))
                 for start in stride(from: 0, to: ids.count, by: 1000) {
-                    if isCancelled() { break sending }
+                    guard operation(id)?.isCancelled == false else { return finishCancelled(id) }
                     let chunk = Array(ids[start..<min(start + 1000, ids.count)])
-                    try await service.modify(messageIDs: chunk, change: edit.change)
-                    applied.append(LabelEdit(messageIDs: Set(chunk), change: edit.change))
+                    let edits = LabelEdit.edits(for: chunk.map { MessageRef(id: $0, labels: confirmedLabels[$0] ?? []) }, step.change)
+                    do {
+                        try await service.modify(messageIDs: chunk, change: step.change)
+                    } catch {
+                        if (error as? MailError)?.mayHaveWorked == true { update(id) { $0.uncertain = edits } }
+                        throw error
+                    }
+                    guard !isStopped else { return false }
+                    update(id) {
+                        $0.sent[number, default: []].formUnion(chunk)
+                        $0.uncertain = []
+                    }
+                    confirm(id, edits)
                 }
             }
-        } catch { failure = error }
-        guard !Task.isCancelled else { return }
-        finish(operation, applied: applied, failure: failure, undoWanted: isCancelled())
+            return finish(id)
+        } catch {
+            guard !isStopped, !Self.isCancellation(error) else { return false }
+            let mail = error as? MailError
+            if mail?.needsSignIn == true { needsSignIn = true }
+            if case .server = mail { update(id) { $0.serverErrors += 1 } }
+            // Gmail may be back in a moment, but one bad change mustn't hold up the rest for ever.
+            if mail?.isRefusal != true, (operation(id)?.serverErrors ?? 0) < 4 {
+                if operation(id)?.isCancelled == true { return finishCancelled(id) }
+                if waitingChanges == 0, mail?.needsSignIn != true { toast = Toast(text: "Can't reach Gmail. Your changes will be sent when it's back.", undo: toast?.undo) }
+                return false
+            }
+            return finish(id, failure: error)
+        }
     }
 
-    /// Turns a finished change into what Gmail now says, and puts right anything that only partly worked.
-    private func finish(_ operation: Operation, applied: [LabelEdit], failure: (any Error)?, undoWanted: Bool) {
-        let unread = unreadDelta(applied)
-        confirmedCount += 1
-        confirmed.append((confirmedCount, applied, unread))
-        if confirmed.count > 200 { confirmed.removeFirst() }
-        for index in base.indices where base[index].thread.apply(applied) { base[index].isChanged = true }
-        if openBase?.thread.apply(applied) == true { openBase?.isChanged = true }
-        operations.removeAll { $0.id == operation.id }
-        self.applied[operation.id] = applied
-        self.applied[operation.id - 200] = nil
-        if operation.markAllReadIn != nil { isMarkingAllRead = operations.contains { $0.markAllReadIn != nil } }
+    /// Undone before Gmail answered. Anything that may have gone through is reversed too, which does no harm if it didn't.
+    private func finishCancelled(_ id: Int) -> Bool {
+        if let uncertain = operation(id)?.uncertain, !uncertain.isEmpty { confirm(id, uncertain) }
+        return finish(id)
+    }
 
-        let done = applied.reduce(0) { $0 + $1.messageIDs.count }
-        if undoWanted, !applied.isEmpty {
-            enqueue(edits: applied.map(\.inverse), isUndo: true)
+    /// Records what Gmail has just agreed to.
+    private func confirm(_ id: Int, _ edits: [LabelEdit]) {
+        confirmedCount += 1
+        confirmed.append(Confirmed(number: confirmedCount, edits: edits, unread: unreadDelta(edits)))
+        if confirmed.count > 500 {
+            confirmed.removeFirst()
+            baseCounts = baseCounts.filter { remembersChanges(since: $0.value.asOf) }
         }
-        if let failure, !undoWanted {
-            if (failure as? MailError)?.needsSignIn == true { needsSignIn = true }
-            let reason = failure.localizedDescription
-            if done > 0 && !operation.isUndo { showUndo("Only \(done) messages were changed. \(reason)", edits: applied) }
-            else { toast = Toast(text: operation.isUndo ? "Couldn't undo everything. \(reason)" : "Nothing was changed. \(reason)") }
-        } else if operation.markAllReadIn != nil, done > 0, !undoWanted {
-            showUndo("\(done) marked as read", edits: applied)
-        }
+        for edit in edits { for id in edit.messageIDs { confirmedLabels[id] = edit.change.applied(to: confirmedLabels[id] ?? []) } }
+        for index in base.indices where base[index].thread.apply(edits) { base[index].isChanged = true }
+        if openBase?.thread.apply(edits) == true { openBase?.isChanged = true }
+        update(id) { $0.applied += edits }
         rebuild()
-        // A lost reply can hide a change that did go through, so ask Gmail what is true.
-        if failure != nil { startLoading() } else if operations.isEmpty { refreshCounts() }
+    }
+
+    private func finish(_ id: Int, failure: (any Error)? = nil) -> Bool {
+        guard let index = operations.firstIndex(where: { $0.id == id }) else { return true }
+        let operation = operations.remove(at: index)
+        applied[id] = operation.applied
+        applied[id - 200] = nil
+        if operation.isMarkAllRead { isMarkingAllRead = operations.contains(where: \.isMarkAllRead) }
+        let done = operation.applied.reduce(0) { $0 + $1.messageIDs.count }
+
+        if operation.isCancelled {
+            // Goes ahead of anything asked for since, so the latest request still wins.
+            if done > 0 { enqueue(.undo, operation.applied.reversed().map(\.inverse), first: true) }
+        } else if let failure {
+            let reason = failure.localizedDescription
+            if done > 0, !operation.isUndo { showUndo("Only \(done) messages were changed. \(reason)", for: id) }
+            else { toast = Toast(text: (operation.isUndo ? "Couldn't undo everything. " : operation.uncertain.isEmpty ? "Nothing was changed. " : "Gmail didn't confirm that change. ") + reason) }
+        } else if operation.isMarkAllRead, done > 0 {
+            showUndo("\(done) marked as read", for: id)
+        }
+        waitingChanges = min(waitingChanges, operations.count)
+        rebuild()
+        // An undone conversation may have left the list since, so ask Gmail for it again.
+        if failure != nil || operation.isUndo { startLoading() } else if operations.isEmpty { refreshCounts() }
+        return true
     }
 
     private func showUndo(_ text: String, for id: Int) {
-        var undone = false
         toast = Toast(text: text) { [weak self] in
-            guard let self, !undone else { return }
-            undone = true
-            if let index = self.operations.firstIndex(where: { $0.id == id }) {
+            guard let self else { return }
+            if self.operation(id) != nil {
                 // Still on its way: hide it now, and reverse whatever got through when it finishes.
-                self.operations[index].isCancelled = true
+                self.update(id) { $0.isCancelled = true }
                 self.rebuild()
-            } else if let edits = self.applied[id], !edits.isEmpty {
-                self.enqueue(edits: edits.map(\.inverse), isUndo: true)
+                self.resume()
+            } else if let edits = self.applied.removeValue(forKey: id), !edits.isEmpty {
+                self.enqueue(.undo, edits.reversed().map(\.inverse))
             }
         }
     }
 
-    private func showUndo(_ text: String, edits: [LabelEdit]) {
-        var undone = false
-        toast = Toast(text: text) { [weak self] in
-            guard let self, !undone else { return }
-            undone = true
-            self.enqueue(edits: edits.map(\.inverse), isUndo: true)
-        }
-    }
-
-    /// Waits until nothing is loading or being sent. Used by tests.
+    /// Waits until nothing is loading, and everything is sent or waiting for a connection. Used by tests.
     func settle() async {
         repeat {
             await runner?.value

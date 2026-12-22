@@ -56,87 +56,118 @@ extension Data {
     }
 }
 
-/// Where the refresh token is kept. Tests use memory instead of the Keychain.
-struct TokenStorage: Sendable {
-    var read: @Sendable () -> String?
-    var save: @Sendable (String) -> Bool
-    var delete: @Sendable () -> Void
+struct SavedSignIn: Codable, Equatable, Sendable {
+    var refreshToken: String
+    var address: String
+}
 
-    static let keychain = TokenStorage(read: Keychain.read, save: Keychain.save, delete: Keychain.delete)
+/// Where the sign-in is kept. Tests use memory instead of the Keychain.
+struct SignInStorage: Sendable {
+    var read: @Sendable () -> SavedSignIn?
+    var save: @Sendable (SavedSignIn) -> Bool
+    var delete: @Sendable () -> Bool
+
+    static let keychain = SignInStorage(read: Keychain.read, save: Keychain.save, delete: Keychain.delete)
 }
 
 /// Hands out short-lived access tokens for one signed-in account.
+///
+/// Each account gets its own object. A new sign-in is checked before it replaces anything, so work begun
+/// on one account can never be finished on another.
 actor GoogleAuth {
     private let config: GoogleConfig
-    private let storage: TokenStorage
     private let session: URLSession
-    /// This account's own copy, so an old session can never pick up another account's token.
-    private var refreshToken: String?
+    /// Nil until the account has been accepted, and again after signing out.
+    private var storage: SignInStorage?
+    private var saved: SavedSignIn?
     private var access: (token: String, expires: Date)?
     private var refreshing: Task<String, any Error>?
 
-    init(config: GoogleConfig, storage: TokenStorage = .keychain, session: URLSession = .shared) {
+    init(config: GoogleConfig, saved: SavedSignIn, storage: SignInStorage, session: URLSession = .shared) {
         self.config = config
+        self.saved = saved
         self.storage = storage
         self.session = session
-        refreshToken = storage.read()
     }
 
-    static var hasSavedSignIn: Bool { TokenStorage.keychain.read() != nil }
+    private init(config: GoogleConfig, session: URLSession, reply: TokenReply, refreshToken: String) {
+        self.config = config
+        self.session = session
+        saved = SavedSignIn(refreshToken: refreshToken, address: "")
+        access = (reply.access_token, .now + reply.expires_in)
+    }
 
-    private struct TokenReply: Decodable {
+    fileprivate struct TokenReply: Decodable {
         let access_token: String, expires_in: Double, refresh_token: String?, scope: String?
     }
 
-    func finish(_ request: SignInRequest, code: String) async throws {
-        let reply = try await token(["grant_type": "authorization_code", "code": code, "code_verifier": request.verifier, "redirect_uri": config.redirectURI], rejected: .signInRejected)
+    /// Turns Google's code into a sign-in that isn't saved or used by anything yet.
+    static func candidate(for request: SignInRequest, code: String, session: URLSession = .shared) async throws -> GoogleAuth {
+        let reply = try await token(["grant_type": "authorization_code", "code": code, "code_verifier": request.verifier, "redirect_uri": request.config.redirectURI],
+                                    request.config, session, rejected: .signInRejected)
         guard reply.scope?.split(separator: " ").contains(Substring(GoogleConfig.scope)) == true else { throw MailError.missingPermission }
-        guard let refresh = reply.refresh_token, storage.save(refresh) else { throw MailError.badResponse }
-        refreshing?.cancel()
-        refreshing = nil
-        refreshToken = refresh
-        access = (reply.access_token, .now + reply.expires_in)
+        guard let refresh = reply.refresh_token else { throw MailError.badResponse }
+        return GoogleAuth(config: request.config, session: session, reply: reply, refreshToken: refresh)
+    }
+
+    /// Saves this sign-in on the device, once its account is known.
+    func accept(address: String, in storage: SignInStorage) throws {
+        guard var saved else { throw MailError.signInExpired }
+        saved.address = address
+        guard storage.save(saved) else { throw MailError.badResponse }
+        self.saved = saved
+        self.storage = storage
     }
 
     func accessToken(replacing rejected: String? = nil) async throws -> String {
         if let access, access.expires > .now + 60, access.token != rejected { return access.token }
         if let refreshing { return try await refreshing.value }
-        guard let saved = refreshToken else { throw MailError.signInExpired }
+        guard let saved else { throw MailError.signInExpired }
         let task = Task { try await refresh(saved) }
         refreshing = task
         defer { if refreshing == task { refreshing = nil } }
         return try await task.value
     }
 
-    private func refresh(_ saved: String) async throws -> String {
-        let reply = try await token(["grant_type": "refresh_token", "refresh_token": saved], rejected: .signInExpired)
-        // Signed out, or in as someone else, while Google was answering.
-        guard refreshToken == saved else { throw MailError.signInExpired }
-        if let new = reply.refresh_token, storage.save(new) { refreshToken = new }
+    private func refresh(_ used: SavedSignIn) async throws -> String {
+        let reply = try await Self.token(["grant_type": "refresh_token", "refresh_token": used.refreshToken], config, session, rejected: .signInExpired)
+        // Signed out while Google was answering.
+        guard saved?.refreshToken == used.refreshToken else { throw MailError.signInExpired }
+        if let new = reply.refresh_token {
+            saved?.refreshToken = new
+            if let saved { _ = storage?.save(saved) }
+        }
         access = (reply.access_token, .now + reply.expires_in)
         return reply.access_token
     }
 
-    /// Forgets the account on this device first, so signing out works offline, then tells Google.
-    func signOut() async {
-        let saved = refreshToken
-        refreshToken = nil
+    /// Stops this object being used, without touching what is saved. For when another sign-in takes over.
+    func retire() {
+        saved = nil
         access = nil
+        storage = nil
         refreshing?.cancel()
         refreshing = nil
-        storage.delete()
-        if let saved { _ = try? await post("https://oauth2.googleapis.com/revoke", ["token": saved]) }
     }
 
-    private func token(_ fields: [String: String], rejected: MailError) async throws -> TokenReply {
-        let (data, status) = try await post("https://oauth2.googleapis.com/token", fields.merging(["client_id": config.clientID]) { a, _ in a })
+    /// Forgets the account on this device first, so signing out works offline, then tells Google.
+    /// Returns false if the device couldn't delete it.
+    func signOut() async -> Bool {
+        let token = saved?.refreshToken, deleted = storage?.delete() ?? true
+        retire()
+        if let token { _ = try? await Self.post("https://oauth2.googleapis.com/revoke", ["token": token], session) }
+        return deleted
+    }
+
+    private static func token(_ fields: [String: String], _ config: GoogleConfig, _ session: URLSession, rejected: MailError) async throws -> TokenReply {
+        let (data, status) = try await post("https://oauth2.googleapis.com/token", fields.merging(["client_id": config.clientID]) { a, _ in a }, session)
         if status == 400 || status == 401 { throw rejected }
         guard status == 200 else { throw MailError.server(status) }
         guard let reply = try? JSONDecoder().decode(TokenReply.self, from: data) else { throw MailError.badResponse }
         return reply
     }
 
-    private func post(_ url: String, _ fields: [String: String]) async throws -> (Data, Int) {
+    private static func post(_ url: String, _ fields: [String: String], _ session: URLSession) async throws -> (Data, Int) {
         var request = URLRequest(url: URL(string: url)!)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
@@ -147,25 +178,26 @@ actor GoogleAuth {
             let (data, response) = try await session.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         } catch let error as URLError where error.neverConnected { throw MailError.offline }
+        catch is URLError { throw Task.isCancelled ? CancellationError() : MailError.noAnswer }
     }
 }
 
 private enum Keychain {
     private static var query: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "io.github.blurbery.opalmail.google", kSecAttrAccount: "refresh-token"]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "io.github.blurbery.opalmail.google", kSecAttrAccount: "sign-in"]
     }
 
-    @Sendable static func read() -> String? {
+    @Sendable static func read() -> SavedSignIn? {
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(query.merging([kSecReturnData: true]) { a, _ in a } as CFDictionary, &item)
-        return status == errSecSuccess ? (item as? Data).map { String(decoding: $0, as: UTF8.self) } : nil
+        guard SecItemCopyMatching(query.merging([kSecReturnData: true]) { a, _ in a } as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return try? JSONDecoder().decode(SavedSignIn.self, from: data)
     }
 
-    @Sendable static func save(_ token: String) -> Bool {
-        delete()
-        let values: [CFString: Any] = [kSecValueData: Data(token.utf8), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+    @Sendable static func save(_ signIn: SavedSignIn) -> Bool {
+        guard let data = try? JSONEncoder().encode(signIn), delete() else { return false }
+        let values: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         return SecItemAdd(query.merging(values) { a, _ in a } as CFDictionary, nil) == errSecSuccess
     }
 
-    @Sendable static func delete() { SecItemDelete(query as CFDictionary) }
+    @Sendable static func delete() -> Bool { [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(query as CFDictionary)) }
 }

@@ -30,16 +30,20 @@ struct ThreadListView: View {
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
                     .alignmentGuide(.listRowSeparatorLeading) { _ in 49 }
                     .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
-                    .task { if thread.id == store.threads.last?.id, !store.loadMoreFailed { await store.loadMore() } }
             }
-            if store.loadMoreFailed && !store.threads.isEmpty {
+            // A row of its own, so loading carries on even when every email above it has been archived.
+            if store.hasMore && !store.loadMoreFailed {
+                ProgressView().id(store.threads.count).frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    .task(id: "\(store.threads.count) \(store.isLoading)") { await store.loadMore() }
+            }
+            if store.loadMoreFailed {
                 Button("Couldn't load more. Try again", systemImage: "arrow.clockwise") { Task { await store.loadMore() } }.frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
         .refreshable { await store.refresh() }
         .overlay { ListStatus(store: store, session: session) }
-        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
+        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
         .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }
         .navigationTitle(store.mailbox.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -57,7 +61,7 @@ struct ThreadListView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Profile and menu", systemImage: "person.crop.circle", action: openMenu) }
                 if store.isSelecting {
                     if dockEdge != nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-                    ActionItems(store: store, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)
+                    ActionItems(store: store, targets: store.selectedThreads, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)
                 } else {
                     ToolbarItem(placement: .bottomBar) { Button("Search", systemImage: "magnifyingglass") { store.isSearching = true } }
                     if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
@@ -71,7 +75,9 @@ struct ThreadListView: View {
 
 private struct ListHeader: View {
     @Bindable var store: MailStore
+    let session: Session
     let margins: EdgeInsets
+    @Environment(\.webAuthenticationSession) private var browser
     let isWide: Bool
     let showsTitle: Bool
 
@@ -84,7 +90,7 @@ private struct ListHeader: View {
                     if isWide { Button("Stop selecting", systemImage: "xmark") { store.endSelecting() }.labelStyle(.iconOnly).frame(width: 44, height: 44) }
                 }
                 .frame(minHeight: 40)
-            } else if isWide || store.isSearching {
+            } else if isWide || store.isSearching || store.activeSearch != nil {
                 HStack(spacing: 4) {
                     SearchField(text: $store.searchText, focusesAtOnce: !isWide && store.activeSearch == nil) { store.search(store.searchText) }
                     // The way back out has to show whenever results do, even after folding.
@@ -94,6 +100,12 @@ private struct ListHeader: View {
                 }
             }
             if showsTitle { Text(title).font(.title.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
+            if store.needsSignIn {
+                Button("Sign in again to carry on", systemImage: "person.crop.circle.badge.exclamationmark") { Task { await session.signIn(using: browser) } }
+                    .fontWeight(.semibold).foregroundStyle(Color.opalOrange).frame(minHeight: 44)
+            } else if store.waitingChanges > 0 {
+                Label("\(store.waitingChanges) \(store.waitingChanges == 1 ? "change" : "changes") waiting for Gmail", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(.secondary)
+            }
             if !store.isSelecting && store.activeSearch == nil {
                 HStack {
                     Text(unreadText).foregroundStyle(.secondary)
@@ -183,7 +195,7 @@ private struct ListStatus: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        if store.threads.isEmpty {
+        if store.threads.isEmpty && !store.hasMore {
             if store.isLoading { ProgressView() }
             else if let error = store.errorText {
                 ContentUnavailableView { Label("Couldn't load your email", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: {

@@ -27,6 +27,9 @@ struct ComposeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(draft.isReply ? "Reply" : "New email").font(.title.bold()).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
+                    if let warning = draft.warning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.opalOrange).padding(.bottom, 8)
+                    }
                     addressField("To", text: $draft.to).focused($focus, equals: .to)
                     addressField("Cc", text: $draft.cc)
                     field("Subject", text: $draft.subject)
@@ -57,7 +60,7 @@ struct ComposeView: View {
             } message: { Text(failure?.text ?? "") }
         }
         .interactiveDismissDisabled(hasChanges || isSending)
-        .onAppear { focus = draft.isReply ? .body : .to }
+        .onAppear { focus = draft.isReply && !draft.to.isEmpty ? .body : .to }
     }
 
     private var hasChanges: Bool { draft.to + draft.cc + draft.subject + draft.body != original }

@@ -7,15 +7,19 @@ import Testing
 final class FakeServer: URLProtocol {
     struct Reply { var status = 200, body = "{}", error: URLError.Code? }
     struct Call { let method: String, url: URL, body: String }
-    static let state = Mutex<(handler: @Sendable (Call) -> Reply, calls: [Call])>(({ _ in Reply() }, []))
+    /// One server per session, so requests left over from another test can't be mistaken for this one's.
+    private static let state = Mutex<(servers: [String: (handler: @Sendable (Call) -> Reply, calls: [Call])], latest: String)>(([:], ""))
 
     static func session(_ handler: @escaping @Sendable (Call) -> Reply) -> URLSession {
-        state.withLock { $0 = (handler, []) }
+        let id = UUID().uuidString
+        state.withLock { $0.servers[id] = (handler, []); $0.latest = id }
         let config = URLSessionConfiguration.ephemeral
+        config.httpAdditionalHeaders = ["X-Test-Server": id]
         config.protocolClasses = [FakeServer.self]
         return URLSession(configuration: config)
     }
-    static var calls: [Call] { state.withLock { $0.calls } }
+    /// What the most recently made server was asked.
+    static var calls: [Call] { state.withLock { $0.servers[$0.latest]?.calls ?? [] } }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -28,7 +32,9 @@ final class FakeServer: URLProtocol {
             while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { body.append(buffer, count: count) }
         }
         let call = Call(method: request.httpMethod ?? "", url: request.url!, body: String(decoding: body, as: UTF8.self))
-        let reply = Self.state.withLock { state in state.calls.append(call); return state.handler(call) }
+        let id = request.value(forHTTPHeaderField: "X-Test-Server") ?? ""
+        let handler = Self.state.withLock { state in state.servers[id]?.calls.append(call); return state.servers[id]?.handler }
+        let reply = handler?(call) ?? Reply(status: 599)
         if let error = reply.error { client?.urlProtocol(self, didFailWithError: URLError(error)); return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
@@ -36,13 +42,16 @@ final class FakeServer: URLProtocol {
     }
 }
 
-private final class MemoryToken: Sendable {
-    let value: Mutex<String?>
-    init(_ token: String?) { value = Mutex(token) }
-    var storage: TokenStorage {
-        TokenStorage(read: { self.value.withLock { $0 } }, save: { new in self.value.withLock { $0 = new }; return true }, delete: { self.value.withLock { $0 = nil } })
+private final class MemoryStorage: Sendable {
+    let value: Mutex<SavedSignIn?>
+    init(_ saved: SavedSignIn? = nil) { value = Mutex(saved) }
+    var saved: SavedSignIn? { value.withLock { $0 } }
+    var storage: SignInStorage {
+        SignInStorage(read: { self.saved }, save: { new in self.value.withLock { $0 = new }; return true }, delete: { self.value.withLock { $0 = nil }; return true })
     }
 }
+
+private let me = SavedSignIn(refreshToken: "saved", address: "me@example.com")
 
 @Suite(.serialized)
 struct GmailServiceTests {
@@ -51,7 +60,7 @@ struct GmailServiceTests {
 
     private func service(_ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
         let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: Self.token) : handler($0) }
-        return GmailService(auth: GoogleAuth(config: config, storage: MemoryToken("saved").storage, session: session), session: session, retryDelay: .milliseconds(1))
+        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1))
     }
     private var gmailCalls: [FakeServer.Call] { FakeServer.calls.filter { $0.url.host() == "gmail.googleapis.com" } }
 
@@ -79,9 +88,22 @@ struct GmailServiceTests {
     @Test func fetchesLongBodies() async throws {
         let messages = try await service { call in
             call.url.path().contains("/attachments/big") ? .init(body: "{\"data\":\"\(Data("Long".utf8).base64URL)\"}")
-                : .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"attachmentId\":\"big\",\"size\":4}}}]}")
+                : .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"attachmentId\":\"big\",\"data\":\"\",\"size\":4}}}]}")
         }.messages(in: "t")
         #expect(messages.first?.text == "Long")
+    }
+
+    @Test func aMissingBodyIsAnErrorNotABlankEmail() async {
+        await #expect(throws: MailError.badResponse) {
+            try await service { call in
+                call.url.path().contains("/attachments/") ? .init(body: "{\"size\":4}") : .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"attachmentId\":\"big\",\"size\":4}}}]}")
+            }.messages(in: "t")
+        }
+    }
+
+    @Test func lostConnectionsAreRetriedForChanges() async {
+        await #expect(throws: MailError.noAnswer) { try await service { _ in .init(error: .networkConnectionLost) }.modify(messageIDs: ["a"], change: LabelChange(add: ["X"])) }
+        #expect(gmailCalls.count == 3)
     }
 
     @Test func waitsAndRetriesWhenLimited() async throws {
@@ -120,42 +142,82 @@ struct GmailServiceTests {
         #expect(request.code(from: URL(string: "\(config.redirectURI)?state=other&code=bad")!) == nil)
     }
 
-    @Test func signInNeedsPermissionAndAcceptedClient() async {
-        let saved = MemoryToken(nil), request = SignInRequest(config: config)
-        func finish(_ reply: FakeServer.Reply) async throws {
-            try await GoogleAuth(config: config, storage: saved.storage, session: FakeServer.session { _ in reply }).finish(request, code: "c")
+    /// Google as seen by someone signing in as `address`, or failing to say who they are.
+    private func google(_ address: String?, scope: String = GoogleConfig.scope) -> URLSession {
+        FakeServer.session { call in
+            switch call.url.path() {
+            case "/token": .init(body: "{\"access_token\":\"\(address ?? "none")\",\"expires_in\":3600,\"refresh_token\":\"new\",\"scope\":\"\(scope)\"}")
+            case "/gmail/v1/users/me/profile": address.map { .init(body: "{\"emailAddress\":\"\($0)\"}") } ?? .init(status: 404)
+            default: .init()
+            }
         }
-        await #expect(throws: MailError.signInRejected) { try await finish(.init(status: 400)) }
-        await #expect(throws: MailError.missingPermission) { try await finish(.init(body: "{\"access_token\":\"a\",\"expires_in\":1,\"refresh_token\":\"r\",\"scope\":\"email\"}")) }
-        #expect(saved.value.withLock { $0 } == nil)
-        await #expect(throws: Never.self) { try await finish(.init(body: "{\"access_token\":\"a\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"\(GoogleConfig.scope)\"}")) }
-        #expect(saved.value.withLock { $0 } == "r")
+    }
+    private var request: SignInRequest { SignInRequest(config: config) }
+
+    @Test func signInNeedsPermissionAndAcceptedClient() async {
+        await #expect(throws: MailError.signInRejected) { try await GoogleAuth.candidate(for: request, code: "c", session: FakeServer.session { _ in .init(status: 400) }) }
+        await #expect(throws: MailError.missingPermission) { try await GoogleAuth.candidate(for: request, code: "c", session: google("me@example.com", scope: "email")) }
+    }
+
+    @Test @MainActor func signingInAgainKeepsYourPlaceOnlyOnTheSameAccount() async throws {
+        let saved = MemoryStorage(me), session = Session(config: config, storage: saved.storage, network: google("ME@example.com"))
+        let store = try #require(session.store)
+        #expect(store.address == "me@example.com")
+        try await session.finish(request, code: "c")
+        #expect(session.store === store && saved.saved == SavedSignIn(refreshToken: "new", address: "ME@example.com"))
+        store.draft = Draft(to: "a@example.com")
+
+        let other = Session(config: config, storage: saved.storage, network: google("other@example.com"))
+        let old = try #require(other.store)
+        try await other.finish(request, code: "c")
+        #expect(other.store !== old && other.store?.address == "other@example.com" && other.store?.draft == nil)
+        // The first account's email can no longer be sent by anyone.
+        await #expect(throws: MailError.signInExpired) { try await old.send(Draft(to: "a@example.com")) }
+        #expect(!FakeServer.calls.contains { $0.url.path().hasSuffix("/messages/send") })
+    }
+
+    @Test @MainActor func unknownAccountChangesNothing() async throws {
+        let saved = MemoryStorage(me), session = Session(config: config, storage: saved.storage, network: google(nil))
+        let store = session.store
+        await #expect(throws: MailError.server(404)) { try await session.finish(request, code: "c") }
+        #expect(session.store === store && saved.saved == me)
+    }
+
+    @Test @MainActor func signingOutBeatsAnUnfinishedSignIn() async throws {
+        let reached = Counter(), release = DispatchSemaphore(value: 0), saved = MemoryStorage()
+        let network = FakeServer.session { call in
+            if call.url.path().hasSuffix("/profile") { _ = reached.next(); _ = release.wait(timeout: .now() + 5); return .init(body: "{\"emailAddress\":\"me@example.com\"}") }
+            return .init(body: "{\"access_token\":\"a\",\"expires_in\":3600,\"refresh_token\":\"new\",\"scope\":\"\(GoogleConfig.scope)\"}")
+        }
+        let session = Session(config: config, storage: saved.storage, network: network)
+        let signIn = Task { try await session.finish(request, code: "c") }
+        await eventually { reached.value > 0 }
+        await session.signOut()
+        release.signal()
+        try await signIn.value
+        #expect(session.store == nil && saved.saved == nil)
     }
 
     @Test func requestsShareOneRenewal() async throws {
-        let auth = GoogleAuth(config: config, storage: MemoryToken("saved").storage, session: FakeServer.session { _ in .init(body: Self.token) })
+        let auth = GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: FakeServer.session { _ in Thread.sleep(forTimeInterval: 0.1); return .init(body: Self.token) })
         async let one = auth.accessToken(), two = auth.accessToken(), three = auth.accessToken()
         #expect(try await [one, two, three] == ["fresh", "fresh", "fresh"])
         #expect(FakeServer.calls.count == 1)
     }
 
-    @Test func signingOutWorksOffline() async {
-        let saved = MemoryToken("saved")
-        let auth = GoogleAuth(config: config, storage: saved.storage, session: FakeServer.session { _ in .init(error: .notConnectedToInternet) })
-        await auth.signOut()
-        #expect(saved.value.withLock { $0 } == nil)
-        await #expect(throws: MailError.signInExpired) { try await auth.accessToken() }
-    }
-
-    @Test func deviceForgetsBeforeGoogleIsTold() async {
-        let saved = MemoryToken("saved"), stillSaved = Counter()
-        let auth = GoogleAuth(config: config, storage: saved.storage, session: FakeServer.session { _ in if saved.value.withLock({ $0 }) != nil { _ = stillSaved.next() }; return .init() })
-        await auth.signOut()
-        #expect(FakeServer.calls.count == 1 && stillSaved.next() == 0)
+    @Test func signingOutWorksOfflineAndForgetsFirst() async {
+        for error in [URLError.Code.notConnectedToInternet, nil] {
+            let saved = MemoryStorage(me), stillSaved = Counter()
+            let auth = GoogleAuth(config: config, saved: me, storage: saved.storage, session: FakeServer.session { _ in if saved.saved != nil { _ = stillSaved.next() }; return .init(error: error) })
+            #expect(await auth.signOut())
+            #expect(saved.saved == nil && stillSaved.value == 0 && FakeServer.calls.count == 1)
+            await #expect(throws: MailError.signInExpired) { try await auth.accessToken() }
+        }
     }
 }
 
 private final class Counter: Sendable {
-    private let value = Mutex(0)
-    func next() -> Int { value.withLock { $0 += 1; return $0 - 1 } }
+    private let count = Mutex(0)
+    var value: Int { count.withLock { $0 } }
+    func next() -> Int { count.withLock { $0 += 1; return $0 - 1 } }
 }

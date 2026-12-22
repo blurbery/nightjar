@@ -86,14 +86,19 @@ enum Mailbox: Hashable, Sendable {
 
     func contains(_ thread: MailThread) -> Bool { thread.messages.contains(where: contains) }
 
-    /// The messages an action here should touch: the binned ones in Bin, the spam in Spam, and neither anywhere else.
-    func actionable(_ thread: MailThread) -> [MessageRef] {
-        thread.messages.filter { message in
+    /// The conversation as this view should treat it: the binned messages in Bin, the spam in Spam, and neither
+    /// anywhere else. What a row shows and what its actions touch both come from here, so they always agree.
+    func scoped(_ thread: MailThread) -> MailThread {
+        var thread = thread
+        thread.messages.removeAll { message in
             switch self {
-            case .bin: message.has(GmailLabel.trash)
-            case .spam: message.has(GmailLabel.spam) && !message.has(GmailLabel.trash)
-            default: !message.has(GmailLabel.trash) && !message.has(GmailLabel.spam)
+            case .bin: !message.has(GmailLabel.trash)
+            case .spam: !message.has(GmailLabel.spam) || message.has(GmailLabel.trash)
+            // Gmail refuses label changes on drafts, and the emails around a draft aren't what was asked for.
+            case .drafts: true
+            default: message.has(GmailLabel.trash) || message.has(GmailLabel.spam)
             }
         }
+        return thread
     }
 }

@@ -9,6 +9,8 @@ struct Draft: Identifiable, Sendable {
     var body = ""
     /// The email being answered, added below the reply when it is sent.
     var quoted = ""
+    /// Something to check before sending.
+    var warning: String?
     /// Set when replying, so Gmail keeps the conversation together.
     var threadID: String?
     var inReplyTo: String?
@@ -61,6 +63,12 @@ struct Draft: Identifiable, Sendable {
         seen.insert(own)
         let others = unique(fromSelf ? message.cc : message.to + message.cc)
         var draft = Draft(to: to.joined(separator: ", "), cc: all ? others.joined(separator: ", ") : "")
+        if !fromSelf, let unreadable = message.unreadableReplyTo {
+            draft.to = ""
+            draft.warning = "This sender wants replies at an address Opal Mail can't read: \(oneLine(unreadable)). Fill in To yourself."
+        } else if all, message.hasUnreadableRecipients {
+            draft.warning = "Some people on this email couldn't be read. Check To and Cc before sending."
+        }
         let subject = subject == MailThread.noSubject ? "" : subject
         draft.subject = subject.lowercased().hasPrefix("re:") ? subject : "Re: \(subject)"
         draft.threadID = threadID

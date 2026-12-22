@@ -14,6 +14,16 @@ struct ContactTests {
         #expect(addresses("undisclosed-recipients:;").isEmpty && addresses("").isEmpty && addresses(nil).isEmpty && addresses("<broken").isEmpty)
     }
 
+    @Test func saysWhenSomeoneCouldNotBeRead() {
+        for header in ["\"support desk\"@example.com", "\"a@example.com\"", "a@example.com, nonsense", "\"Open <a@example.com>", "A <a@example.com", "A <a@example.com> <b@example.com>", "A (oops a@example.com"] {
+            #expect(!MailContact.parse(header).isComplete, "\(header)")
+        }
+        for header in [nil, "", "a@example.com,", "undisclosed-recipients:;", "\"A, B\" <a@example.com>, b@example.com"] {
+            #expect(MailContact.parse(header).isComplete, "\(header ?? "nil")")
+        }
+        #expect(addresses("\"a@example.com\"").isEmpty && addresses("\"Open <a@example.com>").isEmpty)
+    }
+
     @Test func names() {
         #expect(MailContact.list("\"Maya \\\"M\\\" Fernandes\" <maya@example.com>").first?.name == "Maya \"M\" Fernandes")
         #expect(MailContact.list("<a@example.com>").first?.name == "a@example.com")
@@ -54,6 +64,9 @@ struct DraftTests {
 
     @Test func replyEdgeCases() {
         #expect(reply(MailMessage(id: "m", from: maya, to: [me], replyTo: [leo], date: .now)).to == "leo@example.com")
+        let unreadable = reply(MailMessage(id: "m", from: maya, date: .now, unreadableReplyTo: "\"desk one\"@example.com"))
+        #expect(unreadable.to.isEmpty && !unreadable.isValid && unreadable.warning?.contains("desk one") == true)
+        #expect(reply(MailMessage(id: "m", from: maya, date: .now, hasUnreadableRecipients: true), all: true).warning != nil)
         let own = MailMessage(id: "m", from: me, to: [me, tom], date: .now)
         #expect(reply(own).to == "tom@example.com")
         #expect(reply(MailMessage(id: "m", from: me, to: [me], date: .now)).to == "ME@example.com")
@@ -83,6 +96,18 @@ struct GmailParsingTests {
         let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(both),\(part("text/plain", "Sent <later>"))]}"))
         #expect(mail.text == "Café\n\nSent <later>")
         #expect(mail.html?.hasPrefix("<p>Café</p>") == true && mail.html?.contains("Sent &lt;later>") == true)
+    }
+
+    @Test func showsOneFormatAndSkipsAttachedFolders() throws {
+        let formats = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Plain")),\(part("text/html", "<p>Old</p>")),\(part("text/html", "<p>Best</p>"))]}"
+        let folder = "{\"mimeType\":\"multipart/mixed\",\"headers\":[{\"name\":\"Content-Disposition\",\"value\":\"attachment\"}],\"parts\":[\(part("text/html", "<p>Inside</p>"))]}"
+        let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(formats),\(folder)]}"))
+        #expect(mail.html == "<p>Best</p>" && mail.text == "Plain" && mail.attachments.count == 1)
+    }
+
+    @Test func remembersAnUnreadableReplyAddress() throws {
+        let mail = MailMessage(try message("{\"mimeType\":\"text/plain\",\"headers\":[{\"name\":\"Reply-To\",\"value\":\"\\\"help desk\\\"@example.com\"}]}"))
+        #expect(mail.replyTo.isEmpty && mail.unreadableReplyTo == "\"help desk\"@example.com")
     }
 
     @Test func characterSets() throws {
@@ -142,7 +167,7 @@ struct HTMLMessageTests {
     }
 
     @Test func noticesRemoteImages() {
-        #expect(HTMLMessage.hasRemoteImages("<img width=1 src='https://x.example.com/a.png'>") && HTMLMessage.hasRemoteImages("<td style=\"background-image:url(https://x.example.com/a)\">"))
+        #expect(HTMLMessage.hasRemoteImages("<img srcset=\"https://x.example.com/a.png 2x\">") && HTMLMessage.hasRemoteImages("<img width=1 src='https://x.example.com/a.png'>") && HTMLMessage.hasRemoteImages("<td style=\"background-image:url(https://x.example.com/a)\">"))
         #expect(!HTMLMessage.hasRemoteImages("<a href='https://example.com'>Link</a><img src='cid:1'>"))
     }
 

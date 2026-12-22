@@ -3,26 +3,28 @@ import SwiftUI
 /// Archive, bin, read or unread, and the three dots, for whatever is selected or open.
 struct ActionItems: ToolbarContent {
     let store: MailStore
+    /// Exactly what the person can see is selected or open.
+    let targets: [MailThread]
     let placement: ToolbarItemPlacement
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: placement) {
-            Button("Archive", systemImage: "archivebox") { store.archive(store.targets) }
-            Button("Bin", systemImage: "trash") { store.bin(store.targets) }
-            let unread = store.targets.contains(where: \.isUnread)
-            Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, store.targets) }
+            Button("Archive", systemImage: "archivebox") { store.archive(targets) }
+            Button("Bin", systemImage: "trash") { store.bin(targets) }
+            let unread = targets.contains(where: \.isUnread)
+            Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
             Menu("More", systemImage: "ellipsis") {
                 Menu("Move to", systemImage: "folder") {
-                    ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { store.move(store.targets, to: box) } }
+                    ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { store.move(targets, to: box) } }
                 }
                 if !store.labels.isEmpty {
                     Menu("Label as", systemImage: "tag") {
-                        ForEach(store.labels) { label in Button(label.name) { store.addLabel(label, to: store.targets) } }
+                        ForEach(store.labels) { label in Button(label.name) { store.addLabel(label, to: targets) } }
                     }
                 }
-                let important = store.targets.contains(where: \.isImportant)
-                Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, store.targets) }
-                Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { store.reportSpam(store.targets) }
+                let important = targets.contains(where: \.isImportant)
+                Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, targets) }
+                Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { store.reportSpam(targets) }
             }
         }
     }
