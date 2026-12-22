@@ -1,0 +1,122 @@
+import AuthenticationServices
+import SwiftUI
+
+@main
+struct OpalMailApp: App {
+    @State private var session = Session()
+
+    var body: some Scene {
+        WindowGroup {
+            if let store = session.store {
+                MailboxView(store: store, session: session)
+                    .id(ObjectIdentifier(store))
+            } else {
+                WelcomeView(session: session)
+            }
+        }
+    }
+}
+
+/// Who is signed in, if anyone.
+@MainActor @Observable
+final class Session {
+    private(set) var store: MailStore?
+    private(set) var isSample = false
+    private(set) var isSigningIn = false
+    /// Google cancels the whole sign-in when told about a sign-out, so a new one waits for that to finish.
+    private(set) var isSigningOut = false
+    var errorText: String?
+    @ObservationIgnored private var auth: GoogleAuth?
+    /// Changes whenever someone signs in or out, so an unfinished sign-in from before can tell it is too late.
+    @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private let storage: SignInStorage
+    @ObservationIgnored private let network: URLSession
+
+    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession = .shared) {
+        self.storage = storage
+        self.network = network
+        if ProcessInfo.processInfo.arguments.contains("-sampleMail") { openSample() }
+        else if let config, let saved = storage.read() { open(GoogleAuth(config: config, saved: saved, storage: storage, session: network), address: saved.address) }
+    }
+
+    func openSample() {
+        isSample = true
+        store = MailStore(service: SampleMailService())
+    }
+
+    private func open(_ auth: GoogleAuth, address: String) {
+        self.auth = auth
+        isSample = false
+        store = MailStore(service: GmailService(auth: auth, session: network), address: address)
+    }
+
+    func signIn(using browser: WebAuthenticationSession) async {
+        guard let config = GoogleConfig.bundled else {
+            errorText = "This build has no Google client ID yet. The README explains how to add one."
+            return
+        }
+        guard !isSigningIn, !isSigningOut else { return }
+        isSigningIn = true
+        defer { isSigningIn = false }
+        let current = beginAttempt()
+        do {
+            let request = SignInRequest(config: config)
+            let callback = try await browser.authenticate(using: request.url, callback: .customScheme(config.redirectScheme), additionalHeaderFields: [:])
+            guard let code = request.code(from: callback) else {
+                errorText = "Google didn't finish the sign-in. Please try again."
+                return
+            }
+            try await finish(request, code: code, attempt: current)
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            return
+        } catch { errorText = error.localizedDescription }
+    }
+
+    /// Call before opening the browser, so signing out at any point after that wins.
+    func beginAttempt() -> Int {
+        attempt += 1
+        return attempt
+    }
+
+    /// Finds out which account this is before anything uses it. If that fails, nothing changes.
+    func finish(_ request: SignInRequest, code: String, attempt started: Int? = nil) async throws {
+        let current = started ?? beginAttempt()
+        guard current == attempt else { return }
+        let candidate = try await GoogleAuth.candidate(for: request, code: code, session: network)
+        let service = GmailService(auth: candidate, session: network)
+        let address = try await service.address()
+        guard current == attempt else { return }
+        // The old sign-in could be renewing right now, and mustn't save over the new one.
+        await auth?.setStorage(nil)
+        do { try await candidate.accept(address: address, in: storage) } catch {
+            await auth?.setStorage(storage)
+            throw error
+        }
+        guard current == attempt else {
+            // Signed out in the meantime, which has to win.
+            _ = await candidate.signOut()
+            return
+        }
+        let old = auth
+        auth = candidate
+        if let store, !isSample, store.address.lowercased() == address.lowercased() {
+            store.signedInAgain(using: service)
+        } else {
+            store?.stop()
+            open(candidate, address: address)
+        }
+        await old?.retire()
+    }
+
+    func signOut() async {
+        attempt += 1
+        let auth = auth
+        isSigningOut = true
+        defer { isSigningOut = false }
+        store?.stop()
+        store = nil
+        self.auth = nil
+        if !isSample, await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
+        isSample = false
+    }
+}

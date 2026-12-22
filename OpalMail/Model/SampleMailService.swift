@@ -1,0 +1,85 @@
+import Foundation
+
+/// A made-up mailbox held in memory, for trying the app without signing in.
+actor SampleMailService: MailService {
+    private var threads: [MailThread]
+    private var bodies: [String: String] = [:]
+    private let userLabels = [UserLabel(id: "L_home", name: "Home"), UserLabel(id: "L_travel", name: "Travel"), UserLabel(id: "L_work", name: "Work")]
+
+    private static let rows: [(String, String, String, String, String)] = [
+        ("Maya Fernandes", "Saturday dinner?", "PERSONAL", "uis", "We finally got a table at the little place by the harbour. Seven thirty for six of us.\n\nCan you let me know tonight if you and Sam are in? They hold it until tomorrow lunchtime."),
+        ("Oakfield Dental", "Your check-up is on 6 January", "PERSONAL", "ui", "This is a reminder of your appointment on Wednesday 6 January at 10:20.\n\nReply to this email if you need another time."),
+        ("Tom Reyes", "Photos from the hike", "PERSONAL", "u", "I sorted through them last night and kept the good ones. The ridge shots came out better than I expected."),
+        ("Priya Shah", "Re: Flat keys", "PERSONAL", "is", "Spare set is with the neighbour at number 12. They are in most evenings after six."),
+        ("Harbour Lettings", "Boiler service booked", "PERSONAL", "i", "The engineer will visit on Tuesday 5 January between 9 and 11."),
+        ("Leo Marsh", "That book I mentioned", "PERSONAL", "", "Found it. I will drop it round this week, no rush getting it back."),
+        ("Nina Cole", "Quiz team name", "PERSONAL", "", "Votes so far are three for the pun and one for literally anything else."),
+        ("Climbing Club", "Three people replied to your post", "SOCIAL", "u", "Your question about beginner routes has three new replies."),
+        ("Photo Circle", "Jules shared an album with you", "SOCIAL", "u", "Jules added 24 photos to Winter Market."),
+        ("Running Group", "Sunday route is up", "SOCIAL", "", "Eight kilometres, mostly flat, coffee afterwards."),
+        ("Fern & Field", "Winter sale starts today", "PROMOTIONS", "u", "Up to 40% off coats and knitwear until Sunday."),
+        ("Bean Street Coffee", "Your free bag is waiting", "PROMOTIONS", "u", "Order any two bags this week and the third is on us."),
+        ("Paper Lantern", "New notebooks are here", "PROMOTIONS", "u", "Four covers, dotted or plain."),
+        ("Loop Audio", "Last day for free delivery", "PROMOTIONS", "", "Order before midnight."),
+        ("Parcelway", "Your parcel arrives today", "UPDATES", "ui", "Your driver expects to reach you between 13:10 and 14:10."),
+        ("City Water", "Your December bill is ready", "UPDATES", "u", "Your bill is ready to view. Payment is collected automatically on 4 January."),
+        ("Rail Tickets", "Booking confirmed", "UPDATES", "is", "Two adults, 30 December, coach C, seats 41 and 42."),
+    ]
+
+    private static let newsletter = """
+    <table width="600" style="background:#23344d;color:#fff"><tr><td style="padding:28px"><h1 style="margin:0">Winter sale</h1><p>Up to 40% off coats and knitwear until Sunday.</p>
+    <a href="https://example.com/sale" style="color:#ffb199">See the sale</a></td></tr></table><p>Wool coats, scarves and boots are all included.</p>
+    <img src="https://example.com/coat.png" width="560" alt="A wool coat"><script>document.body.innerHTML = "Scripts must not run"</script>
+    """
+
+    init(now: Date = .now) {
+        var bodies: [String: String] = [:]
+        threads = Self.rows.enumerated().map { index, row in
+            var labels: Set<String> = [GmailLabel.inbox, "CATEGORY_\(row.2)"]
+            if row.3.contains("u") { labels.insert(GmailLabel.unread) }
+            if row.3.contains("i") { labels.insert(GmailLabel.important) }
+            if row.3.contains("s") { labels.insert(GmailLabel.starred) }
+            let id = "sample-\(index)"
+            bodies[id] = row.4
+            return MailThread(id: id, sender: row.0, subject: row.1, snippet: row.4.replacing("\n\n", with: " "),
+                              date: now.addingTimeInterval(Double(-index) * 9_000 - 600), messages: [MessageRef(id: id, labels: labels)])
+        }
+        self.bodies = bodies
+    }
+
+    func address() -> String { "you@example.com" }
+    func labels() -> [UserLabel] { userLabels }
+
+    func threads(in mailbox: Mailbox, pageToken: String?) -> ThreadPage {
+        ThreadPage(threads: mailbox == .snoozed ? [] : threads.filter(mailbox.contains))
+    }
+
+    func search(_ text: String, pageToken: String?) -> ThreadPage {
+        ThreadPage(threads: threads.filter { "\($0.sender) \($0.subject) \($0.snippet)".localizedStandardContains(text) })
+    }
+
+    func messages(in threadID: String) throws -> [MailMessage] {
+        guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.badResponse }
+        return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())],
+                            date: thread.date, snippet: thread.snippet, text: bodies[threadID], html: thread.sender == "Fern & Field" ? Self.newsletter : nil)]
+    }
+
+    func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unreadMessageIDs(in: mailbox, before: .distantFuture).count) }
+
+    func unreadMessageIDs(in mailbox: Mailbox, before date: Date) -> [String] {
+        threads(in: mailbox, pageToken: nil).threads.filter { $0.date <= date }.flatMap(\.messages).filter { $0.labels.contains(GmailLabel.unread) }.map(\.id)
+    }
+
+    func modify(messageIDs: [String], change: LabelChange) {
+        let ids = Set(messageIDs)
+        for index in threads.indices { _ = threads[index].apply([LabelEdit(messageIDs: ids, change: change)]) }
+    }
+
+    /// Nothing leaves the device: the email just appears in the sample Sent folder.
+    func send(_ draft: Draft) {
+        let id = draft.id.uuidString
+        bodies[id] = draft.fullBody
+        threads.insert(MailThread(id: id, sender: "To: \(draft.to)", subject: draft.subject.isEmpty ? MailThread.noSubject : draft.subject, snippet: draft.body, date: .now,
+                                  messages: [MessageRef(id: id, labels: [GmailLabel.sent])]), at: 0)
+    }
+}

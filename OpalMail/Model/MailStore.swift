@@ -1,0 +1,711 @@
+import Foundation
+import Observation
+
+struct Toast: Identifiable {
+    let id = UUID()
+    let text: String
+    var undo: (@MainActor () -> Void)?
+}
+
+/// The conversation on screen. It lives here, not in a view, so folding the Duo keeps your place.
+@MainActor @Observable
+final class Reading {
+    let threadID: String
+    fileprivate(set) var messages: [MailMessage]?
+    fileprivate(set) var errorText: String?
+    /// A newer email exists here that hasn't loaded, so replying would answer the wrong one.
+    fileprivate(set) var isOutdated = false
+    var expanded: Set<String> = []
+    var imagesAllowed: Set<String> = []
+
+    init(threadID: String) { self.threadID = threadID }
+}
+
+/// The state of one signed-in mailbox.
+///
+/// It keeps what Gmail last said (`base`) apart from the changes you have made (`operations`), and shows one laid
+/// over the other. So a slow reply can't bring back something you archived, a failed change disappears without
+/// disturbing the others, and undo reverses only what really changed.
+///
+/// A label change is safe to repeat. When Gmail doesn't answer, the change waits and is sent again, because it may
+/// or may not have gone through. Only a clear refusal makes the app give up on it.
+@MainActor @Observable
+final class MailStore {
+    private(set) var address: String
+    private(set) var labels: [UserLabel] = []
+    private(set) var mailbox: Mailbox = .primary
+    private(set) var threads: [MailThread] = []
+    private(set) var counts: [Mailbox: UnreadCount] = [:]
+    private(set) var isLoading = false
+    /// Identifies the next page still to load, if there is one.
+    private(set) var nextPage: String?
+    private(set) var errorText: String?
+    private(set) var loadMoreFailed = false
+    private(set) var activeSearch: String?
+    private(set) var openThread: MailThread?
+    private(set) var reading: Reading?
+    private(set) var isSelecting = false {
+        // The open conversation comes back into view, with anything that arrived meanwhile.
+        didSet { if oldValue, !isSelecting { Task { markShownAsRead() } } }
+    }
+    private(set) var selection: Set<String> = []
+    private(set) var isMarkingAllRead = false
+    /// Changes held back until Gmail can be reached again.
+    private(set) var waitingChanges = 0
+    var needsSignIn = false
+    var searchText = ""
+    var isSearching = false
+    private(set) var toast: Toast?
+    var draft: Draft?
+
+    /// What you asked for, on its way to Gmail. It says how things should end up, not what differs right now,
+    /// so it still means the same thing if an earlier change fails.
+    private struct Operation {
+        enum Kind { case change, undo, markAllRead(Mailbox, pressed: Date) }
+        let id: Int
+        let kind: Kind
+        var steps: [LabelEdit]
+        /// Messages finished so far in each step, for carrying on after an interruption.
+        var sent: [Int: Set<String>] = [:]
+        var applied: [LabelEdit] = []
+        /// Sent, but Gmail never answered, so it may have gone through. Kept exactly as first sent: by the next
+        /// try Gmail may already show the result, and then there would seem to be nothing to undo.
+        var uncertain: (step: Int, ids: [String], edits: [LabelEdit])?
+        var isCancelled = false
+        var serverErrors = 0
+
+        var isMarkAllRead: Bool { if case .markAllRead = kind { true } else { false } }
+        var isUndo: Bool { if case .undo = kind { true } else { false } }
+    }
+
+    private struct Entry {
+        var thread: MailThread
+        /// Gmail's own list decides what belongs in a view until you change something.
+        var isChanged = false
+    }
+
+    private struct Confirmed { let number: Int, edits: [LabelEdit], unread: [Mailbox: Int] }
+
+    @ObservationIgnored private var service: any MailService
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private var base: [Entry] = []
+    @ObservationIgnored private var openBase: Entry?
+    /// The view the open conversation came from, which decides what its actions touch even if you start a search.
+    @ObservationIgnored private var openScope: Mailbox = .primary
+    @ObservationIgnored private var baseCounts: [Mailbox: (count: UnreadCount, asOf: Int)] = [:]
+    /// Every message's labels as Gmail last confirmed them, in any view.
+    @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
+    @ObservationIgnored private var operations: [Operation] = []
+    /// Changes Gmail has confirmed, kept for a while because a reply requested earlier won't include them.
+    @ObservationIgnored private var confirmed: [Confirmed] = []
+    @ObservationIgnored private var confirmedCount = 0
+    /// What each finished change really did, for its Undo.
+    @ObservationIgnored private var applied: [Int: [LabelEdit]] = [:]
+    @ObservationIgnored private var nextOperationID = 0
+    @ObservationIgnored private var nextPageToken: String? { didSet { nextPage = nextPageToken.map { "\(generation) \($0)" } } }
+    @ObservationIgnored private var toastOperation: Int?
+    /// Shown once the current message goes, so it doesn't take someone's Undo away.
+    @ObservationIgnored private var laterToast: Toast?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var isStopped = false
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var moreTask: Task<Void, Never>?
+    @ObservationIgnored private var countTask: Task<Void, Never>?
+    @ObservationIgnored private var readTask: Task<Void, Never>?
+    @ObservationIgnored private var runner: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var sendingDrafts: Set<UUID> = []
+
+    init(service: any MailService, address: String = "", retryDelay: Duration = .seconds(15)) {
+        self.service = service
+        self.address = address
+        self.retryDelay = retryDelay
+    }
+
+    var allSelected: Bool { !threads.isEmpty && selection.count == threads.count }
+    var unread: UnreadCount? { counts[mailbox] }
+    var selectedThreads: [MailThread] { threads.filter { selection.contains($0.id) } }
+
+    /// Search results span the whole mailbox, so they follow the same rules as All mail.
+    private var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
+
+    // MARK: Loading
+
+    func start() async {
+        await loadAccount()
+        await refresh()
+    }
+
+    private func loadAccount() async {
+        do {
+            address = try await service.address()
+            labels = try await service.labels()
+        } catch { report(error) }
+    }
+
+    /// Stops everything, when signing out or changing account.
+    func stop() {
+        isStopped = true
+        generation += 1
+        [loadTask, moreTask, countTask, readTask, runner, retry].forEach { $0?.cancel() }
+        operations = []
+    }
+
+    func show(_ mailbox: Mailbox) {
+        self.mailbox = mailbox
+        activeSearch = nil
+        searchText = ""
+        isSearching = false
+        closeThread()
+        reload()
+    }
+
+    func search(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = text.isEmpty ? nil : text
+        guard next != activeSearch else { return }
+        activeSearch = next
+        reload()
+    }
+
+    func endSearch() {
+        searchText = ""
+        isSearching = false
+        search("")
+    }
+
+    private func reload() {
+        base = []
+        nextPageToken = nil
+        errorText = nil
+        loadMoreFailed = false
+        endSelecting()
+        rebuild()
+        startLoading()
+    }
+
+    /// Replaces any load still running, so flicking between views doesn't use up Gmail's limits.
+    @discardableResult private func startLoading() -> Task<Void, Never> {
+        loadTask?.cancel()
+        moreTask?.cancel()
+        moreTask = nil
+        generation += 1
+        isLoading = true
+        let task = Task { [generation] in await load(generation) }
+        loadTask = task
+        return task
+    }
+
+    func refresh() async {
+        guard !isStopped else { return }
+        resume()
+        if labels.isEmpty || address.isEmpty { await loadAccount() }
+        await startLoading().value
+        await countTask?.value
+    }
+
+    private func load(_ current: Int) async {
+        let asOf = confirmedCount
+        do {
+            let page = try await page(after: nil)
+            guard current == generation else { return }
+            guard remembersChanges(since: asOf) else { startLoading(); return }
+            base = entries(page.threads, asOf: asOf)
+            nextPageToken = page.nextPageToken
+            errorText = nil
+            loadMoreFailed = false
+            if let open = openBase, let fresh = base.first(where: { $0.thread.id == open.thread.id }) { updateOpen(fresh) }
+            rebuild()
+        } catch {
+            guard current == generation else { return }
+            report(error)
+        }
+        isLoading = false
+        refreshCounts()
+    }
+
+    /// Loads the next page. The store owns the request, so scrolling away from the end doesn't cancel it.
+    func loadMore() async {
+        await loadTask?.value
+        if moreTask == nil {
+            moreTask = Task {
+                await loadNextPage()
+                if !Task.isCancelled { moreTask = nil }
+            }
+        }
+        await moreTask?.value
+    }
+
+    private func loadNextPage() async {
+        guard let token = nextPageToken else { return }
+        let current = generation, asOf = confirmedCount
+        isLoading = true
+        loadMoreFailed = false
+        do {
+            let page = try await page(after: token)
+            guard current == generation else { return }
+            guard remembersChanges(since: asOf) else { startLoading(); return }
+            let known = Set(base.map(\.thread.id))
+            base += entries(page.threads.filter { !known.contains($0.id) }, asOf: asOf)
+            nextPageToken = page.nextPageToken
+            rebuild()
+        } catch {
+            guard current == generation else { return }
+            loadMoreFailed = true
+            report(error)
+        }
+        isLoading = false
+    }
+
+    private func page(after token: String?) async throws -> ThreadPage {
+        if let activeSearch { return try await service.search(activeSearch, pageToken: token) }
+        return try await service.threads(in: mailbox, pageToken: token)
+    }
+
+    private func remembersChanges(since number: Int) -> Bool { number >= (confirmed.first?.number ?? 1) - 1 }
+
+    /// Brings a reply up to date with changes confirmed after it was requested.
+    private func entries(_ threads: [MailThread], asOf: Int) -> [Entry] {
+        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits)
+        return threads.map { thread in
+            var entry = Entry(thread: thread)
+            entry.isChanged = entry.thread.apply(later)
+            for message in entry.thread.messages { confirmedLabels[message.id] = message.labels }
+            return entry
+        }
+    }
+
+    /// Takes in news about the open conversation, and fetches any email that has just arrived in it.
+    private func updateOpen(_ fresh: Entry) {
+        openBase = fresh
+        guard let shown = reading?.messages, openScope != .drafts else { return }
+        if Set(shown.filter { !$0.isDraft }.map(\.id)) != Set(fresh.thread.messages.map(\.id)) {
+            reading?.isOutdated = true
+            loadMessages()
+        }
+    }
+
+    private func refreshCounts() {
+        countTask?.cancel()
+        countTask = Task { [service] in
+            for box in Set(Mailbox.main + [mailbox]) {
+                let asOf = confirmedCount
+                let count = try? await service.unreadCount(in: box)
+                guard !Task.isCancelled else { return }
+                guard let count, remembersChanges(since: asOf) else { continue }
+                baseCounts[box] = (count, asOf)
+                rebuildCounts()
+            }
+        }
+    }
+
+    // MARK: What is shown
+
+    private var pendingEdits: [LabelEdit] { operations.filter { !$0.isCancelled }.flatMap(\.steps) }
+
+    private func rebuild() {
+        let edits = pendingEdits
+        threads = base.compactMap { visible($0, edits, in: scope) }
+        selection.formIntersection(threads.map(\.id))
+        if isSelecting && selection.isEmpty { isSelecting = false }
+        openThread = openBase.flatMap { visible($0, edits, in: openScope) }
+        if openThread == nil, reading != nil { closeThread() }
+        rebuildCounts()
+    }
+
+    /// A conversation stays listed after a read, star or label change, and leaves when it no longer belongs here.
+    private func visible(_ entry: Entry, _ edits: [LabelEdit], in box: Mailbox) -> MailThread? {
+        var thread = entry.thread
+        if thread.apply(edits) || entry.isChanged, !box.contains(thread) { return nil }
+        return box.scoped(thread)
+    }
+
+    private func rebuildCounts() {
+        let pending = unreadDelta(pendingEdits)
+        for (box, base) in baseCounts {
+            var count = base.count
+            if !count.hasMore {
+                count.value += confirmed.filter { $0.number > base.asOf }.reduce(0) { $0 + ($1.unread[box] ?? 0) }
+                count.value = max(0, count.value + (pending[box] ?? 0))
+            }
+            counts[box] = count
+        }
+    }
+
+    /// How edits change the unread totals, counting messages as Gmail does.
+    private func unreadDelta(_ edits: [LabelEdit]) -> [Mailbox: Int] {
+        var delta: [Mailbox: Int] = [:]
+        for id in edits.reduce(into: Set<String>(), { $0.formUnion($1.messageIDs) }) {
+            guard let labels = confirmedLabels[id] else { continue }
+            let before = MessageRef(id: id, labels: labels)
+            let after = MessageRef(id: id, labels: edits.reduce(labels) { $1.messageIDs.contains(id) ? $1.change.applied(to: $0) : $0 })
+            for box in baseCounts.keys where box.query == nil {
+                let was = before.has(GmailLabel.unread) && box.contains(before), isNow = after.has(GmailLabel.unread) && box.contains(after)
+                if was != isNow { delta[box, default: 0] += isNow ? 1 : -1 }
+            }
+        }
+        return delta
+    }
+
+    private static func isCancellation(_ error: any Error) -> Bool { error is CancellationError || (error as? URLError)?.code == .cancelled }
+
+    private func report(_ error: any Error) {
+        if Self.isCancellation(error) || isStopped { return }
+        if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
+        errorText = error.localizedDescription
+        // With mail on screen there is no room for a full error page, so say it in passing, but never over an Undo.
+        if !threads.isEmpty, toast?.undo == nil { show(Toast(text: error.localizedDescription)) }
+    }
+
+    /// Carries on after signing in again to the same account.
+    func signedInAgain(using service: any MailService) {
+        self.service = service
+        needsSignIn = false
+        errorText = nil
+        if reading?.errorText != nil { loadMessages() }
+        Task { await refresh() }
+    }
+
+    // MARK: Reading
+
+    func open(_ thread: MailThread) {
+        guard reading?.threadID != thread.id else { return }
+        openBase = base.first { $0.thread.id == thread.id } ?? Entry(thread: thread)
+        openScope = scope
+        openThread = thread
+        reading = Reading(threadID: thread.id)
+        loadMessages()
+    }
+
+    func closeThread() {
+        readTask?.cancel()
+        openBase = nil
+        openThread = nil
+        reading = nil
+    }
+
+    /// Loads the open conversation, and marks as read only the emails that really arrived on screen.
+    func loadMessages() {
+        guard let reading else { return }
+        reading.errorText = nil
+        readTask?.cancel()
+        readTask = Task { [service] in
+            do {
+                let all = try await service.messages(in: reading.threadID)
+                guard !Task.isCancelled, self.reading === reading else { return }
+                let drafts = all.filter(\.isDraft), real = all.filter { !$0.isDraft }
+                let messages = openScope == .drafts || real.isEmpty ? drafts : real
+                if reading.messages?.last?.id != messages.last?.id, let last = messages.last { reading.expanded.insert(last.id) }
+                reading.messages = messages
+                reading.isOutdated = false
+                markShownAsRead()
+            } catch {
+                guard !Task.isCancelled, self.reading === reading else { return }
+                if reading.messages == nil || reading.isOutdated { reading.errorText = error.localizedDescription }
+                if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
+            }
+        }
+    }
+
+    /// Marks as read only emails that have loaded and that you can see. While you're selecting others, you can't.
+    private func markShownAsRead() {
+        guard !isSelecting, let messages = reading?.messages, let openThread else { return }
+        let shown = Set(messages.map(\.id)), unread = openThread.messages.filter { $0.has(GmailLabel.unread) && shown.contains($0.id) }
+        if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
+    }
+
+    // MARK: Messages in passing
+
+    private func show(_ new: Toast, for operation: Int? = nil) {
+        toast = new
+        toastOperation = operation
+    }
+
+    /// Takes a message away, and shows any that was waiting behind it.
+    func dismissToast(_ id: UUID) {
+        guard toast?.id == id else { return }
+        toast = laterToast
+        toastOperation = nil
+        laterToast = nil
+    }
+
+    /// Reports a change that failed, without taking away the Undo for a newer one.
+    private func showFailure(_ text: String, of operation: Int, canUndo: Bool) {
+        if toast?.undo != nil, toastOperation != operation { laterToast = Toast(text: text, undo: canUndo ? undoAction(for: operation) : nil) }
+        else if canUndo { showUndo(text, for: operation) }
+        else { show(Toast(text: text)) }
+    }
+
+    // MARK: Writing
+
+    func compose() { draft = Draft() }
+
+    func reply(to message: MailMessage, all: Bool) {
+        guard let openThread else { return }
+        draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all)
+    }
+
+    func canReplyAll(to message: MailMessage) -> Bool {
+        let draft = Draft.reply(to: message, subject: "", threadID: "", ownAddress: address, all: true)
+        return !draft.cc.isEmpty || draft.recipients(draft.to).count > 1
+    }
+
+    /// Sends an email once. A second request for the same draft is ignored while the first is running.
+    func send(_ draft: Draft) async throws {
+        guard !isStopped else { throw MailError.signInExpired }
+        guard sendingDrafts.insert(draft.id).inserted else { return }
+        defer { sendingDrafts.remove(draft.id) }
+        do { try await service.send(draft) } catch {
+            if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
+            throw error
+        }
+        show(Toast(text: "Email sent"))
+        if draft.threadID != nil, draft.threadID == reading?.threadID { loadMessages() }
+        Task { await refresh() }
+    }
+
+    // MARK: Selecting
+
+    func toggleSelection(_ thread: MailThread) {
+        if selection.remove(thread.id) == nil { selection.insert(thread.id) }
+        isSelecting = !selection.isEmpty
+    }
+
+    func toggleSelectAll() { selection = allSelected ? [] : Set(threads.map(\.id)) }
+
+    func endSelecting() {
+        isSelecting = false
+        selection = []
+    }
+
+    // MARK: Actions
+
+    /// Emails that came to you, leaving out your own replies in the same conversation.
+    private func received(_ thread: MailThread) -> [MessageRef] { thread.messages.filter { !$0.has(GmailLabel.sent) || $0.has(GmailLabel.inbox) } }
+
+    func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), to: \.messages) }
+
+    func bin(_ threads: [MailThread]) {
+        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), to: \.messages)
+    }
+
+    func setRead(_ read: Bool, _ threads: [MailThread]) {
+        if read {
+            change(threads, "marked as read", LabelChange(remove: [GmailLabel.unread]), to: \.messages)
+        } else {
+            // Like Gmail, only the newest message becomes unread, not the whole history.
+            change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread])) { (self.received($0).last ?? $0.messages.last).map { [$0] } ?? [] }
+        }
+    }
+
+    func setImportant(_ important: Bool, _ threads: [MailThread]) {
+        let change = important ? LabelChange(add: [GmailLabel.important]) : LabelChange(remove: [GmailLabel.important])
+        self.change(threads, important ? "marked important" : "marked not important", change, to: received)
+    }
+
+    func toggleStar(_ thread: MailThread) {
+        if thread.isStarred { change([thread], nil, LabelChange(remove: [GmailLabel.starred]), to: \.messages) }
+        else { change([thread], nil, LabelChange(add: [GmailLabel.starred])) { $0.messages.last.map { [$0] } ?? [] } }
+    }
+
+    /// Moves mail to an inbox category, bringing it out of Bin or Spam if that's where it was.
+    func move(_ threads: [MailThread], to mailbox: Mailbox) {
+        guard let category = mailbox.category else { return }
+        let others = Set(GmailLabel.categories).subtracting([category])
+        change(threads, "moved to \(mailbox.title)", LabelChange(add: [GmailLabel.inbox, category], remove: others.union([GmailLabel.spam, GmailLabel.trash])), to: received)
+    }
+
+    func addLabel(_ label: UserLabel, to threads: [MailThread]) { change(threads, "labelled \(label.name)", LabelChange(add: [label.id]), to: \.messages) }
+
+    func reportSpam(_ threads: [MailThread]) {
+        change(threads, "reported as spam", LabelChange(add: [GmailLabel.spam], remove: [GmailLabel.inbox]), to: received)
+    }
+
+    /// Marks every unread message in the current view as read, including those not loaded yet.
+    func markAllRead() {
+        guard !isMarkingAllRead, activeSearch == nil else { return }
+        isMarkingAllRead = true
+        enqueue(.markAllRead(mailbox, pressed: .now), [])
+    }
+
+    private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, to messages: (MailThread) -> [MessageRef]) {
+        guard !targets.isEmpty else { return }
+        let affected = targets.flatMap(messages)
+        // A star is its own small action, and shouldn't throw away what you were selecting.
+        if text != nil { endSelecting() }
+        guard affected.contains(where: { !change.effective(on: $0.labels).isEmpty }) else {
+            if text != nil { show(Toast(text: targets.allSatisfy(\.messages.isEmpty) ? "Drafts can't be changed here yet" : "Nothing to change")) }
+            return
+        }
+        let count = targets.count
+        // Every one of them, even any that already look right: an earlier change that made them so could still fail.
+        let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
+        if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
+    }
+
+    // MARK: Sending changes to Gmail
+
+    @discardableResult
+    private func enqueue(_ kind: Operation.Kind, _ steps: [LabelEdit], first: Bool = false) -> Int {
+        nextOperationID += 1
+        let operation = Operation(id: nextOperationID, kind: kind, steps: steps)
+        if first { operations.insert(operation, at: 0) } else { operations.append(operation) }
+        rebuild()
+        resume()
+        return operation.id
+    }
+
+    /// Starts sending, or carries on after waiting for a connection or a new sign-in.
+    private func resume() {
+        guard runner == nil, !operations.isEmpty, !isStopped else { return }
+        retry?.cancel()
+        retry = nil
+        runner = Task {
+            // One at a time, in order, so nothing can overtake the change it depends on.
+            while !Task.isCancelled, let next = operations.first, await run(next.id) {}
+            guard !isStopped else { return }
+            runner = nil
+            waitingChanges = operations.count
+            if !operations.isEmpty { waitAndRetry() }
+        }
+    }
+
+    private func waitAndRetry() {
+        retry = Task { [retryDelay] in
+            try? await Task.sleep(for: retryDelay)
+            if !Task.isCancelled, !needsSignIn { resume() }
+        }
+    }
+
+    private func update(_ id: Int, _ work: (inout Operation) -> Void) {
+        if let index = operations.firstIndex(where: { $0.id == id }) { work(&operations[index]) }
+    }
+
+    private func operation(_ id: Int) -> Operation? { operations.first { $0.id == id } }
+
+    /// Sends one operation. Returns false if it has to wait.
+    private func run(_ id: Int) async -> Bool {
+        do {
+            if let current = operation(id), !current.isCancelled, case .markAllRead(let box, let pressed) = current.kind, current.steps.isEmpty {
+                let ids = Set(try await service.unreadMessageIDs(in: box, before: pressed))
+                guard !isStopped else { return false }
+                // Known to be unread, even if never loaded, so undo can restore them.
+                for id in ids { confirmedLabels[id, default: []].insert(GmailLabel.unread) }
+                update(id) { $0.steps = [LabelEdit(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))] }
+            }
+            for (number, step) in (operation(id)?.steps ?? []).enumerated() {
+                while true {
+                    guard let current = operation(id), !current.isCancelled else { return finishCancelled(id) }
+                    let chunk: [String], edits: [LabelEdit]
+                    if let earlier = current.uncertain, earlier.step == number {
+                        (chunk, edits) = (earlier.ids, earlier.edits)
+                    } else {
+                        chunk = Array(step.messageIDs.subtracting(current.sent[number] ?? []).prefix(1000))
+                        edits = LabelEdit.edits(for: chunk.map { MessageRef(id: $0, labels: confirmedLabels[$0] ?? []) }, step.change)
+                    }
+                    if chunk.isEmpty { break }
+                    do {
+                        try await service.modify(messageIDs: chunk, change: step.change)
+                    } catch {
+                        if (error as? MailError)?.mayHaveWorked == true { update(id) { $0.uncertain = (number, chunk, edits) } }
+                        throw error
+                    }
+                    guard !isStopped else { return false }
+                    update(id) {
+                        $0.sent[number, default: []].formUnion(chunk)
+                        $0.uncertain = nil
+                    }
+                    confirm(id, edits)
+                }
+            }
+            return finish(id)
+        } catch {
+            guard !isStopped, !Self.isCancellation(error) else { return false }
+            let mail = error as? MailError
+            if mail?.needsSignIn == true { needsSignIn = true }
+            if case .server = mail { update(id) { $0.serverErrors += 1 } }
+            // Gmail may be back in a moment, but one bad change mustn't hold up the rest for ever.
+            if mail?.isRefusal != true, (operation(id)?.serverErrors ?? 0) < 4 {
+                if operation(id)?.isCancelled == true { return finishCancelled(id) }
+                if waitingChanges == 0, mail?.needsSignIn != true { show(Toast(text: "Can't reach Gmail. Your changes will be sent when it's back.", undo: toast?.undo), for: toastOperation) }
+                return false
+            }
+            return finish(id, failure: error)
+        }
+    }
+
+    /// Undone before Gmail answered. Anything that may have gone through is reversed too, which does no harm if it didn't.
+    private func finishCancelled(_ id: Int) -> Bool {
+        if let uncertain = operation(id)?.uncertain { confirm(id, uncertain.edits) }
+        return finish(id)
+    }
+
+    /// Records what Gmail has just agreed to.
+    private func confirm(_ id: Int, _ edits: [LabelEdit]) {
+        confirmedCount += 1
+        confirmed.append(Confirmed(number: confirmedCount, edits: edits, unread: unreadDelta(edits)))
+        if confirmed.count > 500 {
+            confirmed.removeFirst()
+            baseCounts = baseCounts.filter { remembersChanges(since: $0.value.asOf) }
+        }
+        for edit in edits { for id in edit.messageIDs { confirmedLabels[id] = edit.change.applied(to: confirmedLabels[id] ?? []) } }
+        for index in base.indices where base[index].thread.apply(edits) { base[index].isChanged = true }
+        if openBase?.thread.apply(edits) == true { openBase?.isChanged = true }
+        update(id) { $0.applied += edits }
+        rebuild()
+    }
+
+    private func finish(_ id: Int, failure: (any Error)? = nil) -> Bool {
+        guard let index = operations.firstIndex(where: { $0.id == id }) else { return true }
+        let operation = operations.remove(at: index)
+        applied[id] = operation.applied
+        applied[id - 200] = nil
+        if operation.isMarkAllRead { isMarkingAllRead = operations.contains(where: \.isMarkAllRead) }
+        let done = operation.applied.reduce(0) { $0 + $1.messageIDs.count }
+
+        if operation.isCancelled {
+            // Goes ahead of anything asked for since, so the latest request still wins.
+            if done > 0 { enqueue(.undo, operation.applied.reversed().map(\.inverse), first: true) }
+        } else if let failure {
+            let reason = failure.localizedDescription
+            let what = done > 0 && !operation.isUndo ? "Only \(done) messages were changed. "
+                : operation.isUndo ? "Couldn't undo everything. " : operation.uncertain == nil ? "Nothing was changed. " : "Gmail didn't confirm that change. "
+            showFailure(what + reason, of: id, canUndo: done > 0 && !operation.isUndo)
+        } else if operation.isMarkAllRead, done > 0 {
+            showUndo("\(done) marked as read", for: id)
+        }
+        waitingChanges = min(waitingChanges, operations.count)
+        rebuild()
+        // An undone conversation may have left the list since, so ask Gmail for it again.
+        if failure != nil || operation.isUndo { startLoading() } else if operations.isEmpty { refreshCounts() }
+        return true
+    }
+
+    private func showUndo(_ text: String, for id: Int) { show(Toast(text: text, undo: undoAction(for: id)), for: id) }
+
+    private func undoAction(for id: Int) -> @MainActor () -> Void {
+        { [weak self] in
+            guard let self else { return }
+            if self.operation(id) != nil {
+                // Still on its way: hide it now, and reverse whatever got through when it finishes.
+                self.update(id) { $0.isCancelled = true }
+                self.rebuild()
+                self.resume()
+            } else if let edits = self.applied.removeValue(forKey: id), !edits.isEmpty {
+                self.enqueue(.undo, edits.reversed().map(\.inverse))
+            }
+        }
+    }
+
+    /// Waits until nothing is loading, and everything is sent or waiting for a connection. Used by tests.
+    func settle() async {
+        repeat {
+            await runner?.value
+            await readTask?.value
+            await loadTask?.value
+            await moreTask?.value
+            await countTask?.value
+            await Task.yield()
+        } while runner != nil || isLoading
+    }
+}

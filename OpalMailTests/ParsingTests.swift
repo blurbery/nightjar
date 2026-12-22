@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+@testable import OpalMail
+
+struct ContactTests {
+    private func addresses(_ header: String?) -> [String] { MailContact.list(header).map(\.address) }
+
+    @Test func onlyRealAddressesAreFound() {
+        #expect(addresses("\"old@example.com\" <new@example.com>") == ["new@example.com"])
+        #expect(addresses("old@example.com <new@example.com>") == ["new@example.com"])
+        #expect(addresses("Maya (home: maya@old.example.com) <maya@example.com>") == ["maya@example.com"])
+        #expect(addresses("\"Fernandes, Maya\" <maya@example.com>, Tom <tom@example.com>") == ["maya@example.com", "tom@example.com"])
+        #expect(addresses("Team: a@example.com, b@example.com;") == ["a@example.com", "b@example.com"])
+        #expect(addresses("undisclosed-recipients:;").isEmpty && addresses("").isEmpty && addresses(nil).isEmpty && addresses("<broken").isEmpty)
+    }
+
+    @Test func saysWhenSomeoneCouldNotBeRead() {
+        for header in ["\"support desk\"@example.com", "\"a@example.com\"", "a@example.com, nonsense", "\"Open <a@example.com>", "A <a@example.com", "A <a@example.com> <b@example.com>", "A (oops a@example.com"] {
+            #expect(!MailContact.parse(header).isComplete, "\(header)")
+        }
+        for header in [nil, "", "a@example.com,", "undisclosed-recipients:;", "\"A, B\" <a@example.com>, b@example.com"] {
+            #expect(MailContact.parse(header).isComplete, "\(header ?? "nil")")
+        }
+        #expect(addresses("\"a@example.com\"").isEmpty && addresses("\"Open <a@example.com>").isEmpty)
+    }
+
+    @Test func names() {
+        #expect(MailContact.list("\"Maya \\\"M\\\" Fernandes\" <maya@example.com>").first?.name == "Maya \"M\" Fernandes")
+        #expect(MailContact.list("<a@example.com>").first?.name == "a@example.com")
+    }
+}
+
+struct DraftTests {
+    private let me = MailContact(name: "Me", address: "ME@example.com"), maya = MailContact(name: "Maya", address: "maya@example.com")
+    private let tom = MailContact(name: "Tom", address: "tom@example.com"), leo = MailContact(name: "Leo", address: "leo@example.com")
+
+    private func reply(_ message: MailMessage, all: Bool = false, own: String = "me@example.com", subject: String = "Dinner") -> Draft {
+        .reply(to: message, subject: subject, threadID: "t", ownAddress: own, all: all)
+    }
+
+    @Test func encodesUnicodeAndKeepsHeadersOnOneLine() throws {
+        let draft = Draft(to: "a@example.com; b@example.com", subject: "Café\r\nBcc: spy@example.com", body: "Olá 👋")
+        let lines = draft.encoded.components(separatedBy: "\r\n")
+        #expect(lines[0] == "To: a@example.com, b@example.com")
+        #expect(!lines.contains { $0.hasPrefix("Bcc") || $0.hasPrefix("References") })
+        let word = try #require(lines.first { $0.hasPrefix("Subject: ") }?.firstMatch(of: /B\?(.+)\?=/)?.1)
+        #expect(String(decoding: Data(base64Encoded: String(word))!, as: UTF8.self) == "Café Bcc: spy@example.com")
+        #expect(String(decoding: Data(base64Encoded: lines.last!)!, as: UTF8.self) == "Olá 👋")
+    }
+
+    @Test func onlyRealAddressesCanBeSent() {
+        #expect(Draft(to: "a@example.com, b@mail.example.com").isValid)
+        #expect(!Draft(to: "").isValid && !Draft(to: "maya").isValid && !Draft(to: "a@example.com, oops").isValid)
+    }
+
+    @Test func replyGoesToTheRightPeople() {
+        let message = MailMessage(id: "m", from: maya, to: [me, tom], cc: [leo, tom], date: .now, text: "Hi\nthere", messageID: "<2@x>", references: "<1@x>")
+        let one = reply(message)
+        #expect(one.to == "maya@example.com" && one.cc.isEmpty && one.subject == "Re: Dinner")
+        #expect(one.inReplyTo == "<2@x>" && one.references == "<1@x> <2@x>" && one.body.isEmpty && one.fullBody.hasSuffix("> Hi\n> there"))
+        #expect(reply(message, all: true, subject: "Re: Dinner").cc == "tom@example.com, leo@example.com")
+        #expect(reply(message, all: true, subject: "RE: Dinner").subject == "RE: Dinner")
+    }
+
+    @Test func replyEdgeCases() {
+        #expect(reply(MailMessage(id: "m", from: maya, to: [me], replyTo: [leo], date: .now)).to == "leo@example.com")
+        let unreadable = reply(MailMessage(id: "m", from: maya, date: .now, unreadableReplyTo: "\"desk one\"@example.com"))
+        #expect(unreadable.to.isEmpty && !unreadable.isValid && unreadable.warning?.contains("desk one") == true)
+        #expect(reply(MailMessage(id: "m", from: maya, date: .now, hasUnreadableRecipients: true), all: true).warning != nil)
+        let own = MailMessage(id: "m", from: me, to: [me, tom], date: .now)
+        #expect(reply(own).to == "tom@example.com")
+        #expect(reply(MailMessage(id: "m", from: me, to: [me], date: .now)).to == "ME@example.com")
+        let bare = reply(MailMessage(id: "m", from: maya, date: .now), subject: MailThread.noSubject)
+        #expect(bare.subject == "Re: " && bare.references == nil && bare.to == "maya@example.com")
+    }
+}
+
+struct GmailParsingTests {
+    private func message(_ payload: String, extra: String = "") throws -> GmailMessage {
+        try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"m\",\"internalDate\":\"1700000000000\"\(extra),\"payload\":\(payload)}".utf8))
+    }
+    private func part(_ type: String, _ text: String, _ more: String = "") -> String {
+        "{\"mimeType\":\"\(type)\",\"body\":{\"data\":\"\(Data(text.utf8).base64URL)\",\"size\":\(text.utf8.count)}\(more)}"
+    }
+
+    @Test func picksTheMessageNotItsAttachments() throws {
+        let attached = part("text/html", "<p>Attachment</p>", ",\"headers\":[{\"name\":\"content-disposition\",\"value\":\"attachment\"}]")
+        let forwarded = "{\"mimeType\":\"message/rfc822\",\"parts\":[\(part("text/html", "<p>Forwarded</p>"))]}"
+        let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(part("text/plain", "Hello")),\(attached),\(forwarded)]}"))
+        #expect(mail.text == "Hello" && mail.html == nil)
+        #expect(mail.attachments.map(\.name) == ["Attachment", "Attached email"])
+    }
+
+    @Test func alternativesAreOneMessageAndMixedPartsAreJoined() throws {
+        let both = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Café")),\(part("text/html", "<p>Café</p>"))]}"
+        let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(both),\(part("text/plain", "Sent <later>"))]}"))
+        #expect(mail.text == "Café\n\nSent <later>")
+        #expect(mail.html?.hasPrefix("<p>Café</p>") == true && mail.html?.contains("Sent &lt;later>") == true)
+    }
+
+    @Test func showsOneFormatAndSkipsAttachedFolders() throws {
+        let formats = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Plain")),\(part("text/html", "<p>Old</p>")),\(part("text/html", "<p>Best</p>"))]}"
+        let folder = "{\"mimeType\":\"multipart/mixed\",\"headers\":[{\"name\":\"Content-Disposition\",\"value\":\"attachment\"}],\"parts\":[\(part("text/html", "<p>Inside</p>"))]}"
+        let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(formats),\(folder)]}"))
+        #expect(mail.html == "<p>Best</p>" && mail.text == "Plain" && mail.attachments.count == 1)
+    }
+
+    @Test func remembersAnUnreadableReplyAddress() throws {
+        let mail = MailMessage(try message("{\"mimeType\":\"text/plain\",\"headers\":[{\"name\":\"Reply-To\",\"value\":\"\\\"help desk\\\"@example.com\"}]}"))
+        #expect(mail.replyTo.isEmpty && mail.unreadableReplyTo == "\"help desk\"@example.com")
+    }
+
+    @Test func characterSets() throws {
+        func text(_ data: Data, _ charset: String) throws -> String? {
+            MailMessage(try message("{\"mimeType\":\"text/plain\",\"headers\":[{\"name\":\"Content-Type\",\"value\":\"text/plain; charset=\(charset)\"}],\"body\":{\"data\":\"\(data.base64URL)\"}}")).text
+        }
+        #expect(try text(Data([0x43, 0x61, 0x66, 0xE9]), "ISO-8859-1") == "Café")
+        #expect(try text("こんにちは".data(using: .iso2022JP)!, "ISO-2022-JP") == "こんにちは")
+        #expect(try text(Data("Café".utf8), "ISO-8859-1") == "Café")
+    }
+
+    @Test func threadsLeaveOutDraftsAndNameEveryRecipient() throws {
+        func json(_ id: String, _ label: String, _ to: String) -> String {
+            "{\"id\":\"\(id)\",\"labelIds\":[\"\(label)\"],\"payload\":{\"headers\":[{\"name\":\"To\",\"value\":\"\(to)\"},{\"name\":\"Date\",\"value\":\"Tue, 22 Dec 2026 10:00:00 +1100\"}]}}"
+        }
+        let data = Data("{\"id\":\"t\",\"messages\":[\(json("a", "SENT", "Alice <a@example.com>, Bob <b@example.com>")),\(json("b", "DRAFT", "c@example.com"))]}".utf8)
+        let thread = try #require(MailThread(try JSONDecoder().decode(GmailThread.self, from: data)))
+        #expect(thread.sender == "To: Alice, Bob" && thread.messages.map(\.id) == ["a"] && thread.subject == MailThread.noSubject)
+        #expect(thread.date == Date(timeIntervalSince1970: 1_797_894_000))
+    }
+
+    @Test func previewsAreUnescapedOnce() {
+        #expect("Fish &amp; chips &#39;n&#39; &amp;lt; it&#8217;s &hellip; &#x41; &bogus;".unescapingHTML == "Fish & chips 'n' &lt; it’s … A &bogus;")
+    }
+}
+
+struct MailboxTests {
+    private func thread(_ labels: Set<String>...) -> MailThread {
+        MailThread(id: "a", sender: "", subject: "", snippet: "", date: .now, messages: labels.enumerated().map { MessageRef(id: "\($0)", labels: $1) })
+    }
+
+    @Test func unreadFilterForPrimary() {
+        #expect(GmailService.filter(.primary, unread: true).compactMap(\.value) == ["INBOX", "CATEGORY_PERSONAL", "UNREAD"])
+    }
+
+    @Test func membership() {
+        #expect(!Mailbox.primary.contains(thread(["CATEGORY_PERSONAL"])) && Mailbox.allMail.contains(thread(["CATEGORY_PERSONAL"])))
+        #expect(!Mailbox.starred.contains(thread(["STARRED", "TRASH"])))
+        #expect(!Mailbox.primary.contains(thread(["INBOX"], ["CATEGORY_PERSONAL"])))
+    }
+
+    @Test func editsCoverOnlyWhatReallyChanges() {
+        let edits = LabelEdit.edits(for: thread(["INBOX", "UNREAD"], ["INBOX"]).messages, LabelChange(remove: ["UNREAD"]))
+        #expect(edits == [LabelEdit(messageIDs: ["0"], change: LabelChange(remove: ["UNREAD"]))])
+        #expect(edits[0].inverse.change == LabelChange(add: ["UNREAD"]))
+    }
+}
+
+@MainActor
+struct HTMLMessageTests {
+    @Test func nothingLoadsUntilAsked() {
+        let html = "<link rel=\"dns-prefetch\" href=\"//track.example.com\"><META http-equiv=refresh content=0><base href=x><p>Hi</p>"
+        let page = HTMLMessage.page(html, loadsImages: false)
+        #expect(!page.contains("track.example.com") && !page.contains("refresh") && !page.contains("<base") && page.contains("<p>Hi</p>"))
+        #expect(page.contains("img-src data:;"))
+        #expect(HTMLMessage.page("", loadsImages: true).contains("img-src data: https:;"))
+    }
+
+    @Test func noticesRemoteImages() {
+        #expect(HTMLMessage.hasRemoteImages("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">") && HTMLMessage.hasRemoteImages("<img srcset=\"https://x.example.com/a.png 2x\">") && HTMLMessage.hasRemoteImages("<img width=1 src='https://x.example.com/a.png'>") && HTMLMessage.hasRemoteImages("<td style=\"background-image:url(https://x.example.com/a)\">"))
+        #expect(!HTMLMessage.hasRemoteImages("<a href='https://example.com'>Link</a><img src='cid:1'>"))
+    }
+
+    @Test func onlyUncolouredEmailsFollowDarkMode() {
+        #expect(HTMLMessage.followsDarkMode("<div>Background: we met, color: blue</div>"))
+        #expect(!HTMLMessage.followsDarkMode("<td BGCOLOR = '#fff'>") && !HTMLMessage.followsDarkMode("<p style='color:#000'>"))
+    }
+}

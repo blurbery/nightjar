@@ -1,0 +1,140 @@
+import AuthenticationServices
+import SwiftUI
+
+/// Chooses the layout: one column with a dock or bars, or three columns side by side.
+struct MailboxView: View {
+    let store: MailStore
+    let session: Session
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.scenePhase) private var phase
+    @State private var hasStarted = false
+
+    var body: some View {
+        Group {
+            if width == .regular { WideLayout(store: store, session: session) } else { CompactLayout(store: store, session: session) }
+        }
+        .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
+        .modifier(SignInPrompt(store: store, session: session))
+        .task {
+            guard !hasStarted else { return }
+            hasStarted = true
+            await store.start()
+        }
+        .onChange(of: phase) { old, new in
+            if new == .active, old != .active, hasStarted { Task { await store.refresh() } }
+        }
+    }
+}
+
+/// Google ends sign-ins now and then, and every 7 days while its project is in testing.
+private struct SignInPrompt: ViewModifier {
+    @Bindable var store: MailStore
+    let session: Session
+    @State private var isShown = false
+    @Environment(\.webAuthenticationSession) private var browser
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.needsSignIn, initial: true) { if store.needsSignIn && store.draft == nil { isShown = true } }
+            .alert("Sign in again", isPresented: $isShown) {
+                Button("Sign in") { Task { await session.signIn(using: browser) } }
+                Button("Not now", role: .cancel) {}
+            } message: { Text("Google needs you to sign in again before Opal Mail can load or change your email.") }
+            .alert("Couldn't sign in", isPresented: Binding { session.errorText != nil && store.draft == nil } set: { if !$0 { session.errorText = nil } }) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(session.errorText ?? "") }
+    }
+}
+
+/// Closed Duo and iPhone.
+private struct CompactLayout: View {
+    let store: MailStore
+    let session: Session
+    @State private var showsMenu = false
+
+    var body: some View {
+        NavigationStack(path: path) {
+            ThreadListView(store: store, session: session, isWide: false) { withAnimation(.snappy) { showsMenu = true } }
+                .navigationDestination(for: String.self) { id in ThreadView(store: store, isWide: false).id(id) }
+        }
+        // Folding while choosing emails: the choice is what matters now, not the email that was open beside it.
+        .onAppear { if store.isSelecting { store.closeThread() } }
+        .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
+        .accessibilityHidden(showsMenu)
+        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, session: session, onPick: close) } }
+    }
+
+    private func close() { withAnimation(.snappy) { showsMenu = false } }
+
+    private var path: Binding<[String]> {
+        Binding { store.isSelecting ? [] : store.openThread.map { [$0.id] } ?? [] } set: { if $0.isEmpty { store.closeThread() } }
+    }
+}
+
+/// Open Duo and iPad: Apple's own sidebar, then the list and message side by side.
+/// Two columns, not three, because the system lays a third over the list at the Duo's width.
+private struct WideLayout: View {
+    let store: MailStore
+    let session: Session
+    @State private var columns = NavigationSplitViewVisibility.all
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            SidebarView(store: store, session: session).navigationSplitViewColumnWidth(216)
+        } detail: {
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    NavigationStack { ThreadListView(store: store, session: session, isWide: true) {} }.frame(width: listWidth(proxy))
+                    Divider().ignoresSafeArea()
+                    NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
+    private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
+        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 240, fold.midX <= proxy.size.width - 240 {
+            return fold.midX
+        }
+        return min(340, max(260, proxy.size.width * 0.42))
+    }
+
+    @ViewBuilder private var detail: some View {
+        if store.isSelecting {
+            ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
+                .toolbar { ActionItems(store: store, targets: store.selectedThreads, placement: .topBarTrailing) }
+        } else if let thread = store.openThread {
+            ThreadView(store: store, isWide: true).id(thread.id)
+        } else {
+            ContentUnavailableView("No email open", systemImage: "envelope", description: Text("Choose one from the list."))
+        }
+    }
+}
+
+/// A menu that slides over the screen from the left.
+private struct Drawer<Content: View>: View {
+    let isOpen: Bool
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if isOpen {
+                Color.black.opacity(0.4).ignoresSafeArea().onTapGesture(perform: close).transition(.opacity).accessibilityHidden(true)
+                content
+                    .frame(maxWidth: 318)
+                    .background(.background.secondary, in: .rect(cornerRadius: 34))
+                    .clipShape(.rect(cornerRadius: 34))
+                    .padding(8)
+                    .transition(.move(edge: .leading))
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape, close)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .ignoresSafeArea(edges: [.horizontal, .bottom])
+    }
+}
