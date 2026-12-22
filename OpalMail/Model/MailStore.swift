@@ -328,11 +328,16 @@ final class MailStore {
     }
 
     /// Stops vouching for mail that Gmail's newer list says has gone, because it was moved somewhere else since.
-    private func forgetMovedElsewhere(asOf: Int, page: ThreadPage) {
+    private func forgetMovedElsewhere(asOf: Int, page: ThreadPage, below newest: Date = .distantFuture) {
         guard activeSearch == nil, mailbox.query == nil, !moved.isEmpty else { return }
         let listed = Set(page.threads.map(\.id)), waiting = ids(operations.flatMap(\.steps)), oldest = page.nextPageToken == nil ? .distantPast : page.threads.last?.date ?? .distantFuture
-        for (id, item) in moved where item.lastChange <= asOf && !listed.contains(id) && item.thread.date > oldest && !item.thread.messages.contains(where: { waiting.contains($0.id) }) {
-            if mailbox.contains(upToDate(Entry(thread: item.thread)).thread) { moved[id] = nil }
+        for (id, item) in moved where item.lastChange <= asOf && !listed.contains(id) && item.thread.date > oldest && item.thread.date < newest && !item.thread.messages.contains(where: { waiting.contains($0.id) }) {
+            guard mailbox.contains(upToDate(Entry(thread: item.thread)).thread) else { continue }
+            moved[id] = nil
+            // Other lists kept a copy with the same out-of-date labels. They ask Gmail again when next opened.
+            for (box, view) in savedViews where view.base.contains(where: { $0.thread.id == id }) {
+                savedViews[box] = SavedView(base: view.base.filter { $0.thread.id != id }, asOf: view.asOf, hasMore: view.hasMore)
+            }
         }
         recentlyMoved.removeAll { moved[$0] == nil }
     }
@@ -471,6 +476,7 @@ final class MailStore {
             let page = try await page(after: token)
             guard current == generation else { return }
             guard remembersChanges(since: asOf) else { startLoading(); return }
+            if verified > 0, let listAsOf { forgetMovedElsewhere(asOf: listAsOf, page: page, below: base[verified - 1].thread.date) }
             add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
             rebuild()
         } catch {
@@ -490,13 +496,17 @@ final class MailStore {
 
     /// Brings a reply up to date with changes confirmed after it was requested.
     private func entries(_ threads: [MailThread], asOf: Int) -> [Entry] {
-        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits)
+        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits), waiting = ids(operations.flatMap(\.steps))
         return threads.map { thread in
             var entry = Entry(thread: thread)
             entry.isChanged = entry.thread.apply(later)
             for message in entry.thread.messages { confirmedLabels[message.id] = message.labels }
             entry.shown = shown(entry)
-            moved[thread.id]?.thread = entry.thread
+            if let known = moved[thread.id] {
+                // An older answer can be missing an email that was found, and moved, after it was asked for.
+                let isOlder = (asOf < known.lastChange || known.thread.messages.contains { waiting.contains($0.id) }) && Set(thread.messages.map(\.id)).isStrictSubset(of: known.thread.messages.map(\.id))
+                if !isOlder { moved[thread.id]?.thread = entry.thread }
+            }
             return entry
         }
     }

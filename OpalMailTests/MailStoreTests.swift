@@ -1002,6 +1002,50 @@ struct MailStoreTests {
         #expect(ids(store) == names)
     }
 
+    @Test func aCachedListForgetsMailThatWasArchivedElsewhere() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("b", binned, at: now), thread("a", inbox, at: now - 10)])
+        let store = await opened(service, .bin)
+        store.restore([try find("b", store)], from: .bin)
+        await store.settle()
+        for box in [Mailbox.inbox, .primary] {
+            store.show(box)
+            await store.settle()
+            #expect(ids(store) == ["b", "a"])
+        }
+        await service.setThreads([thread("b", ["CATEGORY_PERSONAL"], at: now), thread("a", inbox, at: now - 10)])
+        await store.refresh()
+        #expect(ids(store) == ["a"])
+        await service.failListing(.offline)
+        store.show(.inbox)
+        #expect(ids(store) == ["a"])
+        await store.settle()
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func anOlderListCannotHideAnEmailThatWasDeletedWithItsConversation() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.listing.close()
+        store.checkForMail()
+        await service.listing.waitForArrival(2)
+        // A reply arrives, and is found by opening the conversation before the list hears of it.
+        await service.setThreads([thread("a", inbox, inbox)])
+        store.open(try find("a", store))
+        await eventually { store.openThread?.messages.count == 2 }
+        store.bin([try #require(store.openThread)])
+        await eventually { await service.labels(of: "a1").contains("TRASH") }
+        await service.listing.open()
+        await store.settle()
+        await service.failListing(.offline)
+        store.show(.bin)
+        #expect(store.threads.first?.messages.count == 2)
+        store.restore([try find("a", store)], from: .bin)
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == inbox)
+    }
+
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
         let service = ControlledService([thread("a", inbox, inbox, ["SENT"])])
         let store = await opened(service)
