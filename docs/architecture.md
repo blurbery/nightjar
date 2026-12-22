@@ -18,10 +18,10 @@ flowchart LR
     Auth --> OAuth["Google OAuth2"]
 ```
 
-- **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore`.
-- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf` and `MailStore`.
+- **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore` and `AppSettings`.
+- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf`, `AppSettings` and `MailStore`.
 - **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache), `Download` (files) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
-- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `ComposeView`, `HTMLMessage` and `Style`.
+- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `ComposeView`, `SettingsView`, `HTMLMessage` and `Style`.
 
 ## MailStore
 
@@ -63,7 +63,7 @@ flowchart LR
 - `Reading` lives on `MailStore` (cached in `readings`, up to 40 conversations) rather than inside SwiftUI view state, so folding or unfolding an iPhone Duo preserves expanded messages, loaded bodies and measured web view heights.
 - **Progressive first page**: `GmailService.page` fetches thread summaries 6 at a time and calls `soFar` with the contiguous prefix ready from the top down so early rows appear without jumping. `SummaryCache` (up to 1,000 threads, keyed by Gmail's `historyId`) skips re-fetching summaries for unchanged conversations.
 - **Prefetching**: once scrolling settles (`ThreadListView` waits 300 ms, `MailStore.prefetch` waits 250 ms), up to 8 visible conversations are fetched 3 at a time. Opening a conversation also prefetches its neighbours (`+1`, `-1`, `+2`). It fetches at most 60 conversations a minute, to leave room in Gmail's limits for what you ask for. Prefetching never marks messages read and pauses while changes are waiting or sign-in is needed.
-- **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection or the composer. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
+- **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection, the composer or Settings, and only if **Mark as read when opened** is on. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
 - **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
 
 ## Attachments
@@ -85,6 +85,17 @@ flowchart LR
 - A conversation's drafts are in `MailThread.drafts`, not `messages`, because Gmail refuses label changes on them.
 - `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.
 
+- `Draft.signed(_:)` puts the signature in a new email. Only `MailStore.compose()` and `reply(to:all:)` call it, so a draft opened again is never signed. `isSigned` puts the cursor above it, and `hasChanges(since:)` decides whether closing has to ask.
+
+## Settings
+
+- `AppSettings` ([AppSettings.swift](../OpalMail/Model/AppSettings.swift)) is one observable object over `UserDefaults`, with keys that start `settings.`. `Session` holds it and gives it to each `MailStore`, so views and the store read the same values and changes show at once. A missing or unknown value counts as the default.
+- Without a `UserDefaults`, it saves nothing. That is what `Session` and `MailStore` use unless told otherwise, so tests, which run inside the app, can't touch real settings. Only `OpalMailApp` passes `.standard`.
+- The store applies the settings that change what happens: `markShownAsRead()` checks `marksReadWhenOpened`, `change(…)` checks `afterMoving` before opening the next email, and `loadsImagesUnasked(in:)` looks at the message's own labels as well as the list it was opened from. `leftSwipe(in:)` and `rightSwipe(in:)` give a row's swipe buttons, first the one a full swipe runs.
+- `isShowingSettings` is on `MailStore`, not in a view, because folding replaces the layout. Nothing is marked read behind Settings.
+- `WindowAppearance` ([SettingsView.swift](../OpalMail/Views/SettingsView.swift)) sets `overrideUserInterfaceStyle` on the window, which also covers sheets, web views and Apple's own screens.
+- `Session` calls `forgetSignature()` on signing out and on opening a different account.
+
 ## HTML safety and rendering
 
 Emails follow a two-path renderer:
@@ -92,7 +103,7 @@ Emails follow a two-path renderer:
 1. **Native text fast path (`SimpleHTML`)**: when an HTML body is under 60,000 UTF-8 bytes and contains only basic structural and inline tags (`div`, `p`, `ul`, `ol`, `li`, `blockquote`, `span`, `a`, `b`, `strong`, `i`, `em`, `u`, `br`, `wbr`, `html`, `body`, `head`) with no styling attributes (`style`, `background`, `bgcolor`, `color`, `align`) and only links whose attributes can be read in one way, [SimpleHTML.swift](../OpalMail/Model/SimpleHTML.swift) converts it to an `AttributedString` on arrival. Plain-text emails also detect links once via `HTMLBody.linked(_:)`.
 2. **Isolated web view (`HTMLBody` + `HTMLMessage`)**: emails with tables, styles, headings or images are cleaned once in [HTMLBody.swift](../OpalMail/Model/HTMLBody.swift) (stripping `<link>`, `<meta>`, `<base>`, `<iframe>`, `<object>` and `<embed>`) and rendered inside `MeasuringWebView` in [HTMLMessage.swift](../OpalMail/Views/HTMLMessage.swift).
 
-`WebEngine` keeps two pre-warmed `WKWebView` instances ready from app launch with JavaScript disabled, a non-persistent `WKWebsiteDataStore` of its own for each web view, a strict `Content-Security-Policy` (`default-src 'none'`, `img-src data:` until **Load images** adds `https:; upgrade-insecure-requests`), disabled link previews and external link opening for `https`, `http`, `mailto` and `tel` URLs only. `MeasuringWebView.fit()` adds a `narrow` class when content overflows horizontally and scales wide layouts down with CSS `zoom` (to a minimum of `0.25`), reporting measured heights back into `Reading.heights` keyed by message ID, width and image state.
+`WebEngine` keeps two pre-warmed `WKWebView` instances ready from app launch with JavaScript disabled, a non-persistent `WKWebsiteDataStore` of its own for each web view, a strict `Content-Security-Policy` (`default-src 'none'`, `img-src data:` until **Load images**, tapped or set to **Always**, adds `https:; upgrade-insecure-requests`), disabled link previews and external link opening for `https`, `http`, `mailto` and `tel` URLs only. `MeasuringWebView.fit()` adds a `narrow` class when content overflows horizontally and scales wide layouts down with CSS `zoom` (to a minimum of `0.25`), reporting measured heights back into `Reading.heights` keyed by message ID, width and image state.
 
 ## Sign-in and the Keychain
 

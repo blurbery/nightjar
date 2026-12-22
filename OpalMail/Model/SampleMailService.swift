@@ -103,6 +103,7 @@ actor SampleMailService: MailService {
         saved.savedID = id
         saved.body = draft.fullBody
         saved.quoted = ""
+        saved.isSigned = false
         drafts[id] = saved
         add(draft, id: id, as: GmailLabel.draft)
     }

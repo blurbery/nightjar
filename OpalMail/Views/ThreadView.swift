@@ -40,7 +40,7 @@ struct ThreadView: View {
                             .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     ForEach(messages.dropFirst(hidden)) { message in
-                        MessageView(store: store, message: message, reading: reading, retry: store.retryBodies) { store.toggleExpanded(message) }
+                        MessageView(store: store, message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies) { store.toggleExpanded(message) }
                         if message.id != messages.last?.id { Divider() }
                     }
                     if reading.isOutdated {
@@ -94,6 +94,7 @@ private struct MessageView: View {
     let store: MailStore
     let message: MailMessage
     let reading: Reading
+    let loadsUnasked: Bool
     let retry: () -> Void
     let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
@@ -105,7 +106,7 @@ private struct MessageView: View {
         return date.replacingCharacters(in: comma, with: ",\n")
     }
     private var isExpanded: Bool { reading.expanded.contains(message.id) }
-    private var loadsImages: Bool { reading.imagesAllowed.contains(message.id) }
+    private var loadsImages: Bool { loadsUnasked || reading.imagesAllowed.contains(message.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
