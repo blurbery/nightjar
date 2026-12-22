@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// An image added to an email being written.
+/// A file added to an email being written.
 struct DraftFile: Identifiable, Hashable, Sendable {
     let id = UUID()
     var name: String
@@ -29,6 +29,19 @@ struct DraftFile: Identifiable, Hashable, Sendable {
         let isClear = ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo), type: UTType = isClear ? .png : .jpeg
         guard let result = encoded(image, as: type) else { return nil }
         return DraftFile(name: base + (isClear ? ".png" : ".jpg"), type: isClear ? "image/png" : "image/jpeg", data: result, preview: preview)
+    }
+
+    enum Problem: Error { case tooBig, unreadable }
+
+    /// Any file, sent exactly as it is.
+    static func file(at url: URL) throws -> DraftFile {
+        let isOpen = url.startAccessingSecurityScopedResource()
+        defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+        // Checked before reading, because a video can be bigger than the memory.
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > limit { throw Problem.tooBig }
+        guard let data = try? Data(contentsOf: url) else { throw Problem.unreadable }
+        let type = UTType(filenameExtension: url.pathExtension)
+        return DraftFile(name: url.lastPathComponent, type: type?.preferredMIMEType ?? "application/octet-stream", data: data, preview: type?.conforms(to: .image) == true ? preview(data) : nil)
     }
 
     static func preview(_ data: Data) -> Data? {

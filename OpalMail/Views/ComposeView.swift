@@ -20,8 +20,10 @@ struct ComposeView: View {
     @State private var showsWholeQuote = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
+    @State private var takesPhoto = false
+    @State private var scans = false
     @State private var picked: [PhotosPickerItem] = []
-    /// Images still being fetched or made ready.
+    /// Files still being fetched or made ready.
     @State private var preparing = 0
     private enum Field { case to, cc, subject, body }
     private struct MailFailure { let title: String, text: String, needsSignIn: Bool }
@@ -54,6 +56,7 @@ struct ComposeView: View {
                 .padding(.leading, 12)
                 .padding(.trailing, dockEdge == nil ? 12 : 4)
             }
+            .safeAreaInset(edge: .bottom, alignment: .trailing) { tools }
             .background(Color.opalSheet)
             .navigationTitle(dockEdge == nil ? title : "")
             .scrollDismissesKeyboard(.interactively)
@@ -64,14 +67,6 @@ struct ComposeView: View {
                 ToolbarItem(placement: .topBarPinnedTrailing) {
                     Button("Send", systemImage: isSending ? "ellipsis" : "paperplane.fill") { send() }
                         .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending || preparing > 0)
-                }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("Add images", systemImage: "photo.badge.plus") {
-                        Button("Photo library", systemImage: "photo.on.rectangle") { picksPhotos = true }
-                        Button("Files", systemImage: "folder") { picksFiles = true }
-                    }
-                    .disabled(isSending)
                 }
             }
         }
@@ -86,41 +81,81 @@ struct ComposeView: View {
         .onChange(of: picked) {
             guard !picked.isEmpty else { return }
             let first = draft.files.count + preparing + 1
-            add(picked.enumerated().map { index, item in ("Photo \(first + index)", { try? await item.loadTransferable(type: Data.self) }) })
+            add(picked.enumerated().map { index, item in {
+                guard let data = try? await item.loadTransferable(type: Data.self), let file = DraftFile.image(data, name: "Photo \(first + index)") else { throw DraftFile.Problem.unreadable }
+                return file
+            } })
             picked = []
         }
-        .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
-            add((try? result.get())?.map { url in (url.lastPathComponent, {
-                let isOpen = url.startAccessingSecurityScopedResource()
-                defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
-                return try? Data(contentsOf: url)
-            }) } ?? [])
+        .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            add(((try? result.get()) ?? []).map { url in { try DraftFile.file(at: url) } })
+        }
+        .fullScreenCover(isPresented: $takesPhoto) {
+            PhotoCamera { image in
+                takesPhoto = false
+                let name = "Photo \(draft.files.count + preparing + 1)"
+                if let image { add([{
+                    guard let data = image.jpegData(compressionQuality: 0.95), let file = DraftFile.image(data, name: name) else { throw DraftFile.Problem.unreadable }
+                    return file
+                }]) }
+            }
+            .ignoresSafeArea()
+        }
+        .fullScreenCover(isPresented: $scans) {
+            DocumentScanner { pages in
+                scans = false
+                if pages?.isEmpty != true { add([{
+                    guard let pages, let file = DraftFile.scan(pages, name: "Scan") else { throw DraftFile.Problem.unreadable }
+                    return file
+                }]) }
+            }
+            .ignoresSafeArea()
         }
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
         .onAppear { focus = draft.isReply && !draft.to.isEmpty ? .body : .to }
     }
 
-    /// Adds images in the order they were chosen, once each is ready.
-    private func add(_ items: [(name: String, load: @Sendable () async -> Data?)]) {
+    /// Adds files in the order they were chosen, once each is ready.
+    private func add(_ items: [@Sendable () async throws -> DraftFile]) {
         guard !items.isEmpty else { return }
         preparing += items.count
         Task {
             var failed = 0, tooBig = false
             for item in items {
-                let file = await Self.prepare(item.name, item.load)
+                do {
+                    let file = try await Self.prepare(item)
+                    if draft.files.reduce(file.data.count, { $0 + $1.data.count }) > DraftFile.limit { tooBig = true } else { draft.files.append(file) }
+                } catch DraftFile.Problem.tooBig { tooBig = true } catch { failed += 1 }
                 preparing -= 1
-                guard let file else { failed += 1; continue }
-                if draft.files.reduce(file.data.count, { $0 + $1.data.count }) > DraftFile.limit { tooBig = true } else { draft.files.append(file) }
             }
-            if tooBig { failure = MailFailure(title: "Too much for one email", text: "Gmail takes emails up to 25 MB, so some images weren't added.", needsSignIn: false) }
-            else if failed > 0 { failure = MailFailure(title: failed == 1 ? "Couldn't add an image" : "Couldn't add \(failed) images", text: "Check that you're online if they're kept in iCloud, then try again.", needsSignIn: false) }
+            if tooBig { failure = MailFailure(title: "Too much for one email", text: "Gmail takes emails up to 25 MB, so not everything was added.", needsSignIn: false) }
+            else if failed > 0 { failure = MailFailure(title: failed == 1 ? "Couldn't add a file" : "Couldn't add \(failed) files", text: "If they're kept in iCloud, check that you're online, then try again.", needsSignIn: false) }
         }
     }
 
-    @concurrent private static func prepare(_ name: String, _ load: @Sendable () async -> Data?) async -> DraftFile? {
-        guard let data = await load() else { return nil }
-        return DraftFile.image(data, name: name)
+    /// Away from the screen's own work, because large photos take a moment.
+    @concurrent private static func prepare(_ make: @Sendable () async throws -> DraftFile) async throws -> DraftFile { try await make() }
+
+    /// Just above the keyboard, or at the bottom of the page without one.
+    private var tools: some View {
+        HStack(spacing: 0) {
+            Menu {
+                if PhotoCamera.isAvailable { Button("Take photo", systemImage: "camera") { takesPhoto = true } }
+                Button("Photo library", systemImage: "photo.on.rectangle") { picksPhotos = true }
+                if DocumentScanner.isAvailable { Button("Scan document", systemImage: "document.viewfinder") { scans = true } }
+                // Apple's scanner types into whichever field has the cursor.
+                if focus == .body, PhotoCamera.isAvailable { Button("Scan text", systemImage: "text.viewfinder") { UIApplication.shared.sendAction(#selector(UIResponder.captureTextFromCamera(_:)), to: nil, from: nil, for: nil) } }
+                Button("Attach file", systemImage: "document") { picksFiles = true }
+            } label: { Image(systemName: "paperclip").font(.title3).frame(width: 54, height: 46).contentShape(.rect) }
+                .menuOrder(.fixed)
+                .accessibilityLabel("Attach")
+        }
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .disabled(isSending)
+        .padding(.trailing, dockEdge == nil ? 16 : 8)
+        .padding(.bottom, 8)
     }
 
     private var images: some View {
@@ -140,7 +175,7 @@ struct ComposeView: View {
                         }
                         .accessibilityElement(children: .contain).accessibilityLabel(file.name)
                 }
-                if preparing > 0 { ProgressView().frame(width: 92, height: 92).background(Color.opalCard, in: .rect(cornerRadius: 14)).accessibilityLabel("Adding images") }
+                if preparing > 0 { ProgressView().frame(width: 92, height: 92).background(Color.opalCard, in: .rect(cornerRadius: 14)).accessibilityLabel("Adding files") }
             }
             .padding(.horizontal, 14)
         }

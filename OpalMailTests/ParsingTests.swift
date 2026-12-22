@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import Testing
+import UIKit
 import UniformTypeIdentifiers
 @testable import OpalMail
 
@@ -215,6 +216,30 @@ struct DraftFileTests {
         #expect(found[kCGImagePropertyPixelWidth] as? Int == 2560)
         #expect(DraftFile.image(try photo(40, 30, clear: true), name: "logo.png")?.type == "image/png")
         #expect(DraftFile.image(Data("not an image".utf8), name: "x.jpg") == nil)
+    }
+
+    @Test func filesAreSentAsTheyAre() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let small = folder.appending(path: "Notes.pdf"), big = folder.appending(path: "Film.mov"), odd = folder.appending(path: "thing.zzunknown")
+        for url in [small, odd] { try Data([1, 2, 3]).write(to: url) }
+        FileManager.default.createFile(atPath: big.path(), contents: nil)
+        // Takes no real space, but says it is too big.
+        try FileHandle(forWritingTo: big).truncate(atOffset: UInt64(DraftFile.limit + 1))
+        let file = try DraftFile.file(at: small)
+        #expect(file.name == "Notes.pdf" && file.type == "application/pdf" && file.data == Data([1, 2, 3]))
+        #expect(try DraftFile.file(at: odd).type == "application/octet-stream")
+        #expect(throws: DraftFile.Problem.tooBig) { try DraftFile.file(at: big) }
+        #expect(throws: DraftFile.Problem.unreadable) { try DraftFile.file(at: folder.appending(path: "gone.pdf")) }
+    }
+
+    @Test func scannedPagesBecomeOnePDF() throws {
+        let page = try #require(UIImage(data: try photo(600, 800)))
+        let file = try #require(DraftFile.scan([page, page], name: "Scan"))
+        #expect(file.name == "Scan.pdf" && file.type == "application/pdf" && file.preview != nil)
+        #expect(CGPDFDocument(CGDataProvider(data: file.data as CFData)!)?.numberOfPages == 2)
+        #expect(DraftFile.scan([], name: "Scan") == nil)
     }
 
     @Test func imagesTravelBesideTheText() throws {
