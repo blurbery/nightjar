@@ -69,7 +69,10 @@ final class MailStore {
     /// Changes held back until Gmail can be reached again.
     private(set) var waitingChanges = 0
     /// Every change Gmail hasn't confirmed, including those being sent right now. Signing out could lose any of them.
-    private(set) var unconfirmedChanges = 0
+    var unconfirmedChanges: Int { queuedChanges + directChanges }
+    private var queuedChanges = 0
+    /// Those that don't wait in the queue, such as deleting a draft.
+    private var directChanges = 0
     var needsSignIn = false
     var searchText = ""
     var isSearching = false
@@ -172,7 +175,7 @@ final class MailStore {
     /// Every message's labels as Gmail last confirmed them, in any view.
     @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
     @ObservationIgnored private var operations: [Operation] = [] {
-        didSet { if unconfirmedChanges != operations.count { unconfirmedChanges = operations.count } }
+        didSet { if queuedChanges != operations.count { queuedChanges = operations.count } }
     }
     /// Changes Gmail has confirmed, kept for a while because a reply requested earlier won't include them.
     @ObservationIgnored private var confirmed: [Confirmed] = []
@@ -937,7 +940,9 @@ final class MailStore {
     /// Asks first, because a deleted draft can't be brought back.
     func deleteDraft(_ thread: MailThread) {
         guard let id = thread.drafts.last else { return }
+        directChanges += 1
         Task { [service] in
+            defer { directChanges -= 1 }
             do {
                 // Only the one that was asked about, never a newer version of it.
                 show(Toast(text: try await service.deleteDraft(messageID: id) ? "Draft deleted" : "This draft has changed or gone"))

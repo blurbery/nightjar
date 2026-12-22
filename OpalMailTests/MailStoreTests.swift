@@ -122,7 +122,9 @@ actor ControlledService: MailService {
         if let draftError { throw draftError }
         saved.append(draft)
     }
-    func deleteDraft(messageID: String) -> Bool {
+    let deleting = Gate()
+    func deleteDraft(messageID: String) async -> Bool {
+        await deleting.pass()
         guard threads.contains(where: { $0.drafts.contains(messageID) }) else { return false }
         deleted.append(messageID)
         threads.removeAll { $0.drafts.contains(messageID) }

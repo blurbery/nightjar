@@ -321,6 +321,18 @@ struct SettingsTests {
         #expect(store.unconfirmedChanges == 0)
     }
 
+    @Test func aDraftBeingDeletedCountsToo() async throws {
+        let service = ControlledService([MailThread(id: "d", sender: "d", subject: "", snippet: "", date: .now, messages: [MessageRef(id: "d0", labels: ["DRAFT"])], drafts: ["d0"])])
+        let store = await opened(service, AppSettings(), .drafts)
+        await service.deleting.close()
+        store.deleteDraft(try find("d", store))
+        await service.deleting.waitForArrival()
+        #expect(store.unconfirmedChanges == 1)
+        await service.deleting.open()
+        await eventually { store.unconfirmedChanges == 0 }
+        await store.settle()
+    }
+
     @Test func markingReadFollowsTheChoiceWhenTheEmailWasOpened() async throws {
         let settings = AppSettings(), service = ControlledService([thread("a", unread)])
         settings.marksReadWhenOpened = false
