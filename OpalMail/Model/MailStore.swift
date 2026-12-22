@@ -860,11 +860,11 @@ final class MailStore {
                 var waiting = Array(wanted)[...]
                 for _ in 0..<3 {
                     guard !waiting.isEmpty, mayFetchAhead(), let id = waiting.popFirst() else { break }
-                    group.addTask { (id, (try? await service.messages(in: id)) ?? []) }
+                    group.addTask { (id, (try? await service.messagesAhead(in: id)) ?? []) }
                 }
                 while let (id, messages) = await group.next(), !Task.isCancelled {
                     keep(messages.filter { !$0.isDraft }, for: id)
-                    if !waiting.isEmpty, mayFetchAhead(), let next = waiting.popFirst() { group.addTask { (next, (try? await service.messages(in: next)) ?? []) } }
+                    if !waiting.isEmpty, mayFetchAhead(), let next = waiting.popFirst() { group.addTask { (next, (try? await service.messagesAhead(in: next)) ?? []) } }
                 }
             }
         }
@@ -1146,6 +1146,8 @@ final class MailStore {
     private func findMoves(_ id: Int, from address: String, to box: Mailbox, pressed: Date) async throws {
         guard let change = box.move else { return }
         let known = change.add.union(change.remove).union([GmailLabel.inbox, GmailLabel.unread])
+        // Nothing should be fetched ahead meanwhile. This needs most of what Gmail allows.
+        prefetchTask?.cancel()
         let found = try await service.messages(from: address, before: pressed, inInbox: box.category != nil, knowing: known)
         guard !isStopped else { return }
         for message in found { confirmedLabels[message.id] = (confirmedLabels[message.id] ?? []).subtracting(known).union(message.labels.intersection(known)) }

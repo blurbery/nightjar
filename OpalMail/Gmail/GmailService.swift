@@ -9,8 +9,8 @@ struct GmailService: MailService {
     /// The first wait after Gmail asks for a pause. It doubles each time.
     var retryDelay: Duration = .seconds(1)
     private let summaries = SummaryCache()
-    /// For checking each of a sender's emails. Gmail allows 6,000 units a minute and each costs 20, so this leaves a third
-    /// for what the person does meanwhile.
+    /// For checking each of a sender's emails, and for conversations fetched ahead. Gmail allows 6,000 units a minute and
+    /// each email costs 20, so together they leave a third for what the person does meanwhile.
     private let pace: Pace
 
     init(auth: GoogleAuth, session: URLSession = .shared, retryDelay: Duration = .seconds(1), pace: Pace = Pace(200, in: .seconds(60))) {
@@ -49,12 +49,14 @@ struct GmailService: MailService {
         private var used: [ContinuousClock.Instant] = []
         init(_ most: Int, in window: Duration) { (self.most, self.window) = (most, window) }
 
-        func wait() async throws {
+        /// `cost` is how many it counts as.
+        func wait(for cost: Int = 1) async throws {
+            let cost = min(cost, most)
             while true {
                 try Task.checkCancellation()
                 let start = ContinuousClock.now - window
                 used.removeAll { $0 < start }
-                guard used.count >= most, let first = used.first else { return used.append(.now) }
+                guard used.count + cost > most, let first = used.first else { return used += Array(repeating: .now, count: cost) }
                 try await Task.sleep(for: first - start + .milliseconds(5))
             }
         }
@@ -152,6 +154,12 @@ struct GmailService: MailService {
 
     func messages(in threadID: String) async throws -> [MailMessage] {
         (try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? []).map { MailMessage($0) }
+    }
+
+    func messagesAhead(in threadID: String) async throws -> [MailMessage] {
+        // A whole conversation costs as much as six emails.
+        try await pace.wait(for: 6)
+        return try await messages(in: threadID)
     }
 
     func finish(_ message: MailMessage) async throws -> MailMessage {
