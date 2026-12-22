@@ -1,8 +1,8 @@
 import Foundation
 
 /// An email being written.
-struct Draft: Identifiable, Sendable {
-    let id = UUID()
+struct Draft: Identifiable, Codable, Sendable {
+    private(set) var id = UUID()
     var to = ""
     var cc = ""
     /// Only from a draft begun in another app, so nobody on it is dropped or shown to the others.
@@ -21,6 +21,10 @@ struct Draft: Identifiable, Sendable {
     var incoming: Incoming?
     /// Something to check before sending.
     var warning: String?
+    /// Brought back after iOS closed the app, so closing it always asks.
+    var isRestored = false
+    /// The last try got no answer, or was cut off, so sending again could send two.
+    var mayHaveSent = false
     /// It began with the person's signature.
     var isSigned = false
     /// Set when replying, so Gmail keeps the conversation together.
@@ -186,6 +190,7 @@ extension Draft {
 
     /// Whether closing would lose anything written since `start`. Only taking out the signature leaves nothing to lose.
     func hasChanges(since start: Draft) -> Bool {
+        if start.isRestored { return true }
         guard contents != start.contents else { return false }
         guard start.isSigned, body.allSatisfy(\.isWhitespace) else { return true }
         var unsigned = self

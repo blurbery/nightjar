@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// A file on an email you received. Nothing is fetched until you ask for it.
-struct MailAttachment: Identifiable, Hashable, Sendable {
+struct MailAttachment: Identifiable, Hashable, Codable, Sendable {
     /// As the sender wrote it, so never use it for a file on this device. `safeName` is for that.
     let name: String
     let size: Int

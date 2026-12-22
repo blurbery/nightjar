@@ -1,8 +1,8 @@
 import Foundation
 
 /// The formatted text of an email being written, and its HTML both ways.
-struct RichText: Hashable, Sendable {
-    struct Style: Hashable, Sendable {
+struct RichText: Hashable, Codable, Sendable {
+    struct Style: Hashable, Codable, Sendable {
         var isBold = false, isItalic = false, isUnderlined = false, isStruck = false
         /// In points, where ordinary text is 17. Sent in proportion, so it follows the reader's own text size.
         var size = RichText.bodySize
@@ -10,10 +10,10 @@ struct RichText: Hashable, Sendable {
         var color: Int?
         var font: String?
     }
-    struct Run: Hashable, Sendable { var text: String, style = Style() }
-    enum List: String, Sendable { case disc, hyphen, decimal }
-    enum Alignment: String, Sendable { case natural, left, center, right, justify }
-    struct Paragraph: Hashable, Sendable {
+    struct Run: Hashable, Codable, Sendable { var text: String, style = Style() }
+    enum List: String, Codable, Sendable { case disc, hyphen, decimal }
+    enum Alignment: String, Codable, Sendable { case natural, left, center, right, justify }
+    struct Paragraph: Hashable, Codable, Sendable {
         var runs: [Run] = [], alignment = Alignment.natural, indent = 0, list: List?
         var text: String { runs.map(\.text).joined() }
     }

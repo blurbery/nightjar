@@ -32,6 +32,7 @@ struct MailboxView: View {
         // Runs only while the app is in front.
         .task(id: phase) { if phase == .active { await store.watchForMail() } }
         .onChange(of: phase, initial: true) { store.isInFront = phase == .active }
+        .onChange(of: phase) { if phase == .background { ExtraTime.finish(store.finishSending) } }
         .onChange(of: phase) { old, new in
             if new == .active, old != .active, hasStarted { Task { await store.refresh() } }
         }

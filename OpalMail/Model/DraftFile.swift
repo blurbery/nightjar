@@ -4,8 +4,8 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// A file added to an email being written.
-struct DraftFile: Identifiable, Hashable, Sendable {
-    let id = UUID()
+struct DraftFile: Identifiable, Hashable, Codable, Sendable {
+    private(set) var id = UUID()
     var name: String
     let type: String
     let data: Data

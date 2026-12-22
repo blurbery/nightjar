@@ -8,13 +8,14 @@ struct ComposeView: View {
     let session: Session
     @State var draft: Draft
     @State private var isSending = false
+    /// Only going to Drafts, which can be tried again.
+    @State private var isSaving = false
     @State private var asksToDiscard = false
     @State private var failure: Prompt?
-    /// The last try got no answer, so sending again could send two.
-    @State private var mayHaveSent = false
     @State private var original: Draft
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @State private var showsCc: Bool
@@ -131,8 +132,19 @@ struct ComposeView: View {
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
         .onAppear(perform: fetchFiles)
+        // The first sign that iOS may close the app.
+        .onChange(of: phase) { if phase != .active { keep() } }
         .onDisappear { incoming.stop() }
         .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = draft.to.isEmpty ? .to : .subject } }
+    }
+
+    private func keep() {
+        var copy = draft
+        copy.incoming = incoming.remaining
+        // If the app is closed in the middle of sending, no one can say whether it went.
+        if isSending, !isSaving { copy.mayHaveSent = true }
+        let kept = hasChanges || isSending ? copy : nil
+        ExtraTime.finish { await store.keepUnfinished(kept) }
     }
 
     /// Adds files in the order they were chosen, once each is ready.
@@ -301,9 +313,9 @@ struct ComposeView: View {
             ])
             return
         }
-        isSending = true
+        (isSending, isSaving) = (true, true)
         Task {
-            defer { isSending = false }
+            defer { (isSending, isSaving) = (false, false) }
             do {
                 try await store.save(isAgreed ? draft.withoutUnfinished : draft)
                 dismiss()
@@ -409,9 +421,9 @@ struct ComposeView: View {
     private func send() {
         // Set before anything else happens, so a second tap can't start a second send.
         guard !isSending, fits(), isComplete("Send", send) else { return }
-        if mayHaveSent {
+        if draft.mayHaveSent {
             failure = Prompt(title: "Send it again?", text: "The last try may have gone through. Look in Sent first, in Gmail or on another device, so it doesn't go twice.", choices: [
-                .init(title: "Not now", role: .cancel), .init(title: "Send again") { mayHaveSent = false; send() },
+                .init(title: "Not now", role: .cancel), .init(title: "Send again") { draft.mayHaveSent = false; send() },
             ])
             return
         }
@@ -424,7 +436,7 @@ struct ComposeView: View {
             } catch {
                 let error = error as? MailError
                 if error == .draftChanged { return changedElsewhere("Send this one") { send() } }
-                mayHaveSent = error == .maybeSent
+                draft.mayHaveSent = error == .maybeSent
                 fail(error == .maybeSent ? "Check Sent" : "Not sent", error?.localizedDescription, needsSignIn: error?.needsSignIn == true)
             }
         }
