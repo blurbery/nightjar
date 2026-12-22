@@ -29,7 +29,10 @@ final class Session {
     /// Google cancels the whole sign-in when told about a sign-out, so a new one waits for that to finish.
     private(set) var isSigningOut = false
     var errorText: String?
-    let settings: AppSettings
+    private let own: AppSettings
+    /// Sample mail has its own, so trying it shows nothing personal and changes nothing of yours.
+    private var sample = AppSettings()
+    var settings: AppSettings { isSample ? sample : own }
     @ObservationIgnored private var auth: GoogleAuth?
     /// Changes whenever someone signs in or out, so an unfinished sign-in from before can tell it is too late.
     @ObservationIgnored private var attempt = 0
@@ -37,7 +40,7 @@ final class Session {
     @ObservationIgnored private let network: URLSession
 
     init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil) {
-        self.settings = settings ?? AppSettings()
+        own = settings ?? AppSettings()
         self.storage = storage
         // Never writes what it downloads to disk, because that is your email. Clears what earlier versions left there.
         let network = network ?? URLSession(configuration: .ephemeral)
@@ -48,6 +51,7 @@ final class Session {
     }
 
     func openSample() {
+        sample = own.forSample()
         isSample = true
         store = MailStore(service: SampleMailService(), settings: settings)
     }
@@ -114,7 +118,7 @@ final class Session {
         } else {
             store?.stop()
             // It may be someone else's, such as after restoring a backup, which has settings but no sign-in.
-            settings.forgetSignature()
+            own.forgetSignature()
             open(candidate, address: address)
         }
         await old?.retire()
@@ -128,8 +132,8 @@ final class Session {
         store?.stop()
         store = nil
         self.auth = nil
-        settings.forgetSignature()
-        if !isSample, await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
-        isSample = false
+        guard !isSample else { return isSample = false }
+        own.forgetSignature()
+        if await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
     }
 }

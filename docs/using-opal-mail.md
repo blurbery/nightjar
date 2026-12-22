@@ -56,7 +56,7 @@ You can act on several conversations at once:
 Swipe a row in the list for quick actions. You can change the first two in [Settings](#settings):
 
 - **Swipe right**: **Read** or **Unread**.
-- **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive** so a full swipe never sends mail to **Bin**.
+- **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive**, so a full swipe doesn't delete anything unless you choose **Delete** in Settings.
 - **Swipe left in Spam**: **Not spam** and **Delete**.
 - **Swipe left in Bin**: **Restore**.
 
@@ -179,7 +179,7 @@ Open the menu (or sidebar) and tap **Settings**, the gear beside your address. C
 
 If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu, sidebar and compact top bar. Without it, you see your initial or a person icon.
 
-To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if any changes haven't reached Gmail yet, because signing out loses them. When trying sample mail, tap **Leave sample mail** there instead.
+To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
 
 ## Layouts
 

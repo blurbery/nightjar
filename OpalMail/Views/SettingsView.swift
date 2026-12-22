@@ -40,7 +40,8 @@ struct SettingsView: View {
     private var signingOut: Prompt {
         var text = "Your email stays in Gmail."
         if store.settings.signatureToAdd != nil { text += " Your signature will be removed from this device." }
-        if store.waitingChanges > 0 { text += " \(store.waitingChanges == 1 ? "1 change hasn't" : "\(store.waitingChanges) changes haven't") reached Gmail yet and will be lost." }
+        let changes = store.unconfirmedChanges
+        if changes > 0 { text += " Gmail hasn't confirmed \(changes == 1 ? "1 change, which" : "\(changes) changes, which") could be lost. To keep \(changes == 1 ? "it" : "them"), wait a moment first." }
         return Prompt(title: "Sign out?", text: text, choices: [.init(title: "Sign out", role: .destructive) { signOut() }, .init(title: "Cancel", role: .cancel)])
     }
 
