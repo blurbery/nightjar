@@ -49,6 +49,8 @@ enum SimpleHTML {
             let tag = rest[rest.index(after: open)..<close]
             rest = rest[rest.index(after: close)...]
             if tag.hasPrefix("!") { continue }
+            // A ">" inside quotes would cut the tag short.
+            guard tag.count(where: { $0 == "\"" }).isMultiple(of: 2), tag.count(where: { $0 == "'" }).isMultiple(of: 2) else { return nil }
             let isEnd = tag.hasPrefix("/"), name = tag.drop { $0 == "/" }.prefix { $0.isLetter || $0.isNumber }.lowercased()
             guard blocks.contains(name) || inline.contains(name) else { return nil }
             // Colours, sizes and pictures chosen by the sender are kept by showing the web page instead.
@@ -62,7 +64,10 @@ enum SimpleHTML {
             case "a":
                 flush()
                 if isEnd { _ = links.popLast() } else {
-                    let address = tag.firstMatch(of: /href\s*=\s*(?:"([^"]*)"|'([^']*)')/.ignoresCase()).flatMap { $0.1 ?? $0.2 }
+                    // Only links that can be read in one way. The web engine handles the rest.
+                    guard tag.wholeMatch(of: /a(?:\s+[a-z][a-z0-9_:-]*\s*=\s*(?:"[^"]*"|'[^']*'))*\s*/.ignoresCase()) != nil else { return nil }
+                    let attributes = tag.matches(of: /\s([a-z][a-z0-9_:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/.ignoresCase())
+                    let address = attributes.first { $0.1.lowercased() == "href" }.flatMap { $0.2 ?? $0.3 }
                     let url = address.flatMap { URL(string: String($0).unescapingHTML) }
                     links.append(["https", "http", "mailto", "tel"].contains(url?.scheme?.lowercased() ?? "") ? url : nil)
                 }
