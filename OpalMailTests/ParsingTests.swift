@@ -256,6 +256,51 @@ struct DraftFileTests {
     }
 }
 
+struct RichTextTests {
+    private typealias Run = RichText.Run
+    private let everything = RichText(paragraphs: [
+        .init(runs: [Run(text: "Big & <bold>", style: .init(isBold: true, size: 28, color: 0x6B45E8))], alignment: .center),
+        .init(),
+        .init(runs: [Run(text: "Some "), Run(text: "leaning", style: .init(isItalic: true, isUnderlined: true)), Run(text: " and "), Run(text: "gone", style: .init(isStruck: true, size: 13, font: "Georgia"))]),
+        .init(runs: [Run(text: "One")], list: .decimal), .init(runs: [Run(text: "Two")], list: .decimal),
+        .init(runs: [Run(text: "Dash")], indent: 1, list: .hyphen), .init(runs: [Run(text: "Dot")], list: .disc),
+        .init(runs: [Run(text: "Set  in")], alignment: .right, indent: 2),
+    ])
+
+    @Test func formattingSurvivesBecomingHTMLAndBack() throws {
+        #expect(try #require(RichText(html: everything.html)) == everything)
+        #expect(!everything.html.contains("<bold>"))
+        #expect(everything.plain == "Big & <bold>\n\nSome leaning and gone\n1. One\n2. Two\n    - Dash\n• Dot\n        Set  in")
+        #expect(!everything.isPlain && RichText("a\n\nb").isPlain && RichText("a\n\nb").plain == "a\n\nb")
+    }
+
+    @Test @MainActor func formattingSurvivesTheScreenAndBack() {
+        for scale in [1.0, 1.35] {
+            #expect(RichText(everything.attributed(scale: scale), scale: scale) == everything || scale != 1)
+            for text in ["", "a", "a\n", "\n", "a\n\nb", "\u{1F469}\u{200D}\u{1F680} x"] { #expect(RichText(RichText(text).attributed(scale: scale), scale: scale).plain == text) }
+        }
+    }
+
+    @Test(arguments: ["<a href=\"https://x.example\">x</a>", "<img src=\"x\">", "<div class=\"x\">x</div>", "<div style=\"position:fixed\">x</div>", "<b>x", "<b><i>x</b></i>", "<ul><li>a<ul><li>b</li></ul></li></ul>", "<script>x</script>", "<div"])
+    func formattingItCannotKeepIsRefused(html: String) { #expect(RichText(html: html) == nil) }
+
+    @Test func aFontNameCannotBreakOutOfItsStyle() {
+        let text = RichText(paragraphs: [.init(runs: [Run(text: "x", style: .init(font: "A'\"><script>"))])])
+        #expect(!text.html.contains("<script") && RichText(html: text.html) != nil)
+    }
+
+    @Test func anEmailWithFormattingCarriesBothKinds() {
+        var draft = Draft(to: "a@example.com", body: "x", quoted: "On Monday, Sam wrote:\n> hi")
+        #expect(!draft.encoded.contains("text/html"))
+        draft.rich = RichText(paragraphs: [.init(runs: [Run(text: "x", style: .init(isBold: true))])])
+        draft.files = [DraftFile(name: "a.jpg", type: "image/jpeg", data: Data([1]))]
+        let text = draft.encoded, html = Data("<div><b>x</b></div><div><br></div><div>On Monday, Sam wrote:</div><div>&gt; hi</div>".utf8).base64EncodedString()
+        #expect(text.contains("multipart/mixed") && text.contains("multipart/alternative") && text.contains("text/plain"))
+        #expect(text.replacing("\r\n", with: "").contains(html))
+        #expect(text.contains("--opal-text-\(draft.id.uuidString)--\r\n--opal-\(draft.id.uuidString)\r\n"))
+    }
+}
+
 struct DateTests {
     @Test func openEmailsShowAShortDate() throws {
         let calendar = Calendar.current, now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 22)))

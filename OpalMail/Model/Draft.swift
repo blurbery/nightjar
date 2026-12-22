@@ -1,6 +1,6 @@
 import Foundation
 
-/// An email being written. Plain text only for now.
+/// An email being written.
 struct Draft: Identifiable, Sendable {
     let id = UUID()
     var to = ""
@@ -9,6 +9,8 @@ struct Draft: Identifiable, Sendable {
     var bcc = ""
     var subject = ""
     var body = ""
+    /// The same words with their formatting, if there is any.
+    var rich: RichText?
     var files: [DraftFile] = []
     /// The email being answered, added below the reply when it is sent.
     var quoted = ""
@@ -38,7 +40,14 @@ struct Draft: Identifiable, Sendable {
         if let inReplyTo { lines.append("In-Reply-To: \(Self.oneLine(inReplyTo))") }
         if let references { lines.append("References: \(Self.oneLine(references))") }
         lines.append("MIME-Version: 1.0")
-        let text = ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", Self.base64(Data(fullBody.utf8))]
+        func part(_ type: String, _ text: String) -> [String] { ["Content-Type: \(type); charset=utf-8", "Content-Transfer-Encoding: base64", "", Self.base64(Data(text.utf8))] }
+        var text = part("text/plain", fullBody)
+        if let rich {
+            // Both, so an app that can't show formatting still has the words.
+            let choice = "opal-text-\(id.uuidString)", quote = quoted.isEmpty ? [] : RichText("\n" + quoted).paragraphs
+            text = ["Content-Type: multipart/alternative; boundary=\"\(choice)\"", "", "--\(choice)"] + text + ["--\(choice)"]
+                + part("text/html", RichText(paragraphs: rich.paragraphs + quote).html) + ["--\(choice)--"]
+        }
         guard !files.isEmpty else { return (lines + text).joined(separator: "\r\n") }
         let edge = "opal-\(id.uuidString)"
         lines += ["Content-Type: multipart/mixed; boundary=\"\(edge)\"", "", "--\(edge)"] + text
@@ -124,8 +133,10 @@ extension Draft {
         references = message.header("References")
         if inReplyTo != nil { threadID = message.threadId }
         if !to.isComplete || !cc.isComplete || !bcc.isComplete { warning = "Some people on this draft couldn't be read. Check who it is going to." }
-        else if content?.html?.firstMatch(of: /<(?!\/?(?:html|head|body|div|br|p|span)\b)[a-z\/]|\bstyle\s*=/.ignoresCase()) != nil {
-            warning = "This draft has formatting that Opal Mail can't keep. Sending or saving it here makes it plain text."
+        else if let html = content?.html {
+            if let formatted = RichText(html: html) {
+                if !formatted.isPlain { rich = formatted; body = formatted.plain }
+            } else { warning = "This draft has formatting that Opal Mail can't keep. Sending or saving it here makes it plain text." }
         }
     }
 

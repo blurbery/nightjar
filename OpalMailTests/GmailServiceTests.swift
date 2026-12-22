@@ -193,7 +193,7 @@ struct GmailServiceTests {
         #expect(gmailCalls.first?.body.contains("\"id\":\"d\"") == true)
     }
 
-    @Test(arguments: [("<div dir=\"ltr\">Hi<div>There</div></div>", false), ("<p>Hi <b>there</b></p>", true), ("<div style=\"color:red\">Hi</div>", true)])
+    @Test(arguments: [("<div dir=\"ltr\">Hi<div>There</div></div>", false), ("<p>Hi <b>there</b></p>", false), ("<div style=\"position:fixed\">Hi</div>", true), ("<table><tr><td>Hi</td></tr></table>", true)])
     func formattingThatWouldBeLostIsMentioned(html: String, warns: Bool) throws {
         let message = try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/html\",\"body\":{\"data\":\"\(Data(html.utf8).base64URL)\"}}}".utf8))
         #expect((Draft(message, savedID: "d", files: [], fetched: [:]).warning != nil) == warns)

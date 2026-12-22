@@ -25,7 +25,8 @@ struct ComposeView: View {
     @State private var picked: [PhotosPickerItem] = []
     /// Files still being fetched or made ready.
     @State private var preparing = 0
-    private enum Field { case to, cc, subject, body }
+    @State private var editor = BodyEditor()
+    private enum Field { case to, cc, subject }
     private struct MailFailure { let title: String, text: String, needsSignIn: Bool }
 
     init(store: MailStore, session: Session, draft: Draft) {
@@ -47,8 +48,11 @@ struct ComposeView: View {
                         Label(warning, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.opalOrangeText).padding(.horizontal, 14).padding(.bottom, 10)
                     }
                     card
-                    TextField(bodyPrompt, text: $draft.body, prompt: prompt(bodyPrompt), axis: .vertical)
-                        .lineLimit((draft.isReply ? 3 : 8)...).focused($focus, equals: .body).padding(14)
+                    BodyField(editor: editor, start: draft.rich ?? RichText(draft.body), prompt: bodyPrompt) { text in
+                        draft.body = text.plain
+                        draft.rich = text.isPlain ? nil : text
+                    }
+                    .frame(minHeight: draft.isReply ? 80 : 190, alignment: .top).padding(14)
                     if !draft.files.isEmpty || preparing > 0 { images }
                     if !draft.quoted.isEmpty { quote }
                 }
@@ -75,7 +79,7 @@ struct ComposeView: View {
             ? [.init(title: "Not now", role: .cancel), .init(title: "Sign in") { Task { await session.signIn(using: browser) } }] : [.init(title: "OK")]),
                 isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } })
         // The keyboard would cover the middle of the page.
-        .onChange(of: asksToDiscard || failure != nil) { if asksToDiscard || failure != nil { focus = nil } }
+        .onChange(of: asksToDiscard || failure != nil) { if asksToDiscard || failure != nil { focus = nil; editor.endEditing() } }
         // Apple's own picker runs outside the app, so it sees only what is chosen and needs no permission.
         .photosPicker(isPresented: $picksPhotos, selection: $picked, maxSelectionCount: 20, matching: .images)
         .onChange(of: picked) {
@@ -122,7 +126,7 @@ struct ComposeView: View {
         }
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
-        .onAppear { focus = draft.isReply && !draft.to.isEmpty ? .body : .to }
+        .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = .to } }
     }
 
     /// Adds files in the order they were chosen, once each is ready.
@@ -152,7 +156,7 @@ struct ComposeView: View {
 
     /// Apple's scanner types into whichever field has the cursor, so the email gets it first.
     private func scanText() {
-        focus = .body
+        editor.focus()
         Task {
             try? await Task.sleep(for: .milliseconds(350))
             UIApplication.shared.sendAction(#selector(UIResponder.captureTextFromCamera(_:)), to: nil, from: nil, for: nil)
@@ -162,6 +166,9 @@ struct ComposeView: View {
     /// Just above the keyboard, or at the bottom of the page without one.
     private var tools: some View {
         HStack(spacing: 0) {
+            Button { editor.showFormat() } label: { Image(systemName: "textformat").font(.title3).frame(width: 54, height: 46).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Format")
             Menu {
                 Button("Take photo or video", systemImage: "camera") { withCamera(PhotoCamera.isAvailable) { takesPhoto = true } }
                 Button("Photo library", systemImage: "photo.on.rectangle") { picksPhotos = true }
@@ -206,7 +213,7 @@ struct ComposeView: View {
 
     private var hasChanges: Bool { preparing > 0 || Self.content(draft) != original }
     private static func content(_ draft: Draft) -> String {
-        ([draft.to, draft.cc, draft.bcc, draft.subject, draft.body] + draft.files.map(\.id.uuidString)).joined(separator: "\u{0}")
+        ([draft.to, draft.cc, draft.bcc, draft.subject, draft.rich?.html ?? draft.body] + draft.files.map(\.id.uuidString)).joined(separator: "\u{0}")
     }
 
     private var closing: Prompt {
@@ -260,7 +267,7 @@ struct ComposeView: View {
                 Divider().padding(.leading, 14)
             }
             TextField("Subject", text: $draft.subject, prompt: prompt("Subject")).font(.headline).focused($focus, equals: .subject)
-                .submitLabel(.next).onSubmit { focus = .body }
+                .submitLabel(.next).onSubmit { editor.focus() }
                 .padding(.horizontal, 14).frame(minHeight: 48)
         }
         .background(Color.opalCard, in: .rect(cornerRadius: 18))
