@@ -8,6 +8,8 @@ struct FileDecoder {
     private var place = Place.before
     /// Whatever came before the file's own data, and after it.
     private var head = Data(), tail = Data()
+    /// The last thing in the answer that isn't a space, however long its ending is.
+    private var last: UInt8?
     /// How big the email says the file is, and how big this answer does. It has to be at least that.
     private let expected: Int
     private var size: Int?
@@ -34,8 +36,14 @@ struct FileDecoder {
             head = Data()
             try decode(rest)
         case .inside: try decode(new)
-        case .after: if tail.count < 10_000 { tail += new }
+        case .after: end(with: new)
         }
+    }
+
+    private mutating func end(with new: Data) {
+        // A very long ending isn't kept.
+        if tail.count < 10_000 { tail += new }
+        last = new.last { ![0x20, 0x09, 0x0A, 0x0D].contains($0) } ?? last
     }
 
     private static func size(in text: Data) -> Int? { String(decoding: text, as: UTF8.self).firstMatch(of: /"size"\s*:\s*(\d+)/).flatMap { Int($0.1) } }
@@ -47,10 +55,10 @@ struct FileDecoder {
         case .after:
             // Well formed, but with part of the file missing.
             if file.count < max(expected, size ?? Self.size(in: tail) ?? 0) { throw .badResponse }
-            // Cut off after the file, so it may not be the answer Gmail meant to give. A very long ending isn't kept.
-            guard tail.count >= 10_000 || tail.last(where: { ![0x20, 0x09, 0x0A, 0x0D].contains($0) }) == UInt8(ascii: "}") else { throw .badResponse }
+            // Cut off after the file, so it may not be the answer Gmail meant to give.
+            guard last == UInt8(ascii: "}") else { throw .badResponse }
             return file
-        case .before where (try? JSONDecoder().decode(Empty.self, from: head))?.size == 0: return Data()
+        case .before where expected == 0 && (try? JSONDecoder().decode(Empty.self, from: head))?.size == 0: return Data()
         default: throw .badResponse
         }
     }
@@ -84,11 +92,12 @@ struct FileDecoder {
             case UInt8(ascii: "\""):
                 place = .after
                 file.append(contentsOf: bytes)
-                tail += text[text.index(after: index)...]
+                end(with: text[text.index(after: index)...])
                 // One letter left over is only six bits, so something was lost.
                 if waiting == 6 { throw .badResponse }
                 let end = String(decoding: padding, as: UTF8.self).lowercased().replacing("\\u003d", with: "=")
-                if !["", "=", "=="].contains(end) { throw .badResponse }
+                // Padding can be left out, but if it is there it has to fit what came before it.
+                if !end.isEmpty, end != (waiting == 4 ? "==" : waiting == 2 ? "=" : "") { throw .badResponse }
                 return
             // Padding, which can also be written "\u003d". Nothing else can follow it.
             case UInt8(ascii: "="), UInt8(ascii: "\\"): value = 0; if padding.isEmpty { padding.append(character); continue }
