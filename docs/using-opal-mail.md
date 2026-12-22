@@ -72,17 +72,17 @@ There is no permanent delete button. As noted in the **Bin** and **Spam** header
 
 ## Undo
 
-Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important, reporting spam and **Mark all read**) show a confirmation bar at the bottom for 6 seconds with an **Undo** button.
+Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 6 seconds with an **Undo** button.
 
 Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answered yet or your connection dropped. Starring and sending an email do not have an Undo button.
 
-## Mark all read
+## Marking as read
 
-When a view has unread mail, tap **Mark all read** in the list header.
+Press and hold an email to select it. **Mark as read** appears at the top. Select more, or tap **Select all**, and it becomes **Mark all as read**.
 
-- Opal Mail marks every unread email in that view as read, including older ones you have not scrolled to yet.
-- It only covers emails that arrived before you tapped, so mail arriving afterwards stays unread.
-- Once Gmail finishes, an **Undo** bar appears showing how many messages were marked as read.
+- After **Select all**, it also covers unread emails further down that haven't loaded yet. Otherwise it covers only the ones you selected.
+- After **Select all** in a list with more to load, it only covers emails that arrived before you tapped, and an **Undo** bar shows how many were marked once Gmail finishes.
+- It doesn't appear when nothing selected is unread. The envelope button beside it can mark emails unread.
 
 ## Labels, categories and stars
 

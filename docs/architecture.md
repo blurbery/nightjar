@@ -39,7 +39,7 @@ flowchart LR
 - Every label change is reduced per message via `LabelEdit.edits(for:_:)` to only the labels that actually change (`effective(on:)`).
 - While an operation is still in `operations`, tapping **Undo** marks it `isCancelled = true` and rebuilds immediately. When the runner finishes or exits that operation, any chunks already sent (or left uncertain) are reversed by inserting an `.undo` operation at the front of the queue (`first: true`) so newer user actions queued behind it still win.
 - For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses.
-- **Mark all read** records the tap timestamp (`pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after the tap stays unread and partial progress can still be undone.
+- **Mark all as read**, after **Select all** in a list with more to load, records the tap timestamp (`pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after the tap stays unread and partial progress can still be undone.
 
 ### Serial queue, retries and uncertainty
 
