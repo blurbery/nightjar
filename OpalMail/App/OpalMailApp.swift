@@ -32,9 +32,12 @@ final class Session {
     @ObservationIgnored private let storage: SignInStorage
     @ObservationIgnored private let network: URLSession
 
-    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession = .shared) {
+    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil) {
         self.storage = storage
+        // Never writes what it downloads to disk, because that is your email. Clears what earlier versions left there.
+        let network = network ?? URLSession(configuration: .ephemeral)
         self.network = network
+        URLCache.shared.removeAllCachedResponses()
         if ProcessInfo.processInfo.arguments.contains("-sampleMail") { openSample() }
         else if let config, let saved = storage.read() { open(GoogleAuth(config: config, saved: saved, storage: storage, session: network), address: saved.address) }
     }

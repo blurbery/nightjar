@@ -83,6 +83,8 @@ actor GoogleAuth {
     private var storage: SignInStorage?
     private var saved: SavedSignIn?
     private var access: (token: String, expires: Date)?
+    /// What the person agreed to, as Google says each time it hands out a token.
+    private var granted: Set<Substring> = []
     private var refreshing: Task<String, any Error>?
 
     init(config: GoogleConfig, saved: SavedSignIn, storage: SignInStorage, session: URLSession = .shared) {
@@ -97,17 +99,19 @@ actor GoogleAuth {
         self.session = session
         saved = SavedSignIn(refreshToken: refreshToken, address: "")
         access = (reply.access_token, .now + reply.expires_in)
+        granted = reply.scopes
     }
 
     fileprivate struct TokenReply: Decodable {
         let access_token: String, expires_in: Double, refresh_token: String?, scope: String?
+        var scopes: Set<Substring> { Set(scope?.split(separator: " ") ?? []) }
     }
 
     /// Turns Google's code into a sign-in that isn't saved or used by anything yet.
     static func candidate(for request: SignInRequest, code: String, session: URLSession = .shared) async throws -> GoogleAuth {
         let reply = try await token(["grant_type": "authorization_code", "code": code, "code_verifier": request.verifier, "redirect_uri": request.config.redirectURI],
                                     request.config, session, rejected: .signInRejected)
-        guard reply.scope?.split(separator: " ").contains(Substring(GoogleConfig.scope)) == true else { throw MailError.missingPermission }
+        guard reply.scopes.contains(Substring(GoogleConfig.scope)) else { throw MailError.missingPermission }
         guard let refresh = reply.refresh_token else { throw MailError.badResponse }
         return GoogleAuth(config: request.config, session: session, reply: reply, refreshToken: refresh)
     }
@@ -140,7 +144,14 @@ actor GoogleAuth {
             if let saved { _ = storage?.save(saved) }
         }
         access = (reply.access_token, .now + reply.expires_in)
+        granted = reply.scopes
         return reply.access_token
+    }
+
+    /// A token for the profile photo, or nil if the person hasn't allowed that.
+    func photoToken() async -> String? {
+        guard let token = try? await accessToken(), granted.contains(Substring(GoogleConfig.photoScope)) else { return nil }
+        return token
     }
 
     /// Stops this sign-in writing to the device while another is being saved, or lets it again.

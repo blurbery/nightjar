@@ -201,6 +201,50 @@ struct MailStoreTests {
         #expect(store.reading?.messages?.map(\.id) == ["a0", "a1"] && store.reading?.isOutdated == false)
     }
 
+    @Test func aReplyFetchedAheadOfTheListIsShownAndMarkedRead() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service), before = await service.reads
+        // The reply arrives after the list was loaded, but before the conversation is fetched ahead.
+        await service.setThreads([thread("a", inbox, unread)])
+        store.prefetch(["a"])
+        await eventually { await service.reads == before + 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(store.reading?.expanded.contains("a1") == true)
+        await eventually { await service.labels(of: "a1") == inbox }
+        await store.settle()
+    }
+
+    @Test func aReplyThatArrivesWhileWritingStaysUnreadUntilYouAreBack() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        store.open(try find("a", store))
+        await store.settle()
+        store.compose()
+        await service.setThreads([thread("a", inbox, unread)])
+        await store.refresh()
+        await store.settle()
+        #expect(store.reading?.messages?.count == 2)
+        #expect(await service.labels(of: "a1") == unread)
+        store.draft = nil
+        await eventually { await service.labels(of: "a1") == inbox }
+        await store.settle()
+    }
+
+    @Test func fetchingAheadLeavesRoomForWhatYouAskFor() async throws {
+        let names = (0..<100).map { "t\($0)" }
+        let service = ControlledService(names.map { thread($0, inbox) })
+        let store = await opened(service), before = await service.reads
+        for start in stride(from: 0, to: 96, by: 8) {
+            let already = await service.reads
+            store.prefetch(Array(names[start..<(start + 8)]))
+            if already - before < 60 { await eventually { await service.reads >= min(before + 60, already + 8) } }
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await service.reads - before == 60)
+    }
+
     @Test func newMailAppearsByItself() async {
         let service = ControlledService([thread("a", inbox)])
         let store = await opened(service)
