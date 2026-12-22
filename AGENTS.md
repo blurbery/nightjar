@@ -15,6 +15,15 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
 - `project.yml` generates the Xcode project: run `xcodegen generate` after
   adding or moving files.
 
+## Documentation
+
+- Every change people can see, and every change to sign-in, permissions, stored
+  data or how the parts fit together, updates `docs/` in the same pull request.
+  `docs/README.md` says which document covers which files.
+- Write only what the code does. Use the exact button names. Move a feature out
+  of `docs/limitations.md` when it is built.
+- If nothing in `docs/` needs to change, say why in the pull request.
+
 ## Private notes
 
 The owner's main checkout has a `private/BRIEF.md` that Git ignores, with the

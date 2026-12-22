@@ -1,0 +1,88 @@
+# Architecture
+
+Opal Mail is a single-target SwiftUI app (Swift 6, iOS 27.1) built around one `@MainActor @Observable` store (`MailStore`) and a `Sendable` service protocol (`MailService`) with two implementations: `GmailService` for live Gmail and `SampleMailService` for the in-memory sample mailbox.
+
+## Parts of the app
+
+```mermaid
+flowchart LR
+    Views["Views (SwiftUI)"] --> Store["MailStore + Reading (@MainActor)"]
+    App["OpalMailApp + Session"] --> Store
+    App --> Auth["GoogleAuth (actor)"]
+    Store --> Service["MailService (protocol)"]
+    Service --> Gmail["GmailService"]
+    Service --> Sample["SampleMailService (actor)"]
+    Gmail --> Auth
+    Gmail --> API["Gmail & Userinfo APIs"]
+    Auth --> Keychain["iOS Keychain"]
+    Auth --> OAuth["Google OAuth2"]
+```
+
+- **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore`.
+- **`OpalMail/Model/`**: value models (`Mail`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`), the `MailService` protocol, `SampleMailService`, `Reading` and `MailStore`.
+- **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
+- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `ActionItems`, `ComposeView`, `HTMLMessage` and `Style`.
+
+## MailStore
+
+[MailStore.swift](../OpalMail/Model/MailStore.swift) separates server truth from user intent so the interface reacts immediately without getting corrupted by slow responses, retries or partial failures.
+
+### Layered state
+
+1. **What Gmail last said (`base` and `confirmedLabels`)**: `base` holds the current view's `Entry` list, while `confirmedLabels` records the latest confirmed Gmail label set for every message ID seen in any view.
+2. **Changes on their way (`operations`)**: each user action appends an `Operation` containing target `LabelEdit` steps (what the final label change should be, not just a diff against optimistic state, so later operations still hold if an earlier one fails).
+3. **Confirmed changes (`confirmed`)**: a rolling log of the last 500 confirmed label batches, each numbered by `confirmedCount`. When a thread list response returns from Gmail, `entries(_:asOf:)` replays any `confirmed` edits recorded after that request started. Slow refreshes cannot resurrect archived or deleted mail.
+4. **Derived UI state (`rebuild()`)**: overlays non-cancelled `pendingEdits` on top of `base` and passes each thread through `Mailbox.scoped(_:)`. A conversation stays listed after a read, star or label change and disappears as soon as its labels no longer match the current mailbox. Unread counts (`counts`) are derived the same way via `unreadDelta(_:)`, except for `99+` totals which are marked stale and refreshed after pending operations finish.
+
+### Undo
+
+- Every label change is reduced per message via `LabelEdit.edits(for:_:)` to only the labels that actually change (`effective(on:)`).
+- While an operation is still in `operations`, tapping **Undo** marks it `isCancelled = true` and rebuilds immediately. When the runner finishes or exits that operation, any chunks already sent (or left uncertain) are reversed by inserting an `.undo` operation at the front of the queue (`first: true`) so newer user actions queued behind it still win.
+- For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses.
+- **Mark all read** records the tap timestamp (`pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after the tap stays unread and partial progress can still be undone.
+
+### Serial queue, retries and uncertainty
+
+- `runner` processes `operations` strictly one at a time in order, splitting each step into batches of at most 1,000 messages (`messages/batchModify`).
+- Inside [GmailService.swift](../OpalMail/Gmail/GmailService.swift), repeatable requests retry automatically on HTTP 429, 403 `rateLimitExceeded` and 5xx (up to 5 waits, honouring `Retry-After` up to 60 seconds or exponential backoff with jitter), up to 2 waits on mid-connection network failures, and once on HTTP 401 after refreshing the access token.
+- Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice.
+- If a label change still fails with a transient error (offline, lost answer, expired sign-in), `MailStore` stops the runner, updates `waitingChanges` and schedules a retry every 15 seconds (and also resumes on refresh or foreground check).
+- When a request fails with `mayHaveWorked` (5xx or `.noAnswer`), the exact chunk and computed `edits` are saved in `operation.uncertain`. On retry or undo, the store uses those saved edits even if a reload already reflects the change on Gmail's side.
+- A clear client refusal (4xx other than 403/429, or `.badResponse`) or 4 consecutive server errors drops that single operation and reports the error so one bad change cannot block the queue forever.
+
+### Moved mail and saved views
+
+- `savedViews` caches up to 8 recent mailboxes in memory so switching back shows the list immediately while refreshing in the background. On refresh, `verified` tracks how many rows from the top Gmail has reconfirmed, and `checkLaterPages()` re-checks previously loaded pages so mail moved elsewhere does not linger below the fold.
+- `moved` remembers about 200 recently changed threads, more after a large batch, each with the number of its last confirmed change (`lastChange`). `listAsOf` is the number of changes confirmed when Gmail was asked for the list on screen. `newsForList()` compares the two to find threads that list can't be right about, and `includeMoved()` puts them in, in date order, if they belong there. It runs when you switch view, tap **Undo** or receive a page from Gmail.
+- Threads older than everything loaded wait for their own page. If a newer list from Gmail lacks a thread it should have, `forgetMovedElsewhere(asOf:page:)` drops it, because it was moved somewhere else since. Search and **Snoozed** rely on Gmail alone.
+- **Restore** changes each received message in one request, so a lost connection can't take it out of **Bin** without putting it in the inbox.
+
+## Reading and fetching ahead
+
+- `Reading` lives on `MailStore` (cached in `readings`, up to 40 conversations) rather than inside SwiftUI view state, so folding or unfolding an iPhone Duo preserves expanded messages, loaded bodies and measured web view heights.
+- **Progressive first page**: `GmailService.page` fetches thread summaries 6 at a time and calls `soFar` with the contiguous prefix ready from the top down so early rows appear without jumping. `SummaryCache` (up to 1,000 threads, keyed by Gmail's `historyId`) skips re-fetching summaries for unchanged conversations.
+- **Prefetching**: once scrolling settles (`ThreadListView` waits 300 ms, `MailStore.prefetch` waits 250 ms), up to 8 visible conversations are fetched 3 at a time. Opening a conversation also prefetches its neighbours (`+1`, `-1`, `+2`). It fetches at most 60 conversations a minute, to leave room in Gmail's limits for what you ask for. Prefetching never marks messages read and pauses while changes are waiting or sign-in is needed.
+- **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection or the composer. `presented` records which messages have been on screen, as opposed to only fetched ahead.
+- **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
+
+## HTML safety and rendering
+
+Emails follow a two-path renderer:
+
+1. **Native text fast path (`SimpleHTML`)**: when an HTML body is under 60,000 UTF-8 bytes and contains only basic structural and inline tags (`div`, `p`, `ul`, `ol`, `li`, `blockquote`, `span`, `a`, `b`, `strong`, `i`, `em`, `u`, `br`, `wbr`, `html`, `body`, `head`) with no styling attributes (`style`, `background`, `bgcolor`, `color`, `align`) and only links whose attributes can be read in one way, [SimpleHTML.swift](../OpalMail/Model/SimpleHTML.swift) converts it to an `AttributedString` on arrival. Plain-text emails also detect links once via `HTMLBody.linked(_:)`.
+2. **Isolated web view (`HTMLBody` + `HTMLMessage`)**: emails with tables, styles, headings or images are cleaned once in [HTMLBody.swift](../OpalMail/Model/HTMLBody.swift) (stripping `<link>`, `<meta>`, `<base>`, `<iframe>`, `<object>` and `<embed>`) and rendered inside `MeasuringWebView` in [HTMLMessage.swift](../OpalMail/Views/HTMLMessage.swift).
+
+`WebEngine` keeps two pre-warmed `WKWebView` instances ready from app launch with JavaScript disabled, a non-persistent `WKWebsiteDataStore` of its own for each web view, a strict `Content-Security-Policy` (`default-src 'none'`, `img-src data:` until **Load images** adds `https:; upgrade-insecure-requests`), disabled link previews and external link opening for `https`, `http`, `mailto` and `tel` URLs only. `MeasuringWebView.fit()` adds a `narrow` class when content overflows horizontally and scales wide layouts down with CSS `zoom` (to a minimum of `0.25`), reporting measured heights back into `Reading.heights` keyed by message ID, width and image state.
+
+## Sign-in and the Keychain
+
+- `SignInRequest` ([GoogleAuth.swift](../OpalMail/Gmail/GoogleAuth.swift)) builds an OAuth 2.0 Authorization Code URL with PKCE (SHA-256 `code_challenge`) and random `state`, using the reversed client ID as a custom redirect scheme with `ASWebAuthenticationSession` (`WebAuthenticationSession`).
+- `Session.finish` ([OpalMailApp.swift](../OpalMail/App/OpalMailApp.swift)) validates the new token and fetches the account's Gmail address using an isolated `GoogleAuth.candidate` before touching the Keychain or replacing the active `MailStore`. If the user re-authenticated the same account, `store.signedInAgain(using:)` keeps the current navigation and draft; if it is a different account, the old store is stopped and replaced. A monotonic `attempt` counter ensures signing out during sign-in always wins.
+- `GoogleAuth` is an `actor` that coalesces concurrent refreshes into a single `refreshing` task, refreshes tokens when fewer than 60 seconds remain, persists `SavedSignIn` (`refreshToken` and `address`) in Keychain under service `io.github.blurbery.opalmail.google` with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, and on sign-out deletes the Keychain item before revoking the refresh token with Google.
+
+## Layouts
+
+[MailboxView.swift](../OpalMail/Views/MailboxView.swift) branches on `horizontalSizeClass`:
+
+- **`CompactLayout`** (iPhone and closed iPhone Duo): a single `NavigationStack` with `ThreadListView` pushing `ThreadView`, plus a custom left-aligned `Drawer` overlay for `MenuView`. `ThreadListView` and `ThreadView` read `@Environment(\.toolbarVerticalEdge)` to detect when iOS places a vertical side dock (closed Duo) and adjust toolbar item placements and horizontal margins accordingly.
+- **`WideLayout`** (open iPhone Duo and iPad): a balanced two-column `NavigationSplitView` (`SidebarView` at 216 pt wide, plus a detail `HStack` containing `ThreadListView` and `ThreadView`). It uses two columns rather than three so the system does not overlay a third column over the list at the Duo's open width. `listWidth(_:)` inspects `proxy.reservedRegions(kind: .division, options: .includeInactive)` to end the list column at the Duo's vertical fold, falling back to 42% of available width (clamped between 260 and 340 pt) on iPad.

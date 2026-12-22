@@ -1,0 +1,39 @@
+# Privacy and security
+
+Opal Mail connects directly from your device to Google. There is no Opal Mail backend, analytics service or third-party SDK.
+
+## Google permissions (OAuth scopes)
+
+When you sign in, Opal Mail requests two Google scopes:
+
+1. **`https://www.googleapis.com/auth/gmail.modify`** (required): lets the app read, send, search and organise your email (archive, move to Bin, restore, report spam, mark read or unread, star, label and move between categories). Opal Mail does not request `https://mail.google.com/` (full access), so it cannot permanently delete messages or empty Bin and Spam. If you do not tick this permission during sign-in, Opal Mail refuses the sign-in.
+2. **`https://www.googleapis.com/auth/userinfo.profile`** (optional): used only to look up your Google profile photo URL. If you do not grant it, the app works normally and shows your initial or a person icon instead.
+
+## Where data goes
+
+- **Google endpoints only**:
+  - `accounts.google.com` and `oauth2.googleapis.com` for OAuth 2.0 PKCE sign-in, token refresh and sign-out token revocation.
+  - `gmail.googleapis.com` for all mailbox, message, label and send operations.
+  - `openidconnect.googleapis.com` to fetch your profile photo URL, and `*.googleusercontent.com` over HTTPS (without your OAuth bearer token) to download the photo image. Redirects to other hosts are refused, and neither request is made if you didn't allow the permission.
+- **No intermediary servers**: credentials, tokens and message contents never pass through any server operated by Opal Mail.
+- **External content you choose to open**: if you tap **Load images** in an HTML email, WebKit fetches HTTPS images from the hosts referenced in that message. If you tap a link in an email, iOS opens it outside the app.
+
+## What is stored on your device
+
+- **Keychain only**: Opal Mail saves only your Google refresh token and Gmail address, stored in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. That protection keeps the sign-in encrypted on this device and prevents it from being synced to iCloud or restored to another device.
+- **In memory only**: thread lists, message bodies, search results, unread counts, your profile photo and pending offline edits live in memory and are cleared when the app closes or you sign out. The app's network connection keeps no copies on disk.
+- **Web view isolation**: HTML emails use `WKWebsiteDataStore.nonPersistent()`, which writes nothing to disk and is separate for each email, so nothing one email's images leave behind can be read by another.
+- **Signing out**: tapping **Sign out** deletes the Keychain entry first (so sign-out works even when offline), clears the active store and cancels running requests, then sends a revocation request to `oauth2.googleapis.com/revoke`.
+
+## How HTML emails, links and replies are protected
+
+- **Remote images blocked by default**: HTML emails load with a `Content-Security-Policy` of `default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'` and `x-dns-prefetch-control: off`. Tracking pixels and remote assets do not load unless you tap **Load images**, which enables `https:` image loading for that single message and resets as soon as you leave the conversation.
+- **Scripts and active tags disabled**: `WKWebpagePreferences.allowsContentJavaScript` is set to `false`, link previews are disabled, and `<link>`, `<meta>`, `<base>`, `<iframe>`, `<object>` and `<embed>` tags are stripped before rendering.
+- **Restricted link schemes**: only `https`, `http`, `mailto` and `tel` links are allowed to open (and only outside the app). Other schemes such as `javascript:` are ignored, and form submissions are blocked.
+- **Safe reply and header handling**: `MailContact.parse(_:)` ignores addresses hidden inside display names or comments and flags malformed headers instead of guessing who to reply to. `Draft.encoded` strips line breaks from headers to prevent header injection.
+
+## What Opal Mail never does
+
+- No ads, paid tier, upgrade prompts, analytics, crash reporting or AI features.
+- No permanent message deletion.
+- No shared OAuth client ID or secret committed to the repository.

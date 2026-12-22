@@ -1,0 +1,148 @@
+# Using Opal Mail
+
+Opal Mail connects directly to your Gmail account (or a built-in sample mailbox) and adapts its layout to iPhone Duo, iPhone and iPad.
+
+## Lists and folders
+
+Your mail is grouped into main views, folders and your own Gmail labels.
+
+- **Main views**: **Primary**, **Social**, **Promotions**, **Updates**, **Starred** and **Important**. On iPhone and a closed iPhone Duo, these appear as a scrollable bar under the title. On an open iPhone Duo and iPad, they sit at the top of the sidebar.
+- **Folders**: **Sent**, **Drafts**, **Spam**, **Bin**, **All mail**, **Whole inbox**, **Snoozed** and **Forums**. Open them from the menu or sidebar.
+- **Labels**: any custom labels you created in Gmail appear in alphabetical order below Folders.
+
+The main views show their unread message count (up to `99+`) in the menu, sidebar, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. **Drafts** lets you read existing drafts, though you cannot edit, send or change them in Opal Mail yet.
+
+## Marks in the list
+
+Each row in the list uses distinct marks so you can scan quickly:
+
+- **Unread**: a blue dot beside the sender's name, bold sender and subject text, and a bold tinted date.
+- **Conversation count**: a grey number beside the sender's name when a conversation has more than one email.
+- **Important**: an orange exclamation mark (`!`) beside the date.
+- **Your labels**: a tinted tag beside the preview showing the first label on the conversation. If there are more, it shows `+1`, `+2` and so on.
+- **Star**: an orange filled star on the right.
+- **Sender circle**: the sender's first letter or number on a fixed colour.
+
+## Opening and replying
+
+Tap a conversation to open it.
+
+- Opal Mail expands the newest email and any unread emails automatically.
+- If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
+- Tap any email's sender header to expand or collapse that message.
+- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading.
+- If a message has attachments, Opal Mail lists each file's name and size beneath the message. Opening or downloading attachments is not built yet.
+
+To answer the newest email in an open conversation:
+
+- Tap **Reply** to reply to the sender (or to the original recipients if the newest message is your own).
+- Open **More** and tap **Reply all** when there is more than one person on the email.
+
+If a newer reply arrives in the conversation while it is open, Opal Mail loads it automatically and hides **Reply** until the new email finishes loading so you do not answer the wrong message.
+
+## Selecting multiple emails
+
+You can act on several conversations at once:
+
+- Tap any email's sender circle, or press and hold a row for a moment.
+- Tap additional rows to add or remove them from the selection.
+- Tap **Select all** (or **Deselect all**) in the header.
+- Use **Archive** (or **Restore** / **Not spam**), **Delete**, **Mark as read** / **Mark as unread**, or **More** to apply one action to every selected conversation.
+- Tap **Stop selecting** to leave selection mode.
+
+## Swiping
+
+Swipe a row in the list for quick actions:
+
+- **Swipe right**: **Read** or **Unread**.
+- **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive** so a full swipe never sends mail to **Bin**.
+- **Swipe left in Spam**: **Not spam** and **Delete**.
+- **Swipe left in Bin**: **Restore**.
+
+## Delete, Bin, Spam and restore
+
+- **Delete** moves the conversation to **Bin**.
+- **More > Report spam** moves received emails in the conversation to **Spam**.
+- In **Bin**, tap **Restore** (in the toolbar or by swiping left) to put received emails back in the inbox and your own replies back in **Sent**.
+- In **Spam**, tap **Not spam** to do the same.
+- You can also use **More > Move to** from **Bin** or **Spam** to place a conversation straight into an inbox category (**Primary**, **Social**, **Promotions**, **Updates** or **Forums**).
+
+There is no permanent delete button. As noted in the **Bin** and **Spam** headers, Gmail deletes messages in those folders permanently after 30 days.
+
+## Undo
+
+Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important, reporting spam and **Mark all read**) show a confirmation bar at the bottom for 6 seconds with an **Undo** button.
+
+Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answered yet or your connection dropped. Starring and sending an email do not have an Undo button.
+
+## Mark all read
+
+When a view has unread mail, tap **Mark all read** in the list header.
+
+- Opal Mail marks every unread email in that view as read, including older ones you have not scrolled to yet.
+- It only covers emails that arrived before you tapped, so mail arriving afterwards stays unread.
+- Once Gmail finishes, an **Undo** bar appears showing how many messages were marked as read.
+
+## Labels, categories and stars
+
+- **Stars**: tap the star on any list row or next to the subject of an open conversation to **Add star** or **Remove star**. Tapping a star does not cancel a multi-email selection.
+- **Labels**: open **More > Label as** and choose one of your Gmail labels to add it. Removing or creating labels is not built yet.
+- **Categories**: open **More > Move to** and choose **Primary**, **Social**, **Promotions**, **Updates** or **Forums**.
+- **Importance**: open **More** and tap **Mark important** or **Mark not important**.
+
+## Search
+
+- On iPhone and a closed iPhone Duo, tap **Search**, type into **Search all mail** and press the keyboard's search key.
+- On an open iPhone Duo and iPad, type directly into the **Search all mail** field above the list and press the search key.
+
+When signed in to Gmail, search asks Gmail across your mailbox excluding **Spam** and **Bin**. Clearing the search text or tapping **Close search** returns you to the view you were in.
+
+## Writing an email
+
+Tap **Write an email** to open the composer.
+
+1. Fill in **To** and, if needed, **Cc**. Separate multiple addresses with commas, semicolons or new lines. Use plain email addresses without display names.
+2. Add a **Subject** and write your message in **Write your email**. Messages are sent as plain text.
+3. Tap **Send**.
+
+When replying, the quoted original message appears below your text and is appended when sent. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top of the composer so you can check **To** and **Cc** before sending.
+
+If you tap **Close** after typing, Opal Mail asks **Discard this email?** with **Discard** and **Keep writing**. Unsent messages are not saved as drafts.
+
+If your connection drops while sending, Opal Mail does not retry automatically and warns you to check **Sent** so the email is not sent twice.
+
+## Images in emails
+
+Remote images in HTML emails are blocked by default so senders cannot tell when you open a message.
+
+- When an email has remote images, a **Load images** button appears above it.
+- Tapping **Load images** loads HTTPS images for that message during this visit only. Closing the conversation or opening another one blocks them again.
+- Links inside emails always open outside Opal Mail.
+
+For technical details, see [Privacy and security](privacy-and-security.md).
+
+## How new mail arrives
+
+- While Opal Mail is open on screen, it quietly checks for new mail every 20 seconds.
+- Returning to the app after switching away refreshes the current view.
+- Pull down on the list, or tap the current view again in the menu or category bar, to refresh immediately.
+- Opal Mail remembers your scroll position in each view when you switch views or fold and unfold an iPhone Duo.
+
+If you lose your connection while organising mail, your changes stay on screen and a banner shows how many changes are waiting for Gmail. Opal Mail retries automatically every 15 seconds and again when you refresh.
+
+## Your profile photo and signing out
+
+If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu, sidebar and compact top bar. Without it, you see your initial or a person icon.
+
+To sign out, open the menu (or sidebar) and tap **Sign out** (or **Leave sample mail** when trying sample mail).
+
+## Layouts
+
+Opal Mail adapts to each device and screen width:
+
+- **iPhone Duo closed**: a single-column list with a side dock for **Profile and menu**, **Search**, **Write an email** and selection or reading actions. Tap **Profile and menu** to slide out the menu from the left, or switch views with the category bar under the header.
+- **iPhone Duo open**: three areas side by side: the native sidebar, the email list and the open email. The list ends at the fold so an email never straddles the hinge. Hide the sidebar to give the list more room. Folding the Duo keeps your open email and scroll position; if you were selecting emails, folding keeps the selection and closes the open email.
+- **iPhone**: a single-column list with **Profile and menu** in the top right, **Search** and **Write an email** in the bottom bar, and the category bar under the header.
+- **iPad**: the same sidebar, list and reading layout as an open iPhone Duo, with toolbar buttons along the top.
+
+On wide layouts (open iPhone Duo and iPad), archiving, deleting, moving or reporting spam on a single open conversation automatically opens the next conversation in the list.

@@ -1,28 +1,26 @@
 # Opal Mail
 
-A free, open source Gmail client for iPhone Duo, iPhone and iPad. Early work in progress.
+Opal Mail is a free, open source Gmail client written in native SwiftUI for iPhone Duo, iPhone and iPad. It is an early work in progress and requires iOS 27.1 or later.
 
-Your email goes only between your device and Google. There are no ads, analytics, paid features or servers.
+Your email moves only between your device and Google. There are no ads, analytics, paid features, AI tools or Opal Mail servers.
 
 ## Try it
 
-Needs Xcode 27.1 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Building requires Xcode 27.1 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
-1. Run `xcodegen generate` and open `OpalMail.xcodeproj`.
-2. Run it and choose **Try sample mail**. No Google account is needed.
+1. Run `xcodegen generate` in the repository root and open `OpalMail.xcodeproj`.
+2. Build and run the `OpalMail` scheme on a simulator or device.
+3. Choose **Try sample mail** on the welcome screen. No Google account is needed.
 
-## Use your own Gmail
+To connect your own Gmail account, follow [Set up Google sign-in](docs/set-up-google.md).
 
-Opal Mail has no shared Google project, so each builder makes a free one.
+## Documentation
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Gmail API**.
-2. Set up the consent screen with the **External** audience, and add the scopes `https://www.googleapis.com/auth/gmail.modify` and `https://www.googleapis.com/auth/userinfo.profile`. The second is only for your profile photo.
-3. Create an OAuth client of type **iOS** with your bundle ID (`io.github.blurbery.opalmail` unless you changed it).
-4. Copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, then add your client ID and signing team.
-5. Run `xcodegen generate`, build, and sign in. Google shows an "unverified app" warning because the project is yours.
+Start with the [documentation map](docs/README.md), or go straight to a guide:
 
-While the Google project's status is **Testing**, add yourself as a test user. Google also ends the sign-in after 7 days until you publish the project.
-
-## Not built yet
-
-Notifications, offline mail, saved drafts, sending or opening attachments, forwarding, undo send, snooze and mute.
+- [Using Opal Mail](docs/using-opal-mail.md): folders, reading, selecting, swiping, search, writing and device layouts.
+- [Set up Google sign-in](docs/set-up-google.md): creating your own Google Cloud project, configuring `Config/Local.xcconfig` and fixing common sign-in errors.
+- [Privacy and security](docs/privacy-and-security.md): Google permissions, what stays on your device and how HTML emails are handled.
+- [Limitations](docs/limitations.md): features not built yet and known limits.
+- [Architecture](docs/architecture.md): how the app, `MailStore`, HTML rendering, sign-in and layouts work.
+- [Contributing](docs/contributing.md): building, running tests, adding features and keeping the docs up to date.
