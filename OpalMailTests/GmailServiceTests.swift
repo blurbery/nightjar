@@ -72,8 +72,9 @@ struct GmailServiceTests {
     @Test func unreadMessagesAreCollectedFromEveryPage() async throws {
         let ids = try await service { call in
             .init(body: call.url.query()?.contains("pageToken=2") == true ? "{\"messages\":[{\"id\":\"c\"}]}" : "{\"messages\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"nextPageToken\":\"2\"}")
-        }.unreadMessageIDs(in: .primary)
+        }.unreadMessageIDs(in: .primary, before: Date(timeIntervalSince1970: 1000.5))
         #expect(ids == ["a", "b", "c"])
+        #expect(gmailCalls.allSatisfy { $0.url.query()?.contains("q=before:1001") == true })
     }
 
     @Test func unchangedConversationsAreNotFetchedTwice() async throws {
@@ -104,6 +105,14 @@ struct GmailServiceTests {
     @Test func lostConnectionsAreRetriedForChanges() async {
         await #expect(throws: MailError.noAnswer) { try await service { _ in .init(error: .networkConnectionLost) }.modify(messageIDs: ["a"], change: LabelChange(add: ["X"])) }
         #expect(gmailCalls.count == 3)
+    }
+
+    @Test func goingOfflineAfterALostAnswerIsStillUncertain() async {
+        let turn = Counter()
+        await #expect(throws: MailError.noAnswer) {
+            try await service { _ in .init(error: turn.next() == 0 ? .networkConnectionLost : .notConnectedToInternet) }.modify(messageIDs: ["a"], change: LabelChange(add: ["X"]))
+        }
+        await #expect(throws: MailError.offline) { try await service { _ in .init(error: .notConnectedToInternet) }.modify(messageIDs: ["a"], change: LabelChange(add: ["X"])) }
     }
 
     @Test func waitsAndRetriesWhenLimited() async throws {
@@ -196,6 +205,22 @@ struct GmailServiceTests {
         release.signal()
         try await signIn.value
         #expect(session.store == nil && saved.saved == nil)
+    }
+
+    @Test @MainActor func signingOutDuringTheBrowserStepWins() async throws {
+        let saved = MemoryStorage(), session = Session(config: config, storage: saved.storage, network: google("me@example.com"))
+        let started = session.beginAttempt()
+        await session.signOut()
+        try await session.finish(request, code: "c", attempt: started)
+        #expect(session.store == nil && saved.saved == nil && FakeServer.calls.isEmpty)
+    }
+
+    @Test func aReplacedSignInCannotSaveOverTheNewOne() async throws {
+        let other = SavedSignIn(refreshToken: "other", address: "other@example.com"), saved = MemoryStorage(other)
+        let auth = GoogleAuth(config: config, saved: me, storage: saved.storage, session: google("me@example.com"))
+        await auth.setStorage(nil)
+        _ = try await auth.accessToken()
+        #expect(saved.saved == other)
     }
 
     @Test func requestsShareOneRenewal() async throws {

@@ -23,7 +23,14 @@ struct ThreadView: View {
                         }
                         if message.id != messages.last?.id { Divider() }
                     }
-                    if let last = messages.last {
+                    if reading.isOutdated {
+                        HStack {
+                            Text(reading.errorText == nil ? "Loading a newer email…" : "A newer email here didn't load.").foregroundStyle(.secondary)
+                            Spacer()
+                            if reading.errorText != nil { Button("Try again") { store.loadMessages() } } else { ProgressView() }
+                        }
+                        .frame(minHeight: 44)
+                    } else if let last = messages.last {
                         HStack(spacing: 8) {
                             Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }
                             if store.canReplyAll(to: last) {
@@ -46,7 +53,7 @@ struct ThreadView: View {
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar)
-            if !isWide, let last = store.reading?.messages?.last {
+            if !isWide, store.reading?.isOutdated == false, let last = store.reading?.messages?.last {
                 if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
                 ToolbarItem(placement: .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }
             }

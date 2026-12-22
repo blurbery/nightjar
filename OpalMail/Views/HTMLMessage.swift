@@ -19,7 +19,7 @@ struct HTMLMessage: View {
     }
 
     static func hasRemoteImages(_ html: String) -> Bool {
-        html.firstMatch(of: /<(?:img|source)[^>]+src(?:set)?\s*=\s*["']?\s*(?:https?:)?\/\/|background\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
+        html.firstMatch(of: /<(?:img|source)[^>]+srcset\s*=[^>]*(?:https?:)?\/\/|<(?:img|source)[^>]+src(?:set)?\s*=\s*["']?\s*(?:https?:)?\/\/|background\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
     }
 
     static func page(_ html: String, loadsImages: Bool) -> String {

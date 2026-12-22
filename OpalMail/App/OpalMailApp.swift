@@ -58,6 +58,7 @@ final class Session {
         guard !isSigningIn, !isSigningOut else { return }
         isSigningIn = true
         defer { isSigningIn = false }
+        let current = beginAttempt()
         do {
             let request = SignInRequest(config: config)
             let callback = try await browser.authenticate(using: request.url, callback: .customScheme(config.redirectScheme), additionalHeaderFields: [:])
@@ -65,21 +66,32 @@ final class Session {
                 errorText = "Google didn't finish the sign-in. Please try again."
                 return
             }
-            try await finish(request, code: code)
+            try await finish(request, code: code, attempt: current)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch { errorText = error.localizedDescription }
     }
 
-    /// Finds out which account this is before anything uses it. If that fails, nothing changes.
-    func finish(_ request: SignInRequest, code: String) async throws {
+    /// Call before opening the browser, so signing out at any point after that wins.
+    func beginAttempt() -> Int {
         attempt += 1
-        let current = attempt
+        return attempt
+    }
+
+    /// Finds out which account this is before anything uses it. If that fails, nothing changes.
+    func finish(_ request: SignInRequest, code: String, attempt started: Int? = nil) async throws {
+        let current = started ?? beginAttempt()
+        guard current == attempt else { return }
         let candidate = try await GoogleAuth.candidate(for: request, code: code, session: network)
         let service = GmailService(auth: candidate, session: network)
         let address = try await service.address()
         guard current == attempt else { return }
-        try await candidate.accept(address: address, in: storage)
+        // The old sign-in could be renewing right now, and mustn't save over the new one.
+        await auth?.setStorage(nil)
+        do { try await candidate.accept(address: address, in: storage) } catch {
+            await auth?.setStorage(storage)
+            throw error
+        }
         guard current == attempt else {
             // Signed out in the meantime, which has to win.
             _ = await candidate.signOut()

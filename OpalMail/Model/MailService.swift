@@ -8,8 +8,8 @@ protocol MailService: Sendable {
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage
     func messages(in threadID: String) async throws -> [MailMessage]
     func unreadCount(in mailbox: Mailbox) async throws -> UnreadCount
-    /// Every unread message in the mailbox, including those not yet loaded.
-    func unreadMessageIDs(in mailbox: Mailbox) async throws -> [String]
+    /// Every unread message in the mailbox that had arrived by then, including those not yet loaded.
+    func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String]
     /// Changes at most 1,000 messages in one request. Safe to repeat.
     func modify(messageIDs: [String], change: LabelChange) async throws
     func send(_ draft: Draft) async throws

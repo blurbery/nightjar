@@ -32,9 +32,9 @@ struct ThreadListView: View {
                     .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
             }
             // A row of its own, so loading carries on even when every email above it has been archived.
-            if store.hasMore && !store.loadMoreFailed {
-                ProgressView().id(store.threads.count).frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear)
-                    .task(id: "\(store.threads.count) \(store.isLoading)") { await store.loadMore() }
+            if let page = store.nextPage, !store.loadMoreFailed {
+                ProgressView().id(page).frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    .task(id: page) { await store.loadMore() }
             }
             if store.loadMoreFailed {
                 Button("Couldn't load more. Try again", systemImage: "arrow.clockwise") { Task { await store.loadMore() } }.frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden)
@@ -195,7 +195,7 @@ private struct ListStatus: View {
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        if store.threads.isEmpty && !store.hasMore {
+        if store.threads.isEmpty && store.nextPage == nil {
             if store.isLoading { ProgressView() }
             else if let error = store.errorText {
                 ContentUnavailableView { Label("Couldn't load your email", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: {
@@ -210,13 +210,13 @@ private struct ListStatus: View {
 }
 
 struct ToastView: View {
-    @Bindable var store: MailStore
+    let store: MailStore
 
     var body: some View {
         if let toast = store.toast {
             HStack(spacing: 6) {
                 Text(toast.text).font(.subheadline)
-                if let undo = toast.undo { Button("Undo") { undo(); store.toast = nil }.fontWeight(.bold).tint(.opalOrange).frame(minWidth: 52, minHeight: 44) }
+                if let undo = toast.undo { Button("Undo") { store.dismissToast(toast.id); undo() }.fontWeight(.bold).tint(.opalOrange).frame(minWidth: 52, minHeight: 44) }
             }
             .padding(.leading, 18)
             .padding(.trailing, toast.undo == nil ? 18 : 8)
@@ -226,7 +226,7 @@ struct ToastView: View {
             .task(id: toast.id) {
                 AccessibilityNotification.Announcement(toast.text).post()
                 try? await Task.sleep(for: .seconds(6))
-                if !Task.isCancelled, store.toast?.id == toast.id { store.toast = nil }
+                if !Task.isCancelled { store.dismissToast(toast.id) }
             }
         }
     }

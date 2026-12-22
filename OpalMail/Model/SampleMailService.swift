@@ -64,10 +64,10 @@ actor SampleMailService: MailService {
                             date: thread.date, snippet: thread.snippet, text: bodies[threadID], html: thread.sender == "Fern & Field" ? Self.newsletter : nil)]
     }
 
-    func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unreadMessageIDs(in: mailbox).count) }
+    func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unreadMessageIDs(in: mailbox, before: .distantFuture).count) }
 
-    func unreadMessageIDs(in mailbox: Mailbox) -> [String] {
-        threads(in: mailbox, pageToken: nil).threads.flatMap(\.messages).filter { $0.labels.contains(GmailLabel.unread) }.map(\.id)
+    func unreadMessageIDs(in mailbox: Mailbox, before date: Date) -> [String] {
+        threads(in: mailbox, pageToken: nil).threads.filter { $0.date <= date }.flatMap(\.messages).filter { $0.labels.contains(GmailLabel.unread) }.map(\.id)
     }
 
     func modify(messageIDs: [String], change: LabelChange) {

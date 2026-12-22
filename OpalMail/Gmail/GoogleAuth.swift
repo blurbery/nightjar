@@ -141,6 +141,9 @@ actor GoogleAuth {
         return reply.access_token
     }
 
+    /// Stops this sign-in writing to the device while another is being saved, or lets it again.
+    func setStorage(_ storage: SignInStorage?) { self.storage = storage }
+
     /// Stops this object being used, without touching what is saved. For when another sign-in takes over.
     func retire() {
         saved = nil

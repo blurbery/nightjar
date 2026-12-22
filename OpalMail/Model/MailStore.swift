@@ -13,6 +13,8 @@ final class Reading {
     let threadID: String
     fileprivate(set) var messages: [MailMessage]?
     fileprivate(set) var errorText: String?
+    /// A newer email exists here that hasn't loaded, so replying would answer the wrong one.
+    fileprivate(set) var isOutdated = false
     var expanded: Set<String> = []
     var imagesAllowed: Set<String> = []
 
@@ -35,13 +37,17 @@ final class MailStore {
     private(set) var threads: [MailThread] = []
     private(set) var counts: [Mailbox: UnreadCount] = [:]
     private(set) var isLoading = false
-    private(set) var hasMore = false
+    /// Identifies the next page still to load, if there is one.
+    private(set) var nextPage: String?
     private(set) var errorText: String?
     private(set) var loadMoreFailed = false
     private(set) var activeSearch: String?
     private(set) var openThread: MailThread?
     private(set) var reading: Reading?
-    private(set) var isSelecting = false
+    private(set) var isSelecting = false {
+        // The open conversation comes back into view, with anything that arrived meanwhile.
+        didSet { if oldValue, !isSelecting { Task { markShownAsRead() } } }
+    }
     private(set) var selection: Set<String> = []
     private(set) var isMarkingAllRead = false
     /// Changes held back until Gmail can be reached again.
@@ -49,21 +55,22 @@ final class MailStore {
     var needsSignIn = false
     var searchText = ""
     var isSearching = false
-    var toast: Toast?
+    private(set) var toast: Toast?
     var draft: Draft?
 
     /// What you asked for, on its way to Gmail. It says how things should end up, not what differs right now,
     /// so it still means the same thing if an earlier change fails.
     private struct Operation {
-        enum Kind { case change, undo, markAllRead(Mailbox) }
+        enum Kind { case change, undo, markAllRead(Mailbox, pressed: Date) }
         let id: Int
         let kind: Kind
         var steps: [LabelEdit]
         /// Messages finished so far in each step, for carrying on after an interruption.
         var sent: [Int: Set<String>] = [:]
         var applied: [LabelEdit] = []
-        /// Sent, but Gmail never answered, so it may have gone through.
-        var uncertain: [LabelEdit] = []
+        /// Sent, but Gmail never answered, so it may have gone through. Kept exactly as first sent: by the next
+        /// try Gmail may already show the result, and then there would seem to be nothing to undo.
+        var uncertain: (step: Int, ids: [String], edits: [LabelEdit])?
         var isCancelled = false
         var serverErrors = 0
 
@@ -95,10 +102,14 @@ final class MailStore {
     /// What each finished change really did, for its Undo.
     @ObservationIgnored private var applied: [Int: [LabelEdit]] = [:]
     @ObservationIgnored private var nextOperationID = 0
-    @ObservationIgnored private var nextPageToken: String? { didSet { hasMore = nextPageToken != nil } }
+    @ObservationIgnored private var nextPageToken: String? { didSet { nextPage = nextPageToken.map { "\(generation) \($0)" } } }
+    @ObservationIgnored private var toastOperation: Int?
+    /// Shown once the current message goes, so it doesn't take someone's Undo away.
+    @ObservationIgnored private var laterToast: Toast?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var isStopped = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var moreTask: Task<Void, Never>?
     @ObservationIgnored private var countTask: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var runner: Task<Void, Never>?
@@ -136,7 +147,7 @@ final class MailStore {
     func stop() {
         isStopped = true
         generation += 1
-        [loadTask, countTask, readTask, runner, retry].forEach { $0?.cancel() }
+        [loadTask, moreTask, countTask, readTask, runner, retry].forEach { $0?.cancel() }
         operations = []
     }
 
@@ -176,6 +187,8 @@ final class MailStore {
     /// Replaces any load still running, so flicking between views doesn't use up Gmail's limits.
     @discardableResult private func startLoading() -> Task<Void, Never> {
         loadTask?.cancel()
+        moreTask?.cancel()
+        moreTask = nil
         generation += 1
         isLoading = true
         let task = Task { [generation] in await load(generation) }
@@ -211,25 +224,35 @@ final class MailStore {
         refreshCounts()
     }
 
+    /// Loads the next page. The store owns the request, so scrolling away from the end doesn't cancel it.
     func loadMore() async {
-        guard let token = nextPageToken, !isLoading else { return }
+        await loadTask?.value
+        if moreTask == nil {
+            moreTask = Task {
+                await loadNextPage()
+                if !Task.isCancelled { moreTask = nil }
+            }
+        }
+        await moreTask?.value
+    }
+
+    private func loadNextPage() async {
+        guard let token = nextPageToken else { return }
         let current = generation, asOf = confirmedCount
         isLoading = true
         loadMoreFailed = false
         do {
             let page = try await page(after: token)
             guard current == generation else { return }
+            guard remembersChanges(since: asOf) else { startLoading(); return }
             let known = Set(base.map(\.thread.id))
             base += entries(page.threads.filter { !known.contains($0.id) }, asOf: asOf)
             nextPageToken = page.nextPageToken
             rebuild()
         } catch {
             guard current == generation else { return }
-            // Scrolling away cancels the request. It starts again when the end comes back into view.
-            if !Self.isCancellation(error) {
-                loadMoreFailed = true
-                report(error)
-            }
+            loadMoreFailed = true
+            report(error)
         }
         isLoading = false
     }
@@ -256,7 +279,10 @@ final class MailStore {
     private func updateOpen(_ fresh: Entry) {
         openBase = fresh
         guard let shown = reading?.messages, openScope != .drafts else { return }
-        if Set(shown.filter { !$0.isDraft }.map(\.id)) != Set(fresh.thread.messages.map(\.id)) { loadMessages() }
+        if Set(shown.filter { !$0.isDraft }.map(\.id)) != Set(fresh.thread.messages.map(\.id)) {
+            reading?.isOutdated = true
+            loadMessages()
+        }
     }
 
     private func refreshCounts() {
@@ -328,7 +354,7 @@ final class MailStore {
         if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
         errorText = error.localizedDescription
         // With mail on screen there is no room for a full error page, so say it in passing, but never over an Undo.
-        if !threads.isEmpty, toast?.undo == nil { toast = Toast(text: error.localizedDescription) }
+        if !threads.isEmpty, toast?.undo == nil { show(Toast(text: error.localizedDescription)) }
     }
 
     /// Carries on after signing in again to the same account.
@@ -371,15 +397,43 @@ final class MailStore {
                 let messages = openScope == .drafts || real.isEmpty ? drafts : real
                 if reading.messages?.last?.id != messages.last?.id, let last = messages.last { reading.expanded.insert(last.id) }
                 reading.messages = messages
-                let loaded = Set(messages.map(\.id))
-                let unread = openThread?.messages.filter { $0.has(GmailLabel.unread) && loaded.contains($0.id) } ?? []
-                if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
+                reading.isOutdated = false
+                markShownAsRead()
             } catch {
                 guard !Task.isCancelled, self.reading === reading else { return }
-                if reading.messages == nil { reading.errorText = error.localizedDescription }
+                if reading.messages == nil || reading.isOutdated { reading.errorText = error.localizedDescription }
                 if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
             }
         }
+    }
+
+    /// Marks as read only emails that have loaded and that you can see. While you're selecting others, you can't.
+    private func markShownAsRead() {
+        guard !isSelecting, let messages = reading?.messages, let openThread else { return }
+        let shown = Set(messages.map(\.id)), unread = openThread.messages.filter { $0.has(GmailLabel.unread) && shown.contains($0.id) }
+        if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
+    }
+
+    // MARK: Messages in passing
+
+    private func show(_ new: Toast, for operation: Int? = nil) {
+        toast = new
+        toastOperation = operation
+    }
+
+    /// Takes a message away, and shows any that was waiting behind it.
+    func dismissToast(_ id: UUID) {
+        guard toast?.id == id else { return }
+        toast = laterToast
+        toastOperation = nil
+        laterToast = nil
+    }
+
+    /// Reports a change that failed, without taking away the Undo for a newer one.
+    private func showFailure(_ text: String, of operation: Int, canUndo: Bool) {
+        if toast?.undo != nil, toastOperation != operation { laterToast = Toast(text: text, undo: canUndo ? undoAction(for: operation) : nil) }
+        else if canUndo { showUndo(text, for: operation) }
+        else { show(Toast(text: text)) }
     }
 
     // MARK: Writing
@@ -405,7 +459,7 @@ final class MailStore {
             if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
             throw error
         }
-        toast = Toast(text: "Email sent")
+        show(Toast(text: "Email sent"))
         if draft.threadID != nil, draft.threadID == reading?.threadID { loadMessages() }
         Task { await refresh() }
     }
@@ -471,19 +525,20 @@ final class MailStore {
     func markAllRead() {
         guard !isMarkingAllRead, activeSearch == nil else { return }
         isMarkingAllRead = true
-        enqueue(.markAllRead(mailbox), [])
+        enqueue(.markAllRead(mailbox, pressed: .now), [])
     }
 
     private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, to messages: (MailThread) -> [MessageRef]) {
         guard !targets.isEmpty else { return }
-        let affected = targets.flatMap(messages).filter { !change.effective(on: $0.labels).isEmpty }
+        let affected = targets.flatMap(messages)
         // A star is its own small action, and shouldn't throw away what you were selecting.
         if text != nil { endSelecting() }
-        guard !affected.isEmpty else {
-            if text != nil { toast = Toast(text: targets.allSatisfy(\.messages.isEmpty) ? "Drafts can't be changed here yet" : "Nothing to change") }
+        guard affected.contains(where: { !change.effective(on: $0.labels).isEmpty }) else {
+            if text != nil { show(Toast(text: targets.allSatisfy(\.messages.isEmpty) ? "Drafts can't be changed here yet" : "Nothing to change")) }
             return
         }
         let count = targets.count
+        // Every one of them, even any that already look right: an earlier change that made them so could still fail.
         let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
         if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
     }
@@ -531,29 +586,34 @@ final class MailStore {
     /// Sends one operation. Returns false if it has to wait.
     private func run(_ id: Int) async -> Bool {
         do {
-            if let current = operation(id), !current.isCancelled, case .markAllRead(let box) = current.kind, current.steps.isEmpty {
-                let ids = Set(try await service.unreadMessageIDs(in: box))
+            if let current = operation(id), !current.isCancelled, case .markAllRead(let box, let pressed) = current.kind, current.steps.isEmpty {
+                let ids = Set(try await service.unreadMessageIDs(in: box, before: pressed))
                 guard !isStopped else { return false }
                 // Known to be unread, even if never loaded, so undo can restore them.
                 for id in ids { confirmedLabels[id, default: []].insert(GmailLabel.unread) }
                 update(id) { $0.steps = [LabelEdit(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))] }
             }
             for (number, step) in (operation(id)?.steps ?? []).enumerated() {
-                let ids = Array(step.messageIDs.subtracting(operation(id)?.sent[number] ?? []))
-                for start in stride(from: 0, to: ids.count, by: 1000) {
-                    guard operation(id)?.isCancelled == false else { return finishCancelled(id) }
-                    let chunk = Array(ids[start..<min(start + 1000, ids.count)])
-                    let edits = LabelEdit.edits(for: chunk.map { MessageRef(id: $0, labels: confirmedLabels[$0] ?? []) }, step.change)
+                while true {
+                    guard let current = operation(id), !current.isCancelled else { return finishCancelled(id) }
+                    let chunk: [String], edits: [LabelEdit]
+                    if let earlier = current.uncertain, earlier.step == number {
+                        (chunk, edits) = (earlier.ids, earlier.edits)
+                    } else {
+                        chunk = Array(step.messageIDs.subtracting(current.sent[number] ?? []).prefix(1000))
+                        edits = LabelEdit.edits(for: chunk.map { MessageRef(id: $0, labels: confirmedLabels[$0] ?? []) }, step.change)
+                    }
+                    if chunk.isEmpty { break }
                     do {
                         try await service.modify(messageIDs: chunk, change: step.change)
                     } catch {
-                        if (error as? MailError)?.mayHaveWorked == true { update(id) { $0.uncertain = edits } }
+                        if (error as? MailError)?.mayHaveWorked == true { update(id) { $0.uncertain = (number, chunk, edits) } }
                         throw error
                     }
                     guard !isStopped else { return false }
                     update(id) {
                         $0.sent[number, default: []].formUnion(chunk)
-                        $0.uncertain = []
+                        $0.uncertain = nil
                     }
                     confirm(id, edits)
                 }
@@ -567,7 +627,7 @@ final class MailStore {
             // Gmail may be back in a moment, but one bad change mustn't hold up the rest for ever.
             if mail?.isRefusal != true, (operation(id)?.serverErrors ?? 0) < 4 {
                 if operation(id)?.isCancelled == true { return finishCancelled(id) }
-                if waitingChanges == 0, mail?.needsSignIn != true { toast = Toast(text: "Can't reach Gmail. Your changes will be sent when it's back.", undo: toast?.undo) }
+                if waitingChanges == 0, mail?.needsSignIn != true { show(Toast(text: "Can't reach Gmail. Your changes will be sent when it's back.", undo: toast?.undo), for: toastOperation) }
                 return false
             }
             return finish(id, failure: error)
@@ -576,7 +636,7 @@ final class MailStore {
 
     /// Undone before Gmail answered. Anything that may have gone through is reversed too, which does no harm if it didn't.
     private func finishCancelled(_ id: Int) -> Bool {
-        if let uncertain = operation(id)?.uncertain, !uncertain.isEmpty { confirm(id, uncertain) }
+        if let uncertain = operation(id)?.uncertain { confirm(id, uncertain.edits) }
         return finish(id)
     }
 
@@ -608,8 +668,9 @@ final class MailStore {
             if done > 0 { enqueue(.undo, operation.applied.reversed().map(\.inverse), first: true) }
         } else if let failure {
             let reason = failure.localizedDescription
-            if done > 0, !operation.isUndo { showUndo("Only \(done) messages were changed. \(reason)", for: id) }
-            else { toast = Toast(text: (operation.isUndo ? "Couldn't undo everything. " : operation.uncertain.isEmpty ? "Nothing was changed. " : "Gmail didn't confirm that change. ") + reason) }
+            let what = done > 0 && !operation.isUndo ? "Only \(done) messages were changed. "
+                : operation.isUndo ? "Couldn't undo everything. " : operation.uncertain == nil ? "Nothing was changed. " : "Gmail didn't confirm that change. "
+            showFailure(what + reason, of: id, canUndo: done > 0 && !operation.isUndo)
         } else if operation.isMarkAllRead, done > 0 {
             showUndo("\(done) marked as read", for: id)
         }
@@ -620,8 +681,10 @@ final class MailStore {
         return true
     }
 
-    private func showUndo(_ text: String, for id: Int) {
-        toast = Toast(text: text) { [weak self] in
+    private func showUndo(_ text: String, for id: Int) { show(Toast(text: text, undo: undoAction(for: id)), for: id) }
+
+    private func undoAction(for id: Int) -> @MainActor () -> Void {
+        { [weak self] in
             guard let self else { return }
             if self.operation(id) != nil {
                 // Still on its way: hide it now, and reverse whatever got through when it finishes.
@@ -640,6 +703,7 @@ final class MailStore {
             await runner?.value
             await readTask?.value
             await loadTask?.value
+            await moreTask?.value
             await countTask?.value
             await Task.yield()
         } while runner != nil || isLoading

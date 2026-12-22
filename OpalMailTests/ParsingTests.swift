@@ -167,7 +167,7 @@ struct HTMLMessageTests {
     }
 
     @Test func noticesRemoteImages() {
-        #expect(HTMLMessage.hasRemoteImages("<img srcset=\"https://x.example.com/a.png 2x\">") && HTMLMessage.hasRemoteImages("<img width=1 src='https://x.example.com/a.png'>") && HTMLMessage.hasRemoteImages("<td style=\"background-image:url(https://x.example.com/a)\">"))
+        #expect(HTMLMessage.hasRemoteImages("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">") && HTMLMessage.hasRemoteImages("<img srcset=\"https://x.example.com/a.png 2x\">") && HTMLMessage.hasRemoteImages("<img width=1 src='https://x.example.com/a.png'>") && HTMLMessage.hasRemoteImages("<td style=\"background-image:url(https://x.example.com/a)\">"))
         #expect(!HTMLMessage.hasRemoteImages("<a href='https://example.com'>Link</a><img src='cid:1'>"))
     }
 

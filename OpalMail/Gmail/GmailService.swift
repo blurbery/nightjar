@@ -67,10 +67,12 @@ struct GmailService: MailService {
         return UnreadCount(value: list.messages?.count ?? 0, hasMore: list.nextPageToken != nil)
     }
 
-    func unreadMessageIDs(in mailbox: Mailbox) async throws -> [String] {
+    func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String] {
         var ids: [String] = [], token: String?
+        // Gmail's search takes whole seconds, and leaves out the second it is given.
+        let query = [mailbox.query, "before:\(Int(date.timeIntervalSince1970) + 1)"].compactMap { $0 }.joined(separator: " ")
         repeat {
-            var items = Self.filter(mailbox, unread: true) + [.init(name: "maxResults", value: "500")]
+            var items = Self.filter(mailbox, unread: true).filter { $0.name != "q" } + [.init(name: "q", value: query), .init(name: "maxResults", value: "500")]
             if let token { items.append(.init(name: "pageToken", value: token)) }
             let list = try await get(MessageList.self, "messages", items)
             ids += list.messages?.map(\.id) ?? []
@@ -145,6 +147,9 @@ struct GmailService: MailService {
     private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true) async throws -> Data {
         var token = try await auth.accessToken()
         var retriedSignIn = false, waits = 0
+        /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
+        var mayHaveWorked = false
+        func failure(_ error: MailError) -> MailError { mayHaveWorked && !error.isRefusal ? .noAnswer : error }
         while true {
             try Task.checkCancellation()
             var request = URLRequest(url: Self.url(path, query))
@@ -154,10 +159,11 @@ struct GmailService: MailService {
             if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
             let data: Data, response: URLResponse
             do { (data, response) = try await session.data(for: request) }
-            catch let error as URLError where error.neverConnected { throw MailError.offline }
+            catch let error as URLError where error.neverConnected { throw failure(.offline) }
             catch let error as URLError where error.code == .cancelled { throw isRepeatable ? CancellationError() : MailError.maybeSent }
             catch where !isRepeatable { throw MailError.maybeSent }
             catch {
+                mayHaveWorked = true
                 guard waits < 2 else { throw MailError.noAnswer }
                 try await Task.sleep(for: retryDelay * (1 << waits))
                 waits += 1
@@ -168,18 +174,19 @@ struct GmailService: MailService {
             let reason = String(decoding: data, as: UTF8.self)
             let isLimited = status == 429 || (status == 403 && reason.localizedCaseInsensitiveContains("rateLimitExceeded"))
             if status == 401 {
-                guard !retriedSignIn else { throw MailError.signInExpired }
+                guard !retriedSignIn else { throw failure(.signInExpired) }
                 retriedSignIn = true
-                token = try await auth.accessToken(replacing: token)
+                do { token = try await auth.accessToken(replacing: token) } catch let error as MailError { throw failure(error) }
             } else if status >= 500, !isRepeatable {
                 throw MailError.maybeSent
             } else if isLimited || status >= 500, waits < 5 {
+                if status >= 500 { mayHaveWorked = true }
                 let asked = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init).map { Duration.seconds(min($0, 60)) }
                 try await Task.sleep(for: asked ?? retryDelay * (1 << waits) + retryDelay * Double.random(in: 0...0.3))
                 waits += 1
             } else if status == 403, reason.contains("insufficientPermissions") || reason.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT") {
-                throw MailError.missingPermission
-            } else { throw MailError.server(status) }
+                throw failure(.missingPermission)
+            } else { throw failure(.server(status)) }
         }
     }
 }
