@@ -8,16 +8,16 @@ fail() { echo "::error::$1"; failed=1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 # Merges are compared with their first parent, so what is changed while merging is seen too.
-git log -p --no-color --no-ext-diff --text --diff-merges=first-parent --format= "$base..$head" > "$work/patch"
+git log -p --no-color --no-ext-diff --diff-merges=first-parent --format= "$base..$head" > "$work/patch"
 git log --diff-merges=first-parent --diff-filter=d --name-only --format= "$base..$head" > "$work/names"
 git log --format='%ae%n%ce' "$base..$head" > "$work/people"
 git log --format='%B' "$base..$head" > "$work/messages"
 awk '/^\+/ && !/^\+\+\+ /' "$work/patch" > "$work/added"
-cat "$work/added" "$work/messages" > "$work/text"
+cat "$work/added" "$work/messages" "$work/names" > "$work/text"
 
 ai='claude|anthropic|codex|openai|chatgpt|gemini|antigravity|copilot|cursor'
 # Made-up addresses for samples and tests, and addresses that belong to services.
-sample='@([a-z0-9-]+\.)*(example|test|invalid|localhost)(\.(com|org|net))?$|@users\.noreply\.github\.com$|^noreply@github\.com$'
+sample='@([a-z0-9-]+\.)*example\.(com|org|net)$|@([a-z0-9-]+\.)+(example|test|invalid)$|@users\.noreply\.github\.com$|^noreply@github\.com$'
 
 if grep -qE '^private/|^Config/Local\.xcconfig$|\.(p8|p12|mobileprovision|pem)$' "$work/names"; then
   fail "A private or signing file is in one of the commits."
