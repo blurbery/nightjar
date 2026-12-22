@@ -156,7 +156,8 @@ struct SimpleHTMLTests {
         #expect(text?.runs.compactMap(\.link) == [URL(string: "https://right.example")!])
     }
 
-    @Test(arguments: ["<a href=https://example.com>x</a>", "<a title=\"a > b\" href=\"https://example.com\">x</a>", "<a href=\"https://example.com\" download>x</a>", "<div title=\"a > b\">x</div>"])
+    @Test(arguments: ["<a href=https://example.com>x</a>", "<a title=\"a > b\" href=\"https://example.com\">x</a>", "<a href=\"https://example.com\" download>x</a>", "<div title=\"a > b\">x</div>",
+                      "<a href=\"https://example.com/a&sol;b\">x</a>", "<a href=\"https://example.com/?a=1&copy\">x</a>", "<a href=\"https://a.example\">x<a href=\"https://b.example\">y</a></a>"])
     func anUnusualTagIsLeftToTheWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
 
     @Test(arguments: ["<table><tr><td>x</td></tr></table>", "<div style=\"color:red\">x</div>", "<img src=x>", "<style>p{}</style>x", "<h1>x</h1>", "<script>x</script>", "broken <", "<div", "<div> </div>", ""])
