@@ -1062,6 +1062,13 @@ struct MailStoreTests {
         #expect(store.draft?.to == address)
     }
 
+    @Test func aDraftHasNothingToReplyTo() async throws {
+        let store = await opened(ControlledService([thread("d", ["DRAFT"])]), .drafts)
+        store.open(try find("d", store))
+        await store.settle()
+        #expect(store.reading?.messages != nil && store.replyTarget == nil)
+    }
+
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
         let service = ControlledService([thread("a", inbox, inbox, ["SENT"])])
         let store = await opened(service)
