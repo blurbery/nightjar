@@ -48,7 +48,7 @@ flowchart LR
 - Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice.
 - If a label change still fails with a transient error (offline, lost answer, expired sign-in), `MailStore` stops the runner, updates `waitingChanges` and schedules a retry every 15 seconds (and also resumes on refresh or foreground check).
 - When a request fails with `mayHaveWorked` (5xx or `.noAnswer`), the exact chunk and computed `edits` are saved in `operation.uncertain`. On retry or undo, the store uses those saved edits even if a reload already reflects the change on Gmail's side.
-- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying but **Undo** still reverses the change.
+- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it, offers no **Undo**, and the list is loaded again to show what really happened.
 - A clear client refusal (4xx other than 403/429, or `.badResponse`) or 4 consecutive server errors drops that single operation and reports the error so one bad change cannot block the queue forever.
 
 ### Moved mail and saved views

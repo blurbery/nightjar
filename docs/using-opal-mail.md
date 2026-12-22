@@ -36,7 +36,7 @@ Tap a conversation to open it.
 
 To answer the newest email in an open conversation (in **Bin** or **Spam**, the newest one in that folder):
 
-- Tap **Reply** to reply to the sender (or to the original recipients if the newest message is your own).
+- Tap **Reply** to reply to the sender, or to the address they asked for replies at if that is different. If the newest message is your own, it goes to the people you sent it to.
 - Open **More** and tap **Reply all** when there is more than one person on the email.
 
 If a newer reply arrives in the conversation while it is open, Opal Mail loads it automatically and hides **Reply** until the new email finishes loading so you do not answer the wrong message.
@@ -106,7 +106,7 @@ Tap **Write an email** to open the composer.
 2. Add a **Subject** and write your message in **Write your email**. Messages are sent as plain text.
 3. Tap **Send**.
 
-When replying, the quoted original message appears below your text and is appended when sent. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top of the composer so you can check **To** and **Cc** before sending.
+When replying, the original message appears quoted below your text and is added when sent. An email that came only as a designed page, with no plain text, isn't quoted. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top of the composer so you can check **To** and **Cc** before sending.
 
 If you tap **Close** after typing, Opal Mail asks **Discard this email?** with **Discard** and **Keep writing**. Unsent messages are not saved as drafts.
 
