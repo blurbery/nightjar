@@ -191,7 +191,7 @@ struct MailStoreTests {
         let store = await opened(service), before = await service.reads
         store.prefetch(["a", "b"])
         await eventually { await service.reads == before + 2 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         #expect(await service.unread(in: .primary) == ["a0", "b0"])
         store.open(try find("a", store))
         #expect(store.reading?.messages?.map(\.id) == ["a0"] && store.reading?.expanded == ["a0"])
@@ -205,7 +205,7 @@ struct MailStoreTests {
         let store = await opened(service), before = await service.reads
         store.prefetch(["a"])
         await eventually { await service.reads == before + 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await service.setThreads([thread("a", inbox, unread)])
         await store.refresh()
         store.open(try find("a", store))
@@ -221,7 +221,7 @@ struct MailStoreTests {
         await service.setThreads([thread("a", inbox, unread)])
         store.prefetch(["a"])
         await eventually { await service.reads == before + 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         store.open(try find("a", store))
         await store.settle()
         #expect(store.reading?.expanded.contains("a1") == true)
@@ -279,7 +279,7 @@ struct MailStoreTests {
         let store = await opened(service), before = await service.reads
         store.prefetch(["a"])
         await eventually { await service.reads == before + 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await service.setThreads([thread("a", inbox, inbox)])
         await store.refresh()
         await store.settle()
@@ -1234,7 +1234,7 @@ struct MailStoreTests {
         store.toggleSelection(try find("a", store))
         store.setRead(false, store.selectedThreads)
         await store.settle()
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await store.settle()
         #expect(store.openThread?.isUnread == true)
         #expect(await service.labels(of: "a0") == unread)
@@ -1395,10 +1395,13 @@ struct MailStoreTests {
         let service = ControlledService((0..<5).map { thread("t\($0)-", inbox) })
         await service.page(size: 3, error: nil)
         let store = await opened(service)
+        // Gmail hears of it only after the next page, so that page is the one after these three.
+        await service.changing.close()
         store.archive(store.threads)
         #expect(store.threads.isEmpty && store.nextPage != nil)
         await store.loadMore()
-        #expect(!store.threads.isEmpty)
+        #expect(ids(store) == ["t3-", "t4-"])
+        await service.changing.open()
         await store.settle()
     }
 
@@ -1459,7 +1462,7 @@ struct MailStoreTests {
         let first = Task { try await store.send(draft) }
         await service.sending.waitForArrival()
         let second = Task { try await store.send(draft) }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await service.sending.open()
         try await first.value
         try await second.value

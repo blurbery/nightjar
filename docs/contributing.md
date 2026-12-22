@@ -32,7 +32,7 @@ To test against a real Gmail account, follow [Set up Google sign-in](set-up-goog
 Unit tests use Swift Testing in [OpalMailTests/](../OpalMailTests) and run completely offline using `FakeServer` (a `URLProtocol` stub), `ControlledService` and `SampleMailService`:
 
 - `GmailServiceTests`: OAuth sign-in and sign-out flows, retries, rate limits, token refresh, streaming pages, summary caching and photo validation.
-- `MailStoreTests`: optimistic updates, undo, offline queueing, `Mark all read`, moved mail insertion, prefetching, read-when-seen rules and multi-message threads.
+- `MailStoreTests`: optimistic updates, undo, offline queueing, marking as read, moved mail insertion, prefetching, read-when-seen rules and multi-message threads.
 - `ParsingTests`: contact header parsing, RFC 2822 draft encoding, MIME multipart decoding, character sets, `SimpleHTML`, `HTMLBody` CSP and `Mailbox` membership.
 - `PerformanceTests`: timing and main-thread latency measurements, disabled by default because results depend on the machine.
 
