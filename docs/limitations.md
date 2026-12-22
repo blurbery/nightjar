@@ -24,7 +24,7 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **iOS version**: requires iOS 27.1 or later.
 - **Unread badge cap**: unread counts request up to 99 messages per view, so larger totals appear as `99+`.
 - **Search scope**: Gmail search excludes **Spam** and **Bin**.
-- **Replying in a conversation**: **Reply** and **Reply all** always answer the newest message in the open conversation, not an earlier message in the thread.
+- **Replying in a conversation**: **Reply** and **Reply all** answer the newest message that belongs to the list you opened, not an earlier one. In **Bin**, that is the newest message in the bin.
 - **Recipient address format**: **To** and **Cc** require plain email addresses (without display names or angle brackets), and there is no contact autocomplete.
 - **Actions on sent-only threads**: in **Sent**, actions that only apply to received mail (**More > Move to**, **Mark important** and **Report spam**) report "Nothing to change" on conversations containing only your own sent messages.
 - **7-day sign-in expiry in Google Testing mode**: personal Google Cloud projects left in **Testing** require signing in again every 7 days. See [Set up Google sign-in](set-up-google.md).

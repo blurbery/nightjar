@@ -63,6 +63,10 @@ TEST_RUNNER_OPAL_MEASURE=1 xcodebuild test -scheme OpalMail -only-testing:OpalMa
 5. **Tests**: add Swift Testing cases in `OpalMailTests/` covering the new behaviour and edge cases.
 6. **Documentation**: update the docs in the same pull request (see below).
 
+## No regressions
+
+[AGENTS.md](../AGENTS.md) lists the checks every change needs before it is done. The pull request template asks for the evidence, including a test that fails on the old code for each bug fix.
+
 ## Documentation rule
 
 Any change people can see must update the documentation in the same pull request. That includes:

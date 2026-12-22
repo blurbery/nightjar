@@ -25,6 +25,25 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
 - If nothing in `docs/` needs to change, add a line to the pull request that
   starts `Docs not needed:` and says why. A check enforces this.
 
+## No regressions
+
+A pull request must not break anything that works. A fix can cause the next bug,
+so it gets the same checks as a feature. Before calling any change done:
+
+1. Read the whole diff, then everything that calls or relies on what changed.
+2. Try to break it: offline, a lost or refused answer, a slow reply arriving
+   late, tapping twice, undo, switching views or folding midway, empty and very
+   long lists. Fix what you find and check again.
+3. Every bug fix has a test that fails without the fix. Run it against the old
+   code to be sure. If a test isn't possible, say why in the pull request.
+4. Run the whole test suite on the final commit, not only the new tests. Never
+   delete, skip or loosen a test to make it pass.
+5. Try the change in the app, along with the features next to it. Check the
+   closed and open Duo, light and dark, if people can see it.
+6. After a review, check the fixes as carefully as the first version, and run
+   steps 1 to 5 again.
+7. Say plainly what wasn't checked. Don't merge with a failing check.
+
 ## Private notes
 
 The owner's main checkout has a `private/BRIEF.md` that Git ignores, with the
@@ -39,8 +58,13 @@ checkout (`git worktree list`). Never copy it into a tracked file.
   reverse only what really changed, and lists must show a change at once without a refresh.
 - Loading or prefetching must never mark an email read.
 
+### Regressions
+
+- Flag anything that worked before and would now behave differently without the pull request saying so, any bug fix
+  without a test that fails on the old code, and any test that was removed or loosened.
+
 ### Privacy and security
 
-- Flag a token, email address or message content that could be logged, stored outside the Keychain, or sent anywhere
-  but Google. Access tokens go only to Google's API hosts.
+- Flag a token, email address or message content that could be logged, written to storage outside the Keychain, or sent
+  anywhere but Google. Access tokens go only to Google's API hosts.
 - HTML email must never run scripts, or load remote content before the person asks.
