@@ -128,6 +128,17 @@ struct GmailServiceTests {
         #expect(store.threads.map(\.id) == ["t"])
     }
 
+    @Test func aConversationThatHasGoneDoesNotStopTheRestLoading() async throws {
+        let tries = Mutex(0)
+        let page = try await service { call in
+            let path = call.url.path()
+            if path.hasSuffix("/threads") { return .init(body: "{\"threads\":[{\"id\":\"gone\",\"historyId\":\"1\"},{\"id\":\"t\",\"historyId\":\"2\"}]}") }
+            if path.hasSuffix("/threads/gone") { return tries.withLock { $0 += 1; return $0 == 1 ? .init(error: .networkConnectionLost) : .init(status: 404) } }
+            return .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"labelIds\":[\"INBOX\"]}]}")
+        }.threads(in: .primary, pageToken: nil)
+        #expect(page.threads.map(\.id) == ["t"])
+    }
+
     @Test func photoIsNotAskedForWithoutPermission() async {
         let gmail = service { _ in .init(body: "{}") }
         for _ in 0..<3 { #expect(await gmail.photo() == nil) }
