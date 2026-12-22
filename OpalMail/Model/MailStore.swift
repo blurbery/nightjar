@@ -406,7 +406,7 @@ final class MailStore {
         guard !changed.isEmpty else { return }
         var batch: Set<String> = []
         for entry in base + [openBase].compactMap(\.self) where entry.thread.messages.contains(where: { changed.contains($0.id) }) {
-            moved[entry.thread.id] = Moved(thread: entry.thread, lastChange: moved[entry.thread.id]?.lastChange ?? 0)
+            moved[entry.thread.id] = Moved(thread: entry.thread, lastChange: moved[entry.thread.id]?.lastChange ?? 0, sortedAt: moved[entry.thread.id]?.sortedAt)
             batch.insert(entry.thread.id)
         }
         recentlyMoved.removeAll(where: batch.contains)
@@ -682,7 +682,12 @@ final class MailStore {
             let main = Mailbox.main.filter { $0 != mailbox }
             for box in ([mailbox] + main).filter(staleCounts.contains) + staleCounts.subtracting(Mailbox.main + [mailbox]) {
                 let asOf = confirmedCount, wasBusy = !operations.isEmpty
-                let count = try? await service.unreadCount(in: box)
+                var count = try? await service.unreadCount(in: box)
+                if let found = count, !found.hasMore, box.isFoundBySearch, !recentlySorted(for: box).isEmpty {
+                    // Search counts some that have just left, and misses some that have just come. Which ones takes a list.
+                    let ids = try? await service.unreadMessageIDs(in: box, before: .now)
+                    count = ids.map { unreadNow(Set($0), in: box).count }.map { UnreadCount(value: min($0, 99), hasMore: $0 > 99) }
+                }
                 guard !Task.isCancelled else { return }
                 guard let count else { continue }
                 // A change that was on its way may or may not be in this total. It is asked for again afterwards.
@@ -731,6 +736,21 @@ final class MailStore {
     }
 
     private func isRecent(_ time: ContinuousClock.Instant?) -> Bool { time.map { .now - $0 < searchDelay } ?? false }
+
+    /// Messages whose place in a view changed so recently that Gmail's search may not have noticed.
+    private func recentlySorted(for box: Mailbox) -> Set<String> {
+        guard box.isFoundBySearch else { return [] }
+        return ids(confirmed.filter { isRecent($0.at) }.flatMap(\.edits).filter { !$0.change.add.union($0.change.remove).isDisjoint(with: box.decidingLabels) })
+    }
+
+    /// The unread messages Gmail found in a view, without any that have just left it, and with any that have just come.
+    private func unreadNow(_ found: Set<String>, in box: Mailbox) -> Set<String> {
+        let sorted = recentlySorted(for: box)
+        return found.subtracting(sorted).union(sorted.filter { id in
+            let labels = confirmedLabels[id] ?? []
+            return labels.contains(GmailLabel.unread) && box.contains(MessageRef(id: id, labels: labels), folded: folded)
+        })
+    }
 
     private func rebuildCounts() {
         let pending = unreadDelta(pendingEdits)
@@ -1121,7 +1141,7 @@ final class MailStore {
     /// Finds the emails to move, and what each is labelled now, so Undo can put every one back exactly.
     private func findMoves(_ id: Int, from address: String, to box: Mailbox, pressed: Date) async throws {
         guard let change = box.move else { return }
-        let known = change.add.union(change.remove).union([GmailLabel.inbox])
+        let known = change.add.union(change.remove).union([GmailLabel.inbox, GmailLabel.unread])
         let found = try await service.messages(from: address, before: pressed, inInbox: box.category != nil, knowing: known)
         guard !isStopped else { return }
         for message in found { confirmedLabels[message.id] = (confirmedLabels[message.id] ?? []).subtracting(known).union(message.labels.intersection(known)) }
@@ -1652,11 +1672,7 @@ final class MailStore {
         do {
             if let current = operation(id), !current.isCancelled, case .markAllRead(let box, let pressed) = current.kind, current.steps.isEmpty {
                 var ids = Set(try await service.unreadMessageIDs(in: box, before: pressed))
-                if box.isFoundBySearch {
-                    // Search may still list some that were moved out a moment ago.
-                    let sorted = self.ids(confirmed.filter { isRecent($0.at) }.flatMap(\.edits).filter { !$0.change.add.union($0.change.remove).isDisjoint(with: box.decidingLabels) })
-                    ids = ids.filter { id in !sorted.contains(id) || box.contains(MessageRef(id: id, labels: confirmedLabels[id] ?? []), folded: folded) }
-                }
+                ids = unreadNow(ids, in: box)
                 guard !isStopped else { return false }
                 // Known to be unread, even if never loaded, so undo can restore them.
                 for id in ids { confirmedLabels[id, default: []].insert(GmailLabel.unread) }
