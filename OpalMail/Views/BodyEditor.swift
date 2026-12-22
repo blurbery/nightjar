@@ -5,17 +5,25 @@ import SwiftUI
 final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewController.Delegate, UIAdaptivePresentationControllerDelegate {
     private(set) var isFocused = false
     /// While Apple's panel is open, in place of the keyboard.
-    private(set) var isFormatting = false
+    private(set) var isFormatting = false {
+        didSet {
+            guard isFormatting != oldValue, let view else { return }
+            // An empty stand-in for the keyboard, so text can still be tapped and highlighted with the panel open.
+            view.inputView = isFormatting ? UIView() : nil
+            view.reloadInputViews()
+        }
+    }
     @ObservationIgnored fileprivate var changed: (RichText) -> Void = { _ in }
-    @ObservationIgnored fileprivate(set) weak var view: UITextView?
+    @ObservationIgnored private weak var view: UITextView?
     /// What the next typed letters should look like. The text view forgets this when the keyboard goes.
     @ObservationIgnored private var nextLook: [NSAttributedString.Key: Any]?
     @ObservationIgnored private weak var panel: UITextFormattingViewController?
 
     /// How much bigger or smaller than usual text is, from the person's text size.
-    fileprivate static var scale: Double { UIFontMetrics(forTextStyle: .body).scaledValue(for: RichText.bodySize) / RichText.bodySize }
+    static var scale: Double { UIFontMetrics(forTextStyle: .body).scaledValue(for: RichText.bodySize) / RichText.bodySize }
     static let plain: [NSAttributedString.Key: Any] = [.font: font(RichText.Style()), .foregroundColor: UIColor.label, .paragraphStyle: NSParagraphStyle.default]
 
+    func attach(_ view: UITextView) { self.view = view }
     func focus() { view?.becomeFirstResponder() }
     func endEditing() { view?.resignFirstResponder() }
 
@@ -81,7 +89,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
             sheet.largestUndimmedDetentIdentifier = low.identifier
         }
         isFormatting = true
-        view.resignFirstResponder()
+        view.becomeFirstResponder()
         panel.presentationController?.delegate = self
         top.present(panel, animated: true)
     }
@@ -217,7 +225,7 @@ struct BodyField: UIViewRepresentable {
         view.prompt.text = prompt
         view.accessibilityLabel = prompt
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        editor.view = view
+        editor.attach(view)
         return view
     }
 

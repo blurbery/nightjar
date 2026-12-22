@@ -301,6 +301,42 @@ struct RichTextTests {
     }
 }
 
+@MainActor
+struct BodyEditorTests {
+    /// Asks the editor what Apple's panel would ask it.
+    private func editor(_ text: RichText, select range: NSRange) -> (BodyEditor, UITextView, () -> RichText) {
+        let editor = BodyEditor(), view = UITextView()
+        view.attributedText = text.attributed(scale: 1)
+        view.selectedRange = range
+        editor.attach(view)
+        return (editor, view, { RichText(view.attributedText, scale: BodyEditor.scale) })
+    }
+
+    @Test func onlyTheHighlightedWordsChange() {
+        let (editor, view, now) = editor(RichText("One two three"), select: NSRange(location: 4, length: 3))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .bold(true))
+        #expect(now().paragraphs[0].runs.map(\.text) == ["One ", "two", " three"])
+        #expect(now().paragraphs[0].runs.map(\.style.isBold) == [false, true, false])
+        // Still highlighted, so more can be done to the same words.
+        #expect(view.selectedRange == NSRange(location: 4, length: 3))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .italic(true))
+        #expect(now().paragraphs[0].runs[1].style.isBold && now().paragraphs[0].runs[1].style.isItalic)
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .bold(false))
+        #expect(!now().paragraphs[0].runs[1].style.isBold && now().paragraphs[0].runs[1].style.isItalic)
+    }
+
+    @Test func headingsAndListsTakeWholeLines() {
+        let (editor, _, now) = editor(RichText("One\nTwo\nThree"), select: NSRange(location: 5, length: 1))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .formattingStyle("title"))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .textList(.decimal))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .increaseIndentation)
+        #expect(now().paragraphs.map(\.list) == [nil, .decimal, nil] && now().paragraphs.map(\.indent) == [0, 1, 0])
+        #expect(now().paragraphs.map { $0.runs[0].style.isBold } == [false, true, false])
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .textList(nil))
+        #expect(now().paragraphs[1].list == nil && now().paragraphs[1].indent == 1)
+    }
+}
+
 struct DateTests {
     @Test func openEmailsShowAShortDate() throws {
         let calendar = Calendar.current, now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 22)))
