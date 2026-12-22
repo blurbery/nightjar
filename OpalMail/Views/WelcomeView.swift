@@ -12,9 +12,8 @@ struct WelcomeView: View {
             ScrollView { content }
         }
         .background(Color.opalBase)
-        .alert("Couldn't sign in", isPresented: Binding { session.errorText != nil } set: { if !$0 { session.errorText = nil } }) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(session.errorText ?? "") }
+        .prompt(Prompt(title: "Couldn't sign in", text: session.errorText, choices: [.init(title: "OK")]),
+                isPresented: Binding { session.errorText != nil } set: { if !$0 { session.errorText = nil } })
     }
 
     private var content: some View {

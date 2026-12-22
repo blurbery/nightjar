@@ -56,17 +56,13 @@ struct ComposeView: View {
                         .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending)
                 }
             }
-            .alert("Discard this email?", isPresented: $asksToDiscard) {
-                Button("Discard", role: .destructive) { dismiss() }
-                Button("Keep writing", role: .cancel) {}
-            }
-            .alert(failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {
-                if failure?.needsSignIn == true {
-                    Button("Sign in") { Task { await session.signIn(using: browser) } }
-                    Button("Not now", role: .cancel) {}
-                } else { Button("OK", role: .cancel) {} }
-            } message: { Text(failure?.text ?? "") }
         }
+        .prompt(Prompt(title: "Discard this email?", choices: [.init(title: "Discard", role: .destructive) { dismiss() }, .init(title: "Keep writing", role: .cancel)]), isPresented: $asksToDiscard)
+        .prompt(Prompt(title: failure?.title ?? "", text: failure?.text, choices: failure?.needsSignIn == true
+            ? [.init(title: "Not now", role: .cancel), .init(title: "Sign in") { Task { await session.signIn(using: browser) } }] : [.init(title: "OK")]),
+                isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } })
+        // The keyboard would cover the middle of the page.
+        .onChange(of: asksToDiscard || failure != nil) { if asksToDiscard || failure != nil { focus = nil } }
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
         .onAppear { focus = draft.isReply && !draft.to.isEmpty ? .body : .to }

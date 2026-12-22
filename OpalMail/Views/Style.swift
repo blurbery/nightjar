@@ -20,6 +20,8 @@ extension Color {
     static let opalGrey = Color(light: 0x62606E, dark: 0xA3A1B0)
     /// Orange for words. The brighter one is only for marks, because it is too pale to read on white.
     static let opalOrangeText = Color(light: 0xA83C0C, dark: 0xFF9C78)
+    /// Words for something that can't be taken back.
+    static let opalRed = Color(light: 0xC4231C, dark: 0xFF8A80)
     static let opalOrange = Color(red: 1, green: 0.48, blue: 0.30)
     /// Behind white symbols and text, so it stays deep enough to read in dark mode.
     static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)
