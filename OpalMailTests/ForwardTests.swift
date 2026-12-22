@@ -124,6 +124,13 @@ struct ForwardTests {
             let again = try opened(changed)
             #expect(again.fullBody == changed && again.original == nil && again.warning != nil)
         }
+        // Where words are split is part of what they say.
+        draft.body = "nowhere"
+        #expect(try opened(draft.fullBody.replacing("nowhere", with: "now here")).fullBody.hasPrefix("now here"))
+        draft.body = "Old words"
+        // The original's words changed, with its header laid out in another way.
+        let wrapped = try opened(draft.fullBody.replacing("From: Maya", with: "From:\nMaya").replacing("Sale", with: "Sold"))
+        #expect(wrapped.body == "Old words" && wrapped.quoted.hasSuffix("Sold") && wrapped.quoted.hasPrefix("---------- Forwarded") && wrapped.original != nil)
         // Only laid out differently.
         #expect(try opened(draft.fullBody.replacing("\n\n", with: "\r\n \r\n")).original != nil)
     }
@@ -158,6 +165,14 @@ struct ForwardTests {
         // Named in a link, a note or the words, or not a picture at all, so it stays where it can be taken off.
         for html in ["<a href=\"cid:other@x\">x</a>", "<!-- <img src=\"cid:other@x\"> -->", "cid:other@x", "<img src=\"cid:other@x\">"] {
             #expect(Draft.forward(message(html: html, files: [pdf]), subject: "").incoming?.pictures == [])
+        }
+        // A picture that the design only talks about.
+        let photo = MailAttachment(name: "photo.jpg", size: 3, type: "image/jpeg", position: 3, attachmentID: "d", contentID: "<photo@x>")
+        for html in ["<p>Write src=\"cid:photo@x\" or url(cid:photo@x) in it</p>", "<div data-src=\"cid:photo@x\">x</div>", "<style>p{}</style> src=\"cid:photo@x\""] {
+            #expect(Draft.forward(message(html: html, files: [photo]), subject: "").incoming?.pictures == [])
+        }
+        for html in ["<style>p{background:url('cid:photo@x')}</style>", "<img alt=\"a\" src=\"cid:photo@x\">", "<img\nsrc=cid:photo@x>"] {
+            #expect(Draft.forward(message(html: html, files: [photo]), subject: "").incoming?.pictures == [3])
         }
         let outlook = MailAttachment(name: "image001.PNG", size: 3, position: 2, attachmentID: "c", contentID: "<other@x>")
         #expect(Draft.forward(message(html: "<img src=cid:other@x>", files: [outlook]), subject: "").incoming?.pictures == [2])

@@ -58,7 +58,7 @@ struct AttachmentNameTests {
     }
 
     @Test(arguments: [("a.zip", "application/zip"), ("a.eml", "message/rfc822"), ("a.vcf", "text/x-vcard"), ("a.ics", "text/calendar"), ("a.pdf", "application/zip"), ("a.zip", "application/pdf"), ("a", "application/octet-stream"), ("a.exe", "application/octet-stream"),
-                      ("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), ("a.xlsx", "application/octet-stream"), ("a.xls", "application/vnd.ms-excel"), ("a.pages", "application/octet-stream"), ("a.pdf", "application/msword"),
+                      ("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), ("a.xlsx", "application/octet-stream"), ("a.xls", "application/vnd.ms-excel"), ("a.pages", "application/octet-stream"), ("a.pdf", "application/msword"), ("a.csv", "application/msword"), ("a.csv", "application/vnd.ms-powerpoint"),
                       ("a.jpg", "application/pdf"), ("a.pdf", "image/jpeg"), ("a.txt", "image/png")])
     func otherKindsAreOnlySaved(name: String, type: String) { #expect(MailAttachment(name: name, size: 1, type: type).opening == .unsupported) }
 
@@ -97,8 +97,17 @@ struct FileDecoderTests {
     }
 
     @Test(arguments: ["{\"size\":3,\"data\":\"AQID", "{\"size\":3}", "{}", "", "<html>", "{\"data\":\"A Q\"}", "{\"data\":\"AQIDB\"}", "{\"data\":null,\"size\":2}",
-                      "{\"size\":3,\"data\":\"AQ==\"}", "{\"data\":\"AQ\",\"size\": 3}", "{\"data\":\"AQ==ID\"}", "{\"data\":\"AQ\\nID\"}"])
-    func anythingLessThanTheWholeFileIsAnError(text: String) { #expect(throws: MailError.badResponse) { try decode(text, by: 4) } }
+                      "{\"size\":3,\"data\":\"AQ==\"}", "{\"data\":\"AQ\",\"size\": 3}", "{\"data\":\"AQ==ID\"}", "{\"data\":\"AQ\\nID\"}", "{\"data\":\"AQ==uuu\"}", "{\"data\":\"AQ===\"}", "{\"data\":\"AQ\\u003\"}", "{\"data\":\"AQID\"", "{\"data\":\"AQID\",\"size\":3"])
+    func anythingLessThanTheWholeFileIsAnError(text: String) { for size in [1, 4, 500] { #expect(throws: MailError.badResponse) { try decode(text, by: size) } } }
+
+    /// The answer looks whole, but the email said the file was bigger.
+    @Test func aFileIsAsBigAsTheEmailSaid() throws {
+        for (size, isWhole) in [(1, true), (0, true), (3, false)] {
+            var decoder = FileDecoder(size: size)
+            try decoder.take(Data("{\"data\":\"AQ==\"}".utf8))
+            if isWhole { #expect(try decoder.finished() == Data([1])) } else { #expect(throws: MailError.badResponse) { try decoder.finished() } }
+        }
+    }
 
     @Test(arguments: ["{\"size\":0}", "{\"size\":0,\"data\":\"\"}", "{\"data\":\"\"}"])
     func emptyFilesAreFine(text: String) throws { #expect(try decode(text, by: 4).isEmpty) }

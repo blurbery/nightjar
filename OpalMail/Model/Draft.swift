@@ -197,17 +197,16 @@ extension Draft {
     init(_ message: GmailMessage, savedID: String, files: [DraftFile], fetched: [String: Data]) throws {
         guard let payload = message.payload, payload.hasWholeBody(fetched: fetched) else { throw MailError.badResponse }
         let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), bcc = MailContact.parse(message.header("Bcc"))
-        let content = payload.content(fetched: fetched), forwarded = content.html.flatMap(ForwardedHTML.read).flatMap { $0.matches(content.text) ? $0 : nil }
+        let content = payload.content(fetched: fetched), forwarded = content.html.flatMap(ForwardedHTML.read).flatMap { found in content.text.map { found.rest(of: $0) != nil } ?? true ? found : nil }
         let formatted = forwarded?.own ?? content.html.flatMap { RichText(html: $0) }
         self.init(to: Self.list(to.contacts), cc: Self.list(cc.contacts), bcc: Self.list(bcc.contacts), subject: message.header("Subject") ?? "")
         let text = content.text ?? content.html.flatMap(SimpleHTML.text).map { String($0.characters) } ?? ""
         body = text.replacing("\r\n", with: "\n").trimmingCharacters(in: .newlines)
         if let forwarded {
             // Only your own words can be changed. The rest goes back where it was.
-            let whole = text.replacing("\r\n", with: "\n"), names = ForwardedHTML.pictures(in: forwarded.original.html)
+            let names = ForwardedHTML.pictures(in: forwarded.original.html)
             body = forwarded.own.plain
-            let rest = whole.hasPrefix(body) ? whole.dropFirst(body.count) : whole[...]
-            quoted = rest.range(of: forwarded.original.header).map { String(rest[$0.lowerBound...]) } ?? forwarded.original.header + "\n\n" + HTMLText.plain(forwarded.original.html)
+            quoted = content.text.flatMap(forwarded.rest)?.replacing("\r\n", with: "\n") ?? forwarded.original.header + "\n\n" + HTMLText.plain(forwarded.original.html)
             isForward = true
             original = forwarded.original
             original?.pictures = files.filter { ForwardedHTML.shows($0.contentID, type: $0.type, name: $0.name, in: names) }
