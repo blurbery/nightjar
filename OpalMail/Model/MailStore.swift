@@ -1150,16 +1150,22 @@ final class MailStore {
         }
     }
 
+    /// Waits for emails being fetched ahead. Used by tests.
+    func settleFetchingAhead() async { await prefetchTask?.value }
+
     /// Waits until nothing is loading, and everything is sent or waiting for a connection. Used by tests.
     func settle() async {
+        var read: Task<Void, Never>?
         repeat {
             await accountTask?.value
             await runner?.value
-            await readTask?.value
+            read = readTask
+            await read?.value
             await loadTask?.value
             await moreTask?.value
             await countTask?.value
             await Task.yield()
-        } while runner != nil || isLoading
+            // Reading a conversation can start another read, if it changed meanwhile.
+        } while runner != nil || isLoading || readTask != read
     }
 }
