@@ -34,6 +34,14 @@ struct Draft: Identifiable, Sendable {
     /// Typed, but not whole addresses. Gmail's drafts can't keep these.
     var unfinishedRecipients: [String] { [to, cc, bcc].flatMap(recipients).filter { !MailContact.isAddress($0) } }
 
+    /// The same email with only whole addresses.
+    var withoutUnfinished: Draft {
+        func whole(_ field: String) -> String { recipients(field).filter(MailContact.isAddress).joined(separator: ", ") }
+        var draft = self
+        (draft.to, draft.cc, draft.bcc) = (whole(to), whole(cc), whole(bcc))
+        return draft
+    }
+
     func recipients(_ field: String) -> [String] {
         field.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
