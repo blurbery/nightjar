@@ -178,7 +178,7 @@ struct MailStoreTests {
         let store = await opened(service), before = await service.reads
         store.prefetch(["a", "b"])
         await eventually { await service.reads == before + 2 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         #expect(await service.unread(in: .primary) == ["a0", "b0"])
         store.open(try find("a", store))
         #expect(store.reading?.messages?.map(\.id) == ["a0"] && store.reading?.expanded == ["a0"])
@@ -192,7 +192,7 @@ struct MailStoreTests {
         let store = await opened(service), before = await service.reads
         store.prefetch(["a"])
         await eventually { await service.reads == before + 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await service.setThreads([thread("a", inbox, unread)])
         await store.refresh()
         store.open(try find("a", store))
@@ -208,7 +208,7 @@ struct MailStoreTests {
         await service.setThreads([thread("a", inbox, unread)])
         store.prefetch(["a"])
         await eventually { await service.reads == before + 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         store.open(try find("a", store))
         await store.settle()
         #expect(store.reading?.expanded.contains("a1") == true)
@@ -266,7 +266,7 @@ struct MailStoreTests {
         let store = await opened(service), before = await service.reads
         store.prefetch(["a"])
         await eventually { await service.reads == before + 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await service.setThreads([thread("a", inbox, inbox)])
         await store.refresh()
         await store.settle()
@@ -639,7 +639,7 @@ struct MailStoreTests {
         await service.changing.open()
         await store.settle()
         let toast = try #require(store.toast)
-        #expect(toast.text == "Email moved to Bin" && toast.undo != nil)
+        #expect(toast.text == "Email deleted" && toast.undo != nil)
         store.dismissToast(toast.id)
         #expect(store.toast?.text.hasPrefix("Nothing was changed") == true)
         toast.undo?()
@@ -758,6 +758,295 @@ struct MailStoreTests {
         #expect(await service.labels(of: "a0") == inbox)
     }
 
+    @Test(arguments: [(Mailbox.bin, "TRASH", "Email restored"), (.spam, "SPAM", "Email marked as not spam")])
+    func puttingMailBack(from box: Mailbox, label: String, says text: String) async throws {
+        let service = ControlledService([thread("a", [label, "CATEGORY_PERSONAL"], [label, "SENT"])])
+        let store = await opened(service, box)
+        store.restore([try find("a", store)], from: box)
+        #expect(store.threads.isEmpty && store.toast?.text == text)
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == ["SENT"])
+        store.toast?.undo?()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == [label, "CATEGORY_PERSONAL"])
+        #expect(await service.labels(of: "a1") == [label, "SENT"])
+        #expect(ids(store) == ["a"])
+    }
+
+    // Each of these is checked while Gmail has yet to answer, so nothing depends on a refresh.
+
+    @Test func undoShowsTheEmailAtOnceEvenAfterTheListRefreshed() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("a", inbox, at: now), thread("b", inbox, at: now - 10), thread("c", inbox, at: now - 20)])
+        let store = await opened(service)
+        store.bin([try find("b", store)])
+        await store.settle()
+        await store.refresh()
+        #expect(ids(store) == ["a", "c"])
+        await service.listing.close()
+        await service.changing.close()
+        store.toast?.undo?()
+        #expect(ids(store) == ["a", "b", "c"])
+        await service.changing.open()
+        await service.listing.open()
+        await store.settle()
+        #expect(ids(store) == ["a", "b", "c"])
+    }
+
+    @Test func aRestoredEmailIsInTheInboxAtOnce() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("a", inbox, at: now), thread("b", inbox.subtracting(["INBOX"]).union(["TRASH"]), at: now - 10), thread("c", inbox, at: now - 20)])
+        let store = await opened(service)
+        #expect(ids(store) == ["a", "c"])
+        store.show(.bin)
+        await store.settle()
+        await service.changing.close()
+        store.restore([try find("b", store)], from: .bin)
+        #expect(store.threads.isEmpty)
+        let asked = await service.listing.arrivals
+        store.show(.primary)
+        #expect(ids(store) == ["a", "b", "c"])
+        // Gmail's list, asked for before the change got there, doesn't have it yet.
+        await service.listing.waitForArrival(asked + 1)
+        await eventually { !store.isLoading }
+        #expect(ids(store) == ["a", "b", "c"])
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == ["a", "b", "c"])
+    }
+
+    @Test func aDeletedEmailIsInTheBinBeforeGmailAnswers() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.changing.close()
+        store.bin([try find("a", store)])
+        store.show(.bin)
+        await eventually { !store.isLoading }
+        #expect(ids(store) == ["a"])
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func aRefusedRestoreDoesNotStayInTheInbox() async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", ["TRASH", "CATEGORY_PERSONAL"])])
+        await service.failChange(1)
+        let store = await opened(service)
+        store.show(.bin)
+        await store.settle()
+        await service.changing.close()
+        store.restore([try find("b", store)], from: .bin)
+        store.show(.primary)
+        #expect(Set(ids(store)) == ["a", "b"])
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func aRestoredEmailOlderThanThePageWaitsForItsOwnPage() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("a", inbox, at: now), thread("b", inbox, at: now - 10), thread("c", inbox, at: now - 20), thread("z", ["TRASH", "CATEGORY_PERSONAL"], at: now - 90)])
+        await service.page(size: 2, error: nil)
+        let store = await opened(service)
+        store.show(.bin)
+        await store.settle()
+        store.restore([try find("z", store)], from: .bin)
+        store.show(.primary)
+        await store.settle()
+        #expect(ids(store) == ["a", "b"])
+        await store.loadMore()
+        #expect(ids(store) == ["a", "b", "c", "z"])
+    }
+
+    private var binned: Set<String> { ["TRASH", "CATEGORY_PERSONAL"] }
+
+    @Test func restoringNeverStopsHalfway() async throws {
+        let service = ControlledService([thread("a", binned, binned)])
+        await service.failChange(2)
+        let store = await opened(service, .bin)
+        store.restore([try find("a", store)], from: .bin)
+        await store.settle()
+        #expect(await service.changes == 1)
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == inbox)
+    }
+
+    @Test func aRestoredEmailArchivedElsewhereDoesNotComeBack() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("b", binned, at: now), thread("a", inbox, at: now - 10)])
+        let store = await opened(service)
+        store.show(.bin)
+        await store.settle()
+        store.restore([try find("b", store)], from: .bin)
+        await store.settle()
+        store.show(.primary)
+        await store.settle()
+        #expect(ids(store) == ["b", "a"])
+        await service.setThreads([thread("b", ["CATEGORY_PERSONAL"], at: now), thread("a", inbox, at: now - 10)])
+        await store.refresh()
+        #expect(ids(store) == ["a"])
+        await service.failListing(.offline)
+        for box in [Mailbox.bin, .inbox, .primary] {
+            store.show(box)
+            #expect(!ids(store).contains("b"))
+            await store.settle()
+            #expect(!ids(store).contains("b"))
+        }
+    }
+
+    @Test func aRestoredEmailKeepsItsPlaceWhilePagesLoad() async throws {
+        let now = Date.now
+        func mail(_ b: Set<String>, c: Set<String>) -> [MailThread] {
+            [thread("a", inbox, at: now), thread("b", b, at: now - 10), thread("c", c, at: now - 20), thread("d", inbox, at: now - 30), thread("e", inbox, at: now - 40)]
+        }
+        let service = ControlledService(mail(binned, c: ["CATEGORY_PERSONAL"]))
+        await service.page(size: 2, error: nil)
+        let store = await opened(service)
+        #expect(ids(store) == ["a", "d"])
+        store.show(.bin)
+        await store.settle()
+        // Someone puts c back from another device, and the restore of b is still on its way when the list is asked for.
+        await service.setThreads(mail(binned, c: inbox))
+        await service.changing.close()
+        store.restore([try find("b", store)], from: .bin)
+        await service.changing.waitForArrival()
+        let asked = await service.listing.arrivals
+        await service.listing.close()
+        store.show(.primary)
+        #expect(ids(store) == ["a", "b", "d"])
+        await service.listing.waitForArrival(asked + 1)
+        await service.changing.open()
+        await eventually { await service.labels(of: "b0").contains("INBOX") }
+        await service.listing.open()
+        await store.settle()
+        #expect(ids(store).prefix(3) == ["a", "b", "c"])
+        while store.nextPage != nil {
+            await store.loadMore()
+            #expect(ids(store).prefix(3) == ["a", "b", "c"])
+        }
+        #expect(ids(store) == ["a", "b", "c", "d", "e"])
+    }
+
+    @Test func undoReversesAChangeWhoseAnswerWasLostEvenIfTheNextTryIsRefused() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        await service.loseAnswer(to: 1)
+        await service.failChange(2)
+        let store = await opened(service)
+        store.bin([try find("a", store)])
+        await store.settle()
+        #expect(await service.labels(of: "a0").contains("TRASH"))
+        await service.changing.close()
+        let undo = store.toast?.undo
+        store.checkForMail()
+        await service.changing.waitForArrival(2)
+        undo?()
+        await service.changing.open()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func movedMailShowsOfflineInAnEmptyOrUnseenList() async throws {
+        let service = ControlledService([thread("a", binned)])
+        let store = await opened(service)
+        #expect(store.threads.isEmpty)
+        store.show(.bin)
+        await store.settle()
+        await service.failListing(.offline)
+        await service.setOffline(true)
+        store.restore([try find("a", store)], from: .bin)
+        store.show(.primary)
+        #expect(ids(store) == ["a"])
+        await store.settle()
+        #expect(ids(store) == ["a"])
+        // Never opened before.
+        store.show(.inbox)
+        #expect(ids(store) == ["a"])
+        await store.settle()
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func restoringANewerEmailUpdatesAConversationAlreadyListed() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("x", inbox, at: now - 10), thread("a", inbox, at: now - 20)])
+        let store = await opened(service)
+        #expect(ids(store) == ["x", "a"])
+        await service.setThreads([thread("a", inbox, binned.union(["UNREAD"]), at: now), thread("x", inbox, at: now - 10)])
+        store.show(.bin)
+        await store.settle()
+        await service.failListing(.offline)
+        store.restore([try find("a", store)], from: .bin)
+        store.show(.primary)
+        #expect(ids(store) == ["a", "x"])
+        #expect(store.threads.first?.isUnread == true && store.threads.first?.messages.count == 2)
+        await store.settle()
+        #expect(ids(store) == ["a", "x"])
+    }
+
+    @Test func undoWorksForMoreThanTheUsualNumberAtOnce() async throws {
+        let names = (0..<300).map { "t\($0)" }, now = Date.now
+        let service = ControlledService(names.enumerated().map { thread($1, inbox, at: now - Double($0)) })
+        await service.page(size: 400, error: nil)
+        let store = await opened(service)
+        store.bin(store.threads)
+        await store.settle()
+        let undo = store.toast?.undo
+        await store.refresh()
+        #expect(store.threads.isEmpty)
+        await service.changing.close()
+        undo?()
+        #expect(ids(store) == names)
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == names)
+    }
+
+    /// Whole inbox having lost it means Primary has too. Primary having lost it says nothing about All mail.
+    @Test(arguments: [(Mailbox.inbox, Mailbox.primary, false), (.primary, .allMail, true)])
+    func mailArchivedElsewhereLeavesOnlyTheListsItMustHaveLeft(refreshed: Mailbox, other: Mailbox, stays: Bool) async throws {
+        let now = Date.now
+        let service = ControlledService([thread("b", binned, at: now), thread("a", inbox, at: now - 10)])
+        let store = await opened(service, .bin)
+        store.restore([try find("b", store)], from: .bin)
+        await store.settle()
+        for box in [other, refreshed] {
+            store.show(box)
+            await store.settle()
+            #expect(ids(store) == ["b", "a"])
+        }
+        await service.setThreads([thread("b", ["CATEGORY_PERSONAL"], at: now), thread("a", inbox, at: now - 10)])
+        await store.refresh()
+        #expect(ids(store) == ["a"])
+        await service.failListing(.offline)
+        store.show(other)
+        await store.settle()
+        #expect(ids(store) == (stays ? ["b", "a"] : ["a"]))
+    }
+
+    @Test func anOlderListCannotHideAnEmailThatWasDeletedWithItsConversation() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.listing.close()
+        store.checkForMail()
+        await service.listing.waitForArrival(2)
+        // A reply arrives, and is found by opening the conversation before the list hears of it.
+        await service.setThreads([thread("a", inbox, inbox)])
+        store.open(try find("a", store))
+        await eventually { store.openThread?.messages.count == 2 }
+        store.bin([try #require(store.openThread)])
+        await eventually { await service.labels(of: "a1").contains("TRASH") }
+        await service.listing.open()
+        await store.settle()
+        await service.failListing(.offline)
+        store.show(.bin)
+        #expect(store.threads.first?.messages.count == 2)
+        store.restore([try find("a", store)], from: .bin)
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == inbox)
+    }
+
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
         let service = ControlledService([thread("a", inbox, inbox, ["SENT"])])
         let store = await opened(service)
@@ -831,7 +1120,7 @@ struct MailStoreTests {
         store.toggleSelection(try find("a", store))
         store.setRead(false, store.selectedThreads)
         await store.settle()
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await store.settle()
         #expect(store.openThread?.isUnread == true)
         #expect(await service.labels(of: "a0") == unread)
@@ -1056,7 +1345,7 @@ struct MailStoreTests {
         let first = Task { try await store.send(draft) }
         await service.sending.waitForArrival()
         let second = Task { try await store.send(draft) }
-        try await Task.sleep(for: .milliseconds(50))
+        await store.settleFetchingAhead()
         await service.sending.open()
         try await first.value
         try await second.value

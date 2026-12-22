@@ -117,7 +117,13 @@ final class MailStore {
     }
 
     /// A view as you left it, to show at once when you come back.
-    private struct SavedView { let base: [Entry] }
+    private struct SavedView { let base: [Entry], asOf: Int, hasMore: Bool }
+
+    private struct Moved {
+        var thread: MailThread
+        /// The number of the last confirmed change to it. A list Gmail sent before that doesn't know about it.
+        var lastChange = 0
+    }
 
     private struct Confirmed { let number: Int, edits: [LabelEdit], unread: [Mailbox: Int] }
 
@@ -125,6 +131,14 @@ final class MailStore {
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var savedViews: [Mailbox: SavedView] = [:]
     @ObservationIgnored private var recentViews: [Mailbox] = []
+    /// Conversations you changed lately, so they show at once wherever they belong now, even in a list that
+    /// was loaded without them.
+    @ObservationIgnored private var moved: [String: Moved] = [:]
+    @ObservationIgnored private var recentlyMoved: [String] = []
+    /// How many changes Gmail had confirmed when this list was asked for. Nil until it has loaded.
+    @ObservationIgnored private var listAsOf: Int?
+    /// Whether Gmail has older mail than this list shows.
+    @ObservationIgnored private var listHasMore = false
     /// Conversations opened lately, so going back to one is instant.
     @ObservationIgnored private var readings: [String: Reading] = [:]
     @ObservationIgnored private var recentReadings: [String] = []
@@ -140,7 +154,7 @@ final class MailStore {
     /// Goes up when there is news about the open conversation, to spot a reply that was already on its way.
     @ObservationIgnored private var openNews = 0
     /// The view the open conversation came from, which decides what its actions touch even if you start a search.
-    @ObservationIgnored private var openScope: Mailbox = .primary
+    @ObservationIgnored private(set) var openScope: Mailbox = .primary
     @ObservationIgnored private var baseCounts: [Mailbox: (count: UnreadCount, asOf: Int)] = [:]
     /// Every message's labels as Gmail last confirmed them, in any view.
     @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
@@ -178,7 +192,7 @@ final class MailStore {
     var selectedThreads: [MailThread] { threads.filter { selection.contains($0.id) } }
 
     /// Search results span the whole mailbox, so they follow the same rules as All mail.
-    private var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
+    var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
 
     /// Your own labels on a conversation, in the order they are listed.
     func labelNames(on thread: MailThread) -> [String] { labels.filter { thread.has($0.id) }.map(\.name) }
@@ -224,9 +238,8 @@ final class MailStore {
     }
 
     private func saveView() {
-        guard activeSearch == nil, !isIncomplete else { return }
-        guard !base.isEmpty else { savedViews[mailbox] = nil; return }
-        savedViews[mailbox] = SavedView(base: base)
+        guard activeSearch == nil, !isIncomplete, let listAsOf else { return }
+        savedViews[mailbox] = SavedView(base: base, asOf: listAsOf, hasMore: listHasMore)
         recentViews.removeAll { $0 == mailbox }
         recentViews.append(mailbox)
         if recentViews.count > 8 { savedViews[recentViews.removeFirst()] = nil }
@@ -235,19 +248,98 @@ final class MailStore {
     /// Brings back a view as you left it, with everything that has been changed since.
     private func restoreView() {
         let saved = activeSearch == nil ? savedViews[mailbox] : nil
-        base = (saved?.base ?? []).map { entry in
-            var entry = entry
-            for index in entry.thread.messages.indices {
-                guard let labels = confirmedLabels[entry.thread.messages[index].id], labels != entry.thread.messages[index].labels else { continue }
-                entry.thread.messages[index].labels = labels
-                entry.isChanged = true
-            }
-            entry.shown = shown(entry)
-            return entry
-        }
+        base = (saved?.base ?? []).map(upToDate)
         nextPageToken = nil
         verified = 0
-        isIncomplete = false
+        listAsOf = saved?.asOf
+        listHasMore = saved?.hasMore ?? false
+        includeMoved()
+        // Not seen before, so these few are only the start of it.
+        isIncomplete = saved == nil && !base.isEmpty
+        isFillingIn = isIncomplete
+    }
+
+    /// Gives a conversation the labels Gmail last confirmed.
+    private func upToDate(_ entry: Entry) -> Entry {
+        var entry = entry
+        for index in entry.thread.messages.indices {
+            guard let labels = confirmedLabels[entry.thread.messages[index].id], labels != entry.thread.messages[index].labels else { continue }
+            entry.thread.messages[index].labels = labels
+            entry.isChanged = true
+        }
+        entry.shown = shown(entry)
+        return entry
+    }
+
+    private func ids(_ edits: [LabelEdit]) -> Set<String> { edits.filter(\.change.movesMail).reduce(into: []) { $0.formUnion($1.messageIDs) } }
+
+    private func rememberMoved(_ steps: [LabelEdit]) {
+        let changed = ids(steps)
+        guard !changed.isEmpty else { return }
+        var batch: Set<String> = []
+        for entry in base + [openBase].compactMap(\.self) where entry.thread.messages.contains(where: { changed.contains($0.id) }) {
+            moved[entry.thread.id] = Moved(thread: entry.thread, lastChange: moved[entry.thread.id]?.lastChange ?? 0)
+            batch.insert(entry.thread.id)
+        }
+        recentlyMoved.removeAll(where: batch.contains)
+        recentlyMoved += batch
+        // The latest ones can still be undone, and any on their way are still needed, however many there are.
+        let waiting = ids(operations.flatMap(\.steps))
+        var extra = recentlyMoved.count - 200
+        guard extra > 0 else { return }
+        recentlyMoved.removeAll { id in
+            guard extra > 0, !batch.contains(id), moved[id]?.thread.messages.contains(where: { waiting.contains($0.id) }) != true else { return false }
+            extra -= 1
+            moved[id] = nil
+            return true
+        }
+    }
+
+    /// Conversations changed since Gmail was asked for this list, so its answer can't be right about them.
+    private func newsForList() -> [String: MailThread] {
+        guard !moved.isEmpty else { return [:] }
+        // Including any being undone: Gmail may have had the change, and not yet its reversal.
+        let waiting = ids(operations.flatMap(\.steps)), asOf = listAsOf ?? -1
+        return moved.filter { $0.value.lastChange > asOf || $0.value.thread.messages.contains { waiting.contains($0.id) } }.mapValues(\.thread)
+    }
+
+    /// Puts conversations you moved into this list, in date order, if they belong here and it was loaded without them.
+    private func includeMoved() {
+        // Only Gmail can say what matches a search.
+        guard activeSearch == nil, mailbox.query == nil, mailbox != .drafts else { return }
+        let news = newsForList()
+        guard !news.isEmpty else { return }
+        let edits = pendingEdits, listed = Dictionary(base.enumerated().map { ($1.thread.id, $0) }) { first, _ in first }
+        // A copy from before newer emails arrived in the conversation gives way to the one that has them.
+        let outdated = Set(news.values.filter { thread in
+            listed[thread.id].map { Set(base[$0].thread.messages.map(\.id)).isStrictSubset(of: thread.messages.map(\.id)) } ?? false
+        }.map(\.id))
+        verified -= base.prefix(verified).count { outdated.contains($0.thread.id) }
+        if !outdated.isEmpty { base.removeAll { outdated.contains($0.thread.id) } }
+        for thread in news.values where listed[thread.id] == nil || outdated.contains(thread.id) {
+            let entry = upToDate(Entry(thread: thread, isChanged: true))
+            guard visible(entry, edits, in: mailbox) != nil else { continue }
+            let place = base.firstIndex { $0.thread.date < thread.date } ?? base.count
+            // Older than everything loaded, so it comes with a later page.
+            if place == base.count, listHasMore { continue }
+            base.insert(entry, at: place)
+            if place < verified || (place == verified && !listHasMore) { verified += 1 }
+        }
+    }
+
+    /// Stops vouching for mail that Gmail's newer list says has gone, because it was moved somewhere else since.
+    private func forgetMovedElsewhere(asOf: Int, page: ThreadPage, below newest: Date = .distantFuture) {
+        guard activeSearch == nil, mailbox.query == nil, !moved.isEmpty else { return }
+        let listed = Set(page.threads.map(\.id)), waiting = ids(operations.flatMap(\.steps)), oldest = page.nextPageToken == nil ? .distantPast : page.threads.last?.date ?? .distantFuture
+        for (id, item) in moved where item.lastChange <= asOf && !listed.contains(id) && item.thread.date > oldest && item.thread.date < newest && !item.thread.messages.contains(where: { waiting.contains($0.id) }) {
+            guard mailbox.contains(upToDate(Entry(thread: item.thread)).thread) else { continue }
+            moved[id] = nil
+            // It has gone from any list that holds only some of this one's mail. It may still belong in others, such as All mail.
+            for (box, view) in savedViews where box.query == nil && Set(mailbox.labelIDs).isSubset(of: box.labelIDs) && view.base.contains(where: { $0.thread.id == id }) {
+                savedViews[box] = SavedView(base: view.base.filter { $0.thread.id != id }, asOf: view.asOf, hasMore: view.hasMore)
+            }
+        }
+        recentlyMoved.removeAll { moved[$0] == nil }
     }
 
     func search(_ text: String) {
@@ -267,7 +359,6 @@ final class MailStore {
 
     private func reload() {
         restoreView()
-        isFillingIn = false
         errorText = nil
         loadMoreFailed = false
         endSelecting()
@@ -303,6 +394,8 @@ final class MailStore {
             isFillingIn = false
             isIncomplete = false
             verified = 0
+            listAsOf = asOf
+            forgetMovedElsewhere(asOf: asOf, page: page)
             add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
             errorText = nil
             loadMoreFailed = false
@@ -340,6 +433,8 @@ final class MailStore {
         isFillingIn = true
         isIncomplete = true
         base = entries(threads, asOf: asOf)
+        listHasMore = true
+        includeMoved()
         rebuild()
     }
 
@@ -347,12 +442,16 @@ final class MailStore {
     private func add(_ page: [Entry], nextPageToken token: String?) {
         let above = base.prefix(verified), known = Set(above.map(\.thread.id))
         let new = page.filter { !known.contains($0.thread.id) }, ids = Set(page.map(\.thread.id))
-        var below = base.dropFirst(verified)
+        // These find their own place again below, because the page may have changed what is around them.
+        let news = newsForList()
+        var below = base.dropFirst(verified).filter { news[$0.thread.id] == nil }[...]
         if token == nil { below = [] }
         else if let last = page.last?.thread.id, let end = below.firstIndex(where: { $0.thread.id == last }) { below = below[(end + 1)...] }
         base = above + new + below.filter { !ids.contains($0.thread.id) }
         verified = above.count + new.count
         nextPageToken = token
+        listHasMore = token != nil
+        includeMoved()
     }
 
     /// Loads the next page. The store owns the request, so scrolling away from the end doesn't cancel it.
@@ -377,6 +476,7 @@ final class MailStore {
             let page = try await page(after: token)
             guard current == generation else { return }
             guard remembersChanges(since: asOf) else { startLoading(); return }
+            if verified > 0, let listAsOf { forgetMovedElsewhere(asOf: listAsOf, page: page, below: base[verified - 1].thread.date) }
             add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
             rebuild()
         } catch {
@@ -396,12 +496,17 @@ final class MailStore {
 
     /// Brings a reply up to date with changes confirmed after it was requested.
     private func entries(_ threads: [MailThread], asOf: Int) -> [Entry] {
-        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits)
+        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits), waiting = ids(operations.flatMap(\.steps))
         return threads.map { thread in
             var entry = Entry(thread: thread)
             entry.isChanged = entry.thread.apply(later)
             for message in entry.thread.messages { confirmedLabels[message.id] = message.labels }
             entry.shown = shown(entry)
+            if let known = moved[thread.id] {
+                // An older answer can be missing an email that was found, and moved, after it was asked for.
+                let isOlder = (asOf < known.lastChange || known.thread.messages.contains { waiting.contains($0.id) }) && Set(thread.messages.map(\.id)).isStrictSubset(of: known.thread.messages.map(\.id))
+                if !isOlder { moved[thread.id]?.thread = entry.thread }
+            }
             return entry
         }
     }
@@ -797,7 +902,22 @@ final class MailStore {
     func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), thenNext: true, to: \.messages) }
 
     func bin(_ threads: [MailThread]) {
-        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), thenNext: true, to: \.messages)
+        change(threads, "deleted", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), thenNext: true, to: \.messages)
+    }
+
+    /// Takes mail out of Bin or Spam and puts it back in the inbox. Your own replies go back to Sent, not the inbox.
+    func restore(_ threads: [MailThread], from box: Mailbox) {
+        let all = threads.flatMap(\.messages), incoming = Set(threads.flatMap(received).map(\.id))
+        // Marking something as not spam shouldn't bring it back if it has been deleted somewhere else since.
+        let out: Set = box == .spam ? [GmailLabel.spam] : [GmailLabel.trash, GmailLabel.spam]
+        endSelecting()
+        guard !all.isEmpty else { return }
+        let id = enqueue(.change, [
+            // In one step, so a dropped connection can't leave it out of Bin but not in the inbox.
+            LabelEdit(messageIDs: incoming, change: LabelChange(add: [GmailLabel.inbox], remove: out)),
+            LabelEdit(messageIDs: Set(all.map(\.id)).subtracting(incoming), change: LabelChange(remove: out)),
+        ].filter { !$0.messageIDs.isEmpty })
+        showUndo((threads.count == 1 ? "Email " : "\(threads.count) emails ") + (box == .spam ? "marked as not spam" : "restored"), for: id)
     }
 
     func setRead(_ read: Bool, _ threads: [MailThread]) {
@@ -869,6 +989,8 @@ final class MailStore {
         nextOperationID += 1
         let operation = Operation(id: nextOperationID, kind: kind, steps: steps)
         if first { operations.insert(operation, at: 0) } else { operations.append(operation) }
+        if case .change = kind { rememberMoved(steps) }
+        if operation.isUndo { includeMoved() }
         rebuild()
         resume()
         return operation.id
@@ -949,6 +1071,8 @@ final class MailStore {
                 if waitingChanges == 0, mail?.needsSignIn != true { show(Toast(text: "Can't reach Gmail. Your changes will be sent when it's back.", undo: toast?.undo), for: toastOperation) }
                 return false
             }
+            // An earlier try may have gone through, so undoing still has to reverse it.
+            if operation(id)?.isCancelled == true { return finishCancelled(id) }
             return finish(id, failure: error)
         }
     }
@@ -977,6 +1101,8 @@ final class MailStore {
             base[index].shown = shown(base[index])
         }
         if openBase?.thread.apply(edits) == true { openBase?.isChanged = true }
+        let changed = ids(edits)
+        if !changed.isEmpty { for (key, item) in moved where item.thread.messages.contains(where: { changed.contains($0.id) }) { moved[key]?.lastChange = confirmedCount } }
         update(id) { $0.applied += edits }
         rebuild()
     }
@@ -1015,6 +1141,7 @@ final class MailStore {
             if self.operation(id) != nil {
                 // Still on its way: hide it now, and reverse whatever got through when it finishes.
                 self.update(id) { $0.isCancelled = true }
+                self.includeMoved()
                 self.rebuild()
                 self.resume()
             } else if let edits = self.applied.removeValue(forKey: id), !edits.isEmpty {
@@ -1023,16 +1150,22 @@ final class MailStore {
         }
     }
 
+    /// Waits for emails being fetched ahead. Used by tests.
+    func settleFetchingAhead() async { await prefetchTask?.value }
+
     /// Waits until nothing is loading, and everything is sent or waiting for a connection. Used by tests.
     func settle() async {
+        var read: Task<Void, Never>?
         repeat {
             await accountTask?.value
             await runner?.value
-            await readTask?.value
+            read = readTask
+            await read?.value
             await loadTask?.value
             await moreTask?.value
             await countTask?.value
             await Task.yield()
-        } while runner != nil || isLoading
+            // Reading a conversation can start another read, if it changed meanwhile.
+        } while runner != nil || isLoading || readTask != read
     }
 }

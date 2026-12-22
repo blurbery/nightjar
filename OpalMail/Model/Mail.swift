@@ -59,6 +59,8 @@ struct LabelChange: Hashable, Sendable {
     func applied(to labels: Set<String>) -> Set<String> { labels.subtracting(remove).union(add) }
     var inverse: LabelChange { LabelChange(add: remove, remove: add) }
     var isEmpty: Bool { add.isEmpty && remove.isEmpty }
+    /// Whether this can change which lists an email is in. Reading one never does.
+    var movesMail: Bool { !add.union(remove).subtracting([GmailLabel.unread]).isEmpty }
 }
 
 /// One change to make to a set of messages.

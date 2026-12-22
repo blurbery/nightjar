@@ -6,7 +6,7 @@ enum Mailbox: Hashable, Sendable {
     case label(UserLabel)
 
     static let main: [Mailbox] = [.primary, .social, .promotions, .updates, .starred, .important]
-    static let folders: [Mailbox] = [.inbox, .forums, .snoozed, .sent, .drafts, .allMail, .spam, .bin]
+    static let folders: [Mailbox] = [.sent, .drafts, .spam, .bin, .allMail, .inbox, .snoozed, .forums]
     static let movable: [Mailbox] = [.primary, .social, .promotions, .updates, .forums]
 
     var title: String {
