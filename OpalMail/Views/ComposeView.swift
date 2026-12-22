@@ -91,13 +91,22 @@ struct ComposeView: View {
             add(((try? result.get()) ?? []).map { url in { try DraftFile.file(at: url) } })
         }
         .fullScreenCover(isPresented: $takesPhoto) {
-            PhotoCamera { image in
+            PhotoCamera { shot in
                 takesPhoto = false
-                let name = "Photo \(draft.files.count + preparing + 1)"
-                if let image { add([{
-                    guard let data = image.jpegData(compressionQuality: 0.95), let file = DraftFile.image(data, name: name) else { throw DraftFile.Problem.unreadable }
+                let number = draft.files.count + preparing + 1
+                switch shot {
+                case .photo(let image): add([{
+                    guard let data = image.jpegData(compressionQuality: 0.95), let file = DraftFile.image(data, name: "Photo \(number)") else { throw DraftFile.Problem.unreadable }
                     return file
-                }]) }
+                }])
+                case .video(let url): add([{
+                    defer { try? FileManager.default.removeItem(at: url) }
+                    var file = try DraftFile.file(at: url)
+                    file.name = "Video \(number).\(url.pathExtension.lowercased())"
+                    return file
+                }])
+                case nil: break
+                }
             }
             .ignoresSafeArea()
         }
@@ -137,15 +146,27 @@ struct ComposeView: View {
     /// Away from the screen's own work, because large photos take a moment.
     @concurrent private static func prepare(_ make: @Sendable () async throws -> DraftFile) async throws -> DraftFile { try await make() }
 
+    private func withCamera(_ isAvailable: Bool, _ action: () -> Void) {
+        if isAvailable { action() } else { failure = MailFailure(title: "No camera", text: "This needs a camera, and this device doesn't have one Opal Mail can use.", needsSignIn: false) }
+    }
+
+    /// Apple's scanner types into whichever field has the cursor, so the email gets it first.
+    private func scanText() {
+        focus = .body
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            UIApplication.shared.sendAction(#selector(UIResponder.captureTextFromCamera(_:)), to: nil, from: nil, for: nil)
+        }
+    }
+
     /// Just above the keyboard, or at the bottom of the page without one.
     private var tools: some View {
         HStack(spacing: 0) {
             Menu {
-                if PhotoCamera.isAvailable { Button("Take photo", systemImage: "camera") { takesPhoto = true } }
+                Button("Take photo or video", systemImage: "camera") { withCamera(PhotoCamera.isAvailable) { takesPhoto = true } }
                 Button("Photo library", systemImage: "photo.on.rectangle") { picksPhotos = true }
-                if DocumentScanner.isAvailable { Button("Scan document", systemImage: "document.viewfinder") { scans = true } }
-                // Apple's scanner types into whichever field has the cursor.
-                if focus == .body, PhotoCamera.isAvailable { Button("Scan text", systemImage: "text.viewfinder") { UIApplication.shared.sendAction(#selector(UIResponder.captureTextFromCamera(_:)), to: nil, from: nil, for: nil) } }
+                Button("Scan document", systemImage: "document.viewfinder") { withCamera(DocumentScanner.isAvailable) { scans = true } }
+                Button("Scan text", systemImage: "text.viewfinder") { withCamera(PhotoCamera.isAvailable, scanText) }
                 Button("Attach file", systemImage: "document") { picksFiles = true }
             } label: { Image(systemName: "paperclip").font(.title3).frame(width: 54, height: 46).contentShape(.rect) }
                 .menuOrder(.fixed)

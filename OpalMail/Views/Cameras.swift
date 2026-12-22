@@ -2,24 +2,30 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VisionKit
 
-/// Apple's camera, for one photo.
+/// Apple's camera, for one photo or video.
 struct PhotoCamera: UIViewControllerRepresentable {
     static var isAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
-    let done: (UIImage?) -> Void
+    enum Shot { case photo(UIImage), video(URL) }
+    let done: (Shot?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(done: done) }
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let camera = UIImagePickerController()
         camera.sourceType = .camera
+        camera.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
+        // Full quality would pass the limit for an email within seconds.
+        camera.videoQuality = .typeMedium
         camera.delegate = context.coordinator
         return camera
     }
     func updateUIViewController(_ camera: UIImagePickerController, context: Context) {}
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let done: (UIImage?) -> Void
-        init(done: @escaping (UIImage?) -> Void) { self.done = done }
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) { done(info[.originalImage] as? UIImage) }
+        let done: (Shot?) -> Void
+        init(done: @escaping (Shot?) -> Void) { self.done = done }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            done((info[.mediaURL] as? URL).map(Shot.video) ?? (info[.originalImage] as? UIImage).map(Shot.photo))
+        }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
     }
 }
