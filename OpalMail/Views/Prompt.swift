@@ -65,6 +65,7 @@ private struct PromptLayer: View {
         .padding(18)
         .frame(maxWidth: 320)
         .background(Color.opalSheet, in: .rect(cornerRadius: 30))
+        .compositingGroup()
         .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
     }
 

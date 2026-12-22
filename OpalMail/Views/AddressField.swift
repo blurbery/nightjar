@@ -51,14 +51,14 @@ struct AddressField: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             Text(title).font(.subheadline).foregroundStyle(Color.opalGrey).frame(minWidth: 28, minHeight: 48, alignment: .leading).accessibilityHidden(true)
-            Flow(spacing: 6) {
+            Flow(spacing: 6, lastWidth: typing.isEmpty ? 40 : 150) {
                 ForEach(Array(done.enumerated()), id: \.offset) { index, address in pill(address, index) }
                 TextField(title, text: $typed, prompt: Text(verbatim: ""))
                     .textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.next).focused($isFocused)
                     .onSubmit { if typing.isEmpty { next() } else { finish(); isFocused = true } }
                     .accessibilityLabel(title).accessibilityValue(typing)
-                    .frame(minWidth: 120, minHeight: 32)
+                    .frame(minHeight: 32)
             }
             .padding(.vertical, 8)
         }
@@ -131,6 +131,8 @@ struct AddressField: View {
 /// Lays views out in lines, like words. The last one takes what is left of its line.
 private struct Flow: Layout {
     let spacing: CGFloat
+    /// The least room for the last one before it moves to a new line.
+    let lastWidth: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions().width, frames = frames(subviews, width)
@@ -147,8 +149,8 @@ private struct Flow: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
         return subviews.indices.map { index in
             let isLast = index == subviews.count - 1
-            var size = subviews[index].sizeThatFits(isLast ? ProposedViewSize(width: 120, height: nil) : .unspecified)
-            size.width = min(isLast ? 120 : size.width, width)
+            var size = subviews[index].sizeThatFits(isLast ? ProposedViewSize(width: lastWidth, height: nil) : .unspecified)
+            size.width = min(isLast ? lastWidth : size.width, width)
             if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
             if isLast { size.width = max(size.width, width - x) }
             defer { x += size.width + spacing; line = max(line, size.height) }
