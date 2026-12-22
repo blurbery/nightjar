@@ -90,7 +90,9 @@ struct GmailService: MailService {
                     async let all = get(MessageList.self, "messages", place), inPrimary = get(MessageList.self, "messages", place + [.init(name: "q", value: "category:primary")])
                     let ids = Set(try await all.messages?.map(\.id) ?? []), shown = Set(try await inPrimary.messages?.map(\.id) ?? [])
                     // More than half, because one that was moved a moment ago can still be found in both.
-                    return ids.isEmpty ? nil : (category, ids.intersection(shown).count * 2 > ids.count)
+                    let both = ids.intersection(shown).count * 2
+                    // Half of them says nothing either way.
+                    return both == ids.count ? nil : (category, both > ids.count)
                 }
             }
             return try await group.reduce(into: [:]) { found, answer in if let answer { found[answer.0] = answer.1 } }

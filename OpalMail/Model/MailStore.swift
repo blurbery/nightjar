@@ -170,6 +170,8 @@ final class MailStore {
         var uncertain: (step: Int, ids: [String], edits: [LabelEdit])?
         var isCancelled = false
         var serverErrors = 0
+        /// For an Undo: which change it is for, and everything that change did.
+        var undoing: (id: Int, edits: [LabelEdit])?
 
         var isMarkAllRead: Bool { if case .markAllRead = kind { true } else { false } }
         var isSenderMove: Bool { if case .moveSender = kind { true } else { false } }
@@ -404,7 +406,7 @@ final class MailStore {
         guard !changed.isEmpty else { return }
         var batch: Set<String> = []
         for entry in base + [openBase].compactMap(\.self) where entry.thread.messages.contains(where: { changed.contains($0.id) }) {
-            moved[entry.thread.id] = Moved(thread: entry.thread, lastChange: moved[entry.thread.id]?.lastChange ?? 0)
+            moved[entry.thread.id] = Moved(thread: entry.thread, lastChange: moved[entry.thread.id]?.lastChange ?? 0, sortedAt: moved[entry.thread.id]?.sortedAt)
             batch.insert(entry.thread.id)
         }
         recentlyMoved.removeAll(where: batch.contains)
@@ -680,7 +682,12 @@ final class MailStore {
             let main = Mailbox.main.filter { $0 != mailbox }
             for box in ([mailbox] + main).filter(staleCounts.contains) + staleCounts.subtracting(Mailbox.main + [mailbox]) {
                 let asOf = confirmedCount, wasBusy = !operations.isEmpty
-                let count = try? await service.unreadCount(in: box)
+                var count = try? await service.unreadCount(in: box)
+                if let found = count, !found.hasMore, box.isFoundBySearch, !recentlySorted(for: box).isEmpty {
+                    // Search counts some that have just left, and misses some that have just come. Which ones takes a list.
+                    let ids = try? await service.unreadMessageIDs(in: box, before: .now)
+                    count = ids.map { unreadNow(Set($0), in: box).count }.map { UnreadCount(value: min($0, 99), hasMore: $0 > 99) }
+                }
                 guard !Task.isCancelled else { return }
                 guard let count else { continue }
                 // A change that was on its way may or may not be in this total. It is asked for again afterwards.
@@ -729,6 +736,21 @@ final class MailStore {
     }
 
     private func isRecent(_ time: ContinuousClock.Instant?) -> Bool { time.map { .now - $0 < searchDelay } ?? false }
+
+    /// Messages whose place in a view changed so recently that Gmail's search may not have noticed.
+    private func recentlySorted(for box: Mailbox) -> Set<String> {
+        guard box.isFoundBySearch else { return [] }
+        return ids(confirmed.filter { isRecent($0.at) }.flatMap(\.edits).filter { !$0.change.add.union($0.change.remove).isDisjoint(with: box.decidingLabels) })
+    }
+
+    /// The unread messages Gmail found in a view, without any that have just left it, and with any that have just come.
+    private func unreadNow(_ found: Set<String>, in box: Mailbox) -> Set<String> {
+        let sorted = recentlySorted(for: box)
+        return found.subtracting(sorted).union(sorted.filter { id in
+            let labels = confirmedLabels[id] ?? []
+            return labels.contains(GmailLabel.unread) && box.contains(MessageRef(id: id, labels: labels), folded: folded)
+        })
+    }
 
     private func rebuildCounts() {
         let pending = unreadDelta(pendingEdits)
@@ -991,10 +1013,13 @@ final class MailStore {
     private func isOwn(_ contact: MailContact) -> Bool { address.isEmpty || contact.isAt(address) }
 
     /// One thing at a time, so an answer can't be older than a change made after it.
-    @discardableResult private func inTurn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+    /// `counts` is for changes not counted elsewhere, from when they are asked for, so signing out can warn about them.
+    @discardableResult private func inTurn(counts: Bool = false, _ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        if counts { directChanges += 1 }
         let task = Task { [earlier = ruleTask] in
             await earlier?.value
             if !isStopped { await work() }
+            if counts { directChanges -= 1 }
         }
         ruleTask = task
         return task
@@ -1085,10 +1110,9 @@ final class MailStore {
     /// Puts someone's rules back as they were before a change.
     private func undoRule(_ change: RuleChange, movedMail: Bool) {
         let name = change.contact.name
-        inTurn { [self] in
+        inTurn(counts: true) { [self] in
             isChangingRules = true
-            directChanges += 1
-            defer { isChangingRules = false; directChanges -= 1 }
+            defer { isChangingRules = false }
             do {
                 let now = try await service.rules().filter { $0.isFor(change.contact.address) }
                 // Changed again since, here or in Gmail, so that stands.
@@ -1121,14 +1145,13 @@ final class MailStore {
     /// Finds the emails to move, and what each is labelled now, so Undo can put every one back exactly.
     private func findMoves(_ id: Int, from address: String, to box: Mailbox, pressed: Date) async throws {
         guard let change = box.move else { return }
-        let known = change.add.union(change.remove).union([GmailLabel.inbox])
+        let known = change.add.union(change.remove).union([GmailLabel.inbox, GmailLabel.unread])
         let found = try await service.messages(from: address, before: pressed, inInbox: box.category != nil, knowing: known)
         guard !isStopped else { return }
         for message in found { confirmedLabels[message.id] = (confirmedLabels[message.id] ?? []).subtracting(known).union(message.labels.intersection(known)) }
         let steps = [LabelEdit(messageIDs: Set(found.map(\.id)), change: change)]
         update(id) { $0.steps = steps }
-        asked[id] = steps
-        asked[id - 200] = nil
+        noteAsked(steps, by: id)
         rememberMoved(steps)
         includeMoved()
         rebuild()
@@ -1605,9 +1628,9 @@ final class MailStore {
     // MARK: Sending changes to Gmail
 
     @discardableResult
-    private func enqueue(_ kind: Operation.Kind, _ steps: [LabelEdit], first: Bool = false) -> Int {
+    private func enqueue(_ kind: Operation.Kind, _ steps: [LabelEdit], first: Bool = false, undoing: (id: Int, edits: [LabelEdit])? = nil) -> Int {
         nextOperationID += 1
-        let operation = Operation(id: nextOperationID, kind: kind, steps: steps)
+        let operation = Operation(id: nextOperationID, kind: kind, steps: steps, undoing: undoing)
         if first { operations.insert(operation, at: 0) } else { operations.append(operation) }
         if case .change = kind {
             rememberMoved(steps)
@@ -1653,17 +1676,13 @@ final class MailStore {
         do {
             if let current = operation(id), !current.isCancelled, case .markAllRead(let box, let pressed) = current.kind, current.steps.isEmpty {
                 var ids = Set(try await service.unreadMessageIDs(in: box, before: pressed))
-                if box.isFoundBySearch {
-                    // Search may still list some that were moved out a moment ago.
-                    let sorted = self.ids(confirmed.filter { isRecent($0.at) }.flatMap(\.edits).filter { !$0.change.add.union($0.change.remove).isDisjoint(with: box.decidingLabels) })
-                    ids = ids.filter { id in !sorted.contains(id) || box.contains(MessageRef(id: id, labels: confirmedLabels[id] ?? []), folded: folded) }
-                }
+                ids = unreadNow(ids, in: box)
                 guard !isStopped else { return false }
                 // Known to be unread, even if never loaded, so undo can restore them.
                 for id in ids { confirmedLabels[id, default: []].insert(GmailLabel.unread) }
                 let steps = [LabelEdit(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))]
                 update(id) { $0.steps = steps }
-                asked[id] = steps
+                noteAsked(steps, by: id)
             }
             if let current = operation(id), !current.isCancelled, case .moveSender(let address, let box, let pressed) = current.kind, current.steps.isEmpty {
                 try await findMoves(id, from: address, to: box, pressed: pressed)
@@ -1765,6 +1784,7 @@ final class MailStore {
                 let maybe = operation.uncertain.map { $0.step == number ? Set($0.ids) : [] } ?? []
                 return LabelEdit(messageIDs: step.messageIDs.intersection((operation.sent[number] ?? []).union(maybe)), change: step.change)
             }
+            updateUndos(after: id)
         }
         ruleChanges[id - 200] = nil
         let done = operation.applied.reduce(0) { $0 + $1.messageIDs.count }
@@ -1803,9 +1823,9 @@ final class MailStore {
 
     /// The reverse of a finished change, without anything asked for since. Moving someone's email and then archiving one
     /// leaves that one archived, even though it had already left the inbox.
-    private func inverse(of edits: [LabelEdit], doneBy id: Int) -> [LabelEdit] {
+    private func inverse(of edits: [LabelEdit], doneBy id: Int, before undo: Int = .max) -> [LabelEdit] {
         var since: [String: Set<String>] = [:]
-        for (later, steps) in asked where later > id {
+        for (later, steps) in asked where later > id && later < undo {
             for step in steps { for message in step.messageIDs { since[message, default: []].formUnion(step.change.add.union(step.change.remove)) } }
         }
         var result: [LabelEdit] = []
@@ -1816,6 +1836,22 @@ final class MailStore {
             }
         }
         return result
+    }
+
+    /// What a change that had to look first turned out to be for. An Undo already waiting behind it has to leave that alone too.
+    private func noteAsked(_ steps: [LabelEdit], by id: Int) {
+        // Undone while it was looking, so nothing has to be left alone for it.
+        guard operation(id)?.isCancelled == false else { return }
+        asked[id] = steps
+        asked[id - 200] = nil
+        updateUndos(after: id)
+    }
+
+    /// Works out again what each Undo waiting behind a change should do, now that more is known about that change.
+    private func updateUndos(after id: Int) {
+        for (index, undo) in operations.enumerated() where undo.id > id {
+            if let (first, edits) = undo.undoing { operations[index].steps = inverse(of: edits, doneBy: first, before: undo.id) }
+        }
     }
 
     private func undoAction(for id: Int) -> @MainActor () -> Void {
@@ -1830,7 +1866,7 @@ final class MailStore {
                 self.rebuild()
                 self.resume()
             } else if let edits = self.applied.removeValue(forKey: id), !edits.isEmpty {
-                self.enqueue(.undo, self.inverse(of: edits, doneBy: id))
+                self.enqueue(.undo, self.inverse(of: edits, doneBy: id), undoing: (id, edits))
             }
         }
     }
