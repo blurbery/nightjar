@@ -151,6 +151,14 @@ struct SimpleHTMLTests {
         #expect(text.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
     }
 
+    @Test func aLinkGoesWhereItsOwnAddressSays() {
+        let text = SimpleHTML.text("<a data-href=\"https://wrong.example\" title=\"href='https://wrong.example'\" href='https://right.example'>x</a>")
+        #expect(text?.runs.compactMap(\.link) == [URL(string: "https://right.example")!])
+    }
+
+    @Test(arguments: ["<a href=https://example.com>x</a>", "<a title=\"a > b\" href=\"https://example.com\">x</a>", "<a href=\"https://example.com\" download>x</a>", "<div title=\"a > b\">x</div>"])
+    func anUnusualTagIsLeftToTheWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
+
     @Test(arguments: ["<table><tr><td>x</td></tr></table>", "<div style=\"color:red\">x</div>", "<img src=x>", "<style>p{}</style>x", "<h1>x</h1>", "<script>x</script>", "broken <", "<div", "<div> </div>", ""])
     func anythingElseStaysAWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
 }
