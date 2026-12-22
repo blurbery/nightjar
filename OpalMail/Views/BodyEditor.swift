@@ -68,6 +68,16 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         panel.delegate = self
         panel.formattingDescriptor = descriptor
         self.panel = panel
+        // The email stays bright, so changes can be seen as they are made.
+        panel.modalPresentationStyle = .pageSheet
+        if let sheet = panel.sheetPresentationController {
+            let low = UISheetPresentationController.Detent.custom(identifier: .init("format")) { [weak panel] context in
+                let wanted = panel?.preferredContentSize.height ?? 0
+                return min(context.maximumDetentValue, wanted > 0 ? wanted : 345)
+            }
+            sheet.detents = [low]
+            sheet.largestUndimmedDetentIdentifier = low.identifier
+        }
         view.resignFirstResponder()
         top.present(panel, animated: true)
     }
