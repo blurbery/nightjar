@@ -32,3 +32,26 @@ struct Avatar: View {
     private var initial: String { bare.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "?" }
     private var color: Color { Self.colors[bare.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % Self.colors.count }] }
 }
+
+/// The account's Google photo, or its initial until there is one.
+struct ProfilePhoto: View {
+    let photo: Data?
+    let address: String
+
+    var body: some View {
+        if let image = photo.flatMap(UIImage.init) {
+            Image(uiImage: image).resizable().scaledToFill().frame(width: 38, height: 38).clipShape(.circle).accessibilityHidden(true)
+        } else { Avatar(name: address) }
+    }
+
+    /// Bars take only plain images, so the photo is drawn as a circle first.
+    static func barIcon(_ photo: Data?) -> Image {
+        guard let image = photo.flatMap(UIImage.init) else { return Image(systemName: "person.crop.circle") }
+        let bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
+        let round = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+            UIBezierPath(ovalIn: bounds).addClip()
+            image.draw(in: bounds)
+        }
+        return Image(uiImage: round.withRenderingMode(.alwaysOriginal))
+    }
+}

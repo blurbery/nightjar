@@ -8,7 +8,7 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
 - Use native SwiftUI bars and system behaviour. Do not copy Gmail's look.
 - No ads, paid tier, upgrade prompts, analytics or AI features.
 - Email goes only between the device and Google. Request the least Gmail access
-  that works (`gmail.modify`) and follow Google's Limited Use policy.
+  that works (`gmail.modify`, and `userinfo.profile` only for the profile photo) and follow Google's Limited Use policy.
 - Never commit a client ID, signing team, token or real email. They belong in
   `Config/Local.xcconfig`, which Git ignores. Tests and previews use sample mail.
 - The app name lives in one place, `project.yml`.

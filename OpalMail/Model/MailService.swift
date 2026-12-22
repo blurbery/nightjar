@@ -4,6 +4,8 @@ import Foundation
 protocol MailService: Sendable {
     func address() async throws -> String
     func labels() async throws -> [UserLabel]
+    /// The account's profile photo, if it has one and allows it.
+    func photo() async -> Data?
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage
     /// The same, handing over the first conversations while the rest are still arriving.
@@ -21,6 +23,7 @@ protocol MailService: Sendable {
 }
 
 extension MailService {
+    func photo() async -> Data? { nil }
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage { try await threads(in: mailbox, pageToken: pageToken) }
     func finish(_ message: MailMessage) async throws -> MailMessage { message }
 }

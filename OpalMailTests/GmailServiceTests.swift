@@ -77,6 +77,15 @@ struct GmailServiceTests {
         #expect(gmailCalls[0].url.query(percentEncoded: true)?.contains("q=alice%2Breceipts@example.com%20c%2B%2B%20a%26b") == true)
     }
 
+    @Test(arguments: [("https://lh3.googleusercontent.com/a/x=s96-c", 200, true), ("https://evil.example.com/x.png", 200, false), ("http://lh3.googleusercontent.com/x", 200, false), ("https://lh3.googleusercontent.com/a/x=s96-c", 403, false)])
+    func photoComesOnlyFromGoogle(picture: String, status: Int, works: Bool) async {
+        let photo = await service { call in
+            call.url.path().hasSuffix("/userinfo") ? .init(status: status, body: "{\"picture\":\"\(picture)\"}") : .init(body: "image")
+        }.photo()
+        #expect((photo == Data("image".utf8)) == works)
+        #expect(FakeServer.calls.contains { $0.url.absoluteString == "https://lh3.googleusercontent.com/a/x=s192-c" } == works)
+    }
+
     @Test func unreadMessagesAreCollectedFromEveryPage() async throws {
         let ids = try await service { call in
             .init(body: call.url.query()?.contains("pageToken=2") == true ? "{\"messages\":[{\"id\":\"c\"}]}" : "{\"messages\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"nextPageToken\":\"2\"}")

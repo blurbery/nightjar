@@ -41,6 +41,7 @@ final class Reading {
 final class MailStore {
     private(set) var address: String
     private(set) var labels: [UserLabel] = []
+    private(set) var photo: Data?
     private(set) var mailbox: Mailbox = .primary
     private(set) var threads: [MailThread] = []
     private(set) var counts: [Mailbox: UnreadCount] = [:]
@@ -183,6 +184,7 @@ final class MailStore {
                 async let labels = service.labels()
                 if address.isEmpty { address = try await service.address() }
                 self.labels = try await labels
+                if photo == nil { photo = await service.photo() }
             } catch { report(error) }
             accountTask = nil
         }
@@ -494,6 +496,7 @@ final class MailStore {
     /// Carries on after signing in again to the same account.
     func signedInAgain(using service: any MailService) {
         self.service = service
+        photo = nil
         needsSignIn = false
         errorText = nil
         if reading?.errorText != nil || reading?.failedBodies.isEmpty == false { loadMessages() }

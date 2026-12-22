@@ -102,7 +102,7 @@ struct ThreadListView: View {
             }
             if !isWide {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) { Button("Profile and menu", systemImage: "person.crop.circle", action: openMenu) }
+                ToolbarItem(placement: .topBarTrailing) { Button(action: openMenu) { Label { Text("Profile and menu") } icon: { ProfilePhoto.barIcon(store.photo) } } }
                 if store.isSelecting {
                     if dockEdge != nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
                     ActionItems(store: store, targets: store.selectedThreads, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)

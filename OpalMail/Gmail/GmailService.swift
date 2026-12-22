@@ -35,6 +35,20 @@ struct GmailService: MailService {
 
     func address() async throws -> String { try await get(Profile.self, "profile").emailAddress }
 
+    func photo() async -> Data? {
+        struct Person: Decodable { let picture: String? }
+        guard let token = try? await auth.accessToken() else { return nil }
+        var request = URLRequest(url: URL(string: "https://openidconnect.googleapis.com/v1/userinfo")!)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // Someone who signed in before this was added hasn't allowed it, and simply sees their initial.
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+              let picture = try? JSONDecoder().decode(Person.self, from: data).picture,
+              // The photo is public, so it is fetched without the account's token, and only from Google.
+              let url = URL(string: picture.replacing(/=s\d+(-c)?$/, with: "=s192-c")), url.scheme == "https", url.host()?.hasSuffix(".googleusercontent.com") == true,
+              let (photo, reply) = try? await session.data(from: url), (reply as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return photo
+    }
+
     func labels() async throws -> [UserLabel] {
         (try await get(LabelList.self, "labels").labels ?? []).filter { $0.type == "user" }.map { UserLabel(id: $0.id, name: $0.name) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
