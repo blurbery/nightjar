@@ -106,7 +106,7 @@ final class MailStore {
     }
 
     /// A view as you left it, to show at once when you come back.
-    private struct SavedView { let base: [Entry] }
+    private struct SavedView { let base: [Entry], hasMore: Bool }
 
     private struct Confirmed { let number: Int, edits: [LabelEdit], unread: [Mailbox: Int] }
 
@@ -114,6 +114,10 @@ final class MailStore {
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var savedViews: [Mailbox: SavedView] = [:]
     @ObservationIgnored private var recentViews: [Mailbox] = []
+    /// Conversations you changed lately, so they show at once wherever they belong now, even in a list that
+    /// was loaded without them.
+    @ObservationIgnored private var moved: [String: MailThread] = [:]
+    @ObservationIgnored private var recentlyMoved: [String] = []
     /// Conversations opened lately, so going back to one is instant.
     @ObservationIgnored private var readings: [String: Reading] = [:]
     @ObservationIgnored private var recentReadings: [String] = []
@@ -215,7 +219,7 @@ final class MailStore {
     private func saveView() {
         guard activeSearch == nil, !isIncomplete else { return }
         guard !base.isEmpty else { savedViews[mailbox] = nil; return }
-        savedViews[mailbox] = SavedView(base: base)
+        savedViews[mailbox] = SavedView(base: base, hasMore: nextPageToken != nil || verified < base.count)
         recentViews.removeAll { $0 == mailbox }
         recentViews.append(mailbox)
         if recentViews.count > 8 { savedViews[recentViews.removeFirst()] = nil }
@@ -224,19 +228,55 @@ final class MailStore {
     /// Brings back a view as you left it, with everything that has been changed since.
     private func restoreView() {
         let saved = activeSearch == nil ? savedViews[mailbox] : nil
-        base = (saved?.base ?? []).map { entry in
-            var entry = entry
-            for index in entry.thread.messages.indices {
-                guard let labels = confirmedLabels[entry.thread.messages[index].id], labels != entry.thread.messages[index].labels else { continue }
-                entry.thread.messages[index].labels = labels
-                entry.isChanged = true
-            }
-            entry.shown = shown(entry)
-            return entry
-        }
+        base = (saved?.base ?? []).map(upToDate)
         nextPageToken = nil
         verified = 0
         isIncomplete = false
+        if let saved { includeMoved(hasMore: saved.hasMore) }
+    }
+
+    /// Gives a conversation the labels Gmail last confirmed.
+    private func upToDate(_ entry: Entry) -> Entry {
+        var entry = entry
+        for index in entry.thread.messages.indices {
+            guard let labels = confirmedLabels[entry.thread.messages[index].id], labels != entry.thread.messages[index].labels else { continue }
+            entry.thread.messages[index].labels = labels
+            entry.isChanged = true
+        }
+        entry.shown = shown(entry)
+        return entry
+    }
+
+    private func rememberMoved(_ steps: [LabelEdit]) {
+        let ids = steps.filter(\.change.movesMail).reduce(into: Set<String>()) { $0.formUnion($1.messageIDs) }
+        guard !ids.isEmpty else { return }
+        for entry in base + [openBase].compactMap(\.self) where entry.thread.messages.contains(where: { ids.contains($0.id) }) {
+            moved[entry.thread.id] = entry.thread
+            recentlyMoved.removeAll { $0 == entry.thread.id }
+            recentlyMoved.append(entry.thread.id)
+        }
+        while recentlyMoved.count > 200 { moved[recentlyMoved.removeFirst()] = nil }
+    }
+
+    /// Puts conversations you moved into this list, in date order, if they belong here and it was loaded without them.
+    /// After a reply from Gmail, that is only those it couldn't have known about.
+    private func includeMoved(hasMore: Bool, changedSince asOf: Int? = nil) {
+        // Only Gmail can say what matches a search.
+        guard !moved.isEmpty, activeSearch == nil, mailbox.query == nil, mailbox != .drafts else { return }
+        let edits = pendingEdits, known = Set(base.map(\.thread.id))
+        let news = asOf.map { asOf in
+            (edits + confirmed.filter { $0.number > asOf }.flatMap(\.edits)).filter(\.change.movesMail).reduce(into: Set<String>()) { $0.formUnion($1.messageIDs) }
+        }
+        for thread in moved.values where !known.contains(thread.id) {
+            if let news, !thread.messages.contains(where: { news.contains($0.id) }) { continue }
+            let entry = upToDate(Entry(thread: thread, isChanged: true))
+            guard visible(entry, edits, in: mailbox) != nil else { continue }
+            let place = base.firstIndex { $0.thread.date < thread.date } ?? base.count
+            // Older than everything loaded, so it comes with a later page.
+            if place == base.count, hasMore { continue }
+            base.insert(entry, at: place)
+            if place < verified || (place == verified && !hasMore) { verified += 1 }
+        }
     }
 
     func search(_ text: String) {
@@ -295,6 +335,7 @@ final class MailStore {
             isIncomplete = false
             verified = 0
             add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
+            includeMoved(hasMore: page.nextPageToken != nil, changedSince: asOf)
             errorText = nil
             loadMoreFailed = false
             if let open = openBase, let fresh = base.first(where: { $0.thread.id == open.thread.id }) { updateOpen(fresh) }
@@ -369,6 +410,7 @@ final class MailStore {
             guard current == generation else { return }
             guard remembersChanges(since: asOf) else { startLoading(); return }
             add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
+            includeMoved(hasMore: page.nextPageToken != nil, changedSince: asOf)
             rebuild()
         } catch {
             guard current == generation else { return }
@@ -393,6 +435,7 @@ final class MailStore {
             entry.isChanged = entry.thread.apply(later)
             for message in entry.thread.messages { confirmedLabels[message.id] = message.labels }
             entry.shown = shown(entry)
+            if moved[thread.id] != nil { moved[thread.id] = entry.thread }
             return entry
         }
     }
@@ -858,6 +901,8 @@ final class MailStore {
         nextOperationID += 1
         let operation = Operation(id: nextOperationID, kind: kind, steps: steps)
         if first { operations.insert(operation, at: 0) } else { operations.append(operation) }
+        if case .change = kind { rememberMoved(steps) }
+        if operation.isUndo { includeMoved(hasMore: nextPageToken != nil) }
         rebuild()
         resume()
         return operation.id
@@ -1004,6 +1049,7 @@ final class MailStore {
             if self.operation(id) != nil {
                 // Still on its way: hide it now, and reverse whatever got through when it finishes.
                 self.update(id) { $0.isCancelled = true }
+                self.includeMoved(hasMore: self.nextPageToken != nil)
                 self.rebuild()
                 self.resume()
             } else if let edits = self.applied.removeValue(forKey: id), !edits.isEmpty {

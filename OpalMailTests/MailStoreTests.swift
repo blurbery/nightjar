@@ -669,6 +669,91 @@ struct MailStoreTests {
         #expect(ids(store) == ["a"])
     }
 
+    // Each of these is checked while Gmail has yet to answer, so nothing depends on a refresh.
+
+    @Test func undoShowsTheEmailAtOnceEvenAfterTheListRefreshed() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("a", inbox, at: now), thread("b", inbox, at: now - 10), thread("c", inbox, at: now - 20)])
+        let store = await opened(service)
+        store.bin([try find("b", store)])
+        await store.settle()
+        await store.refresh()
+        #expect(ids(store) == ["a", "c"])
+        await service.listing.close()
+        await service.changing.close()
+        store.toast?.undo?()
+        #expect(ids(store) == ["a", "b", "c"])
+        await service.changing.open()
+        await service.listing.open()
+        await store.settle()
+        #expect(ids(store) == ["a", "b", "c"])
+    }
+
+    @Test func aRestoredEmailIsInTheInboxAtOnce() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("a", inbox, at: now), thread("b", inbox.subtracting(["INBOX"]).union(["TRASH"]), at: now - 10), thread("c", inbox, at: now - 20)])
+        let store = await opened(service)
+        #expect(ids(store) == ["a", "c"])
+        store.show(.bin)
+        await store.settle()
+        await service.changing.close()
+        store.restore([try find("b", store)], from: .bin)
+        #expect(store.threads.isEmpty)
+        let asked = await service.listing.arrivals
+        store.show(.primary)
+        #expect(ids(store) == ["a", "b", "c"])
+        // Gmail's list, asked for before the change got there, doesn't have it yet.
+        await service.listing.waitForArrival(asked + 1)
+        await eventually { !store.isLoading }
+        #expect(ids(store) == ["a", "b", "c"])
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == ["a", "b", "c"])
+    }
+
+    @Test func aDeletedEmailIsInTheBinBeforeGmailAnswers() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        await service.changing.close()
+        store.bin([try find("a", store)])
+        store.show(.bin)
+        await eventually { !store.isLoading }
+        #expect(ids(store) == ["a"])
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func aRefusedRestoreDoesNotStayInTheInbox() async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", ["TRASH", "CATEGORY_PERSONAL"])])
+        await service.failChange(1)
+        let store = await opened(service)
+        store.show(.bin)
+        await store.settle()
+        await service.changing.close()
+        store.restore([try find("b", store)], from: .bin)
+        store.show(.primary)
+        #expect(Set(ids(store)) == ["a", "b"])
+        await service.changing.open()
+        await store.settle()
+        #expect(ids(store) == ["a"])
+    }
+
+    @Test func aRestoredEmailOlderThanThePageWaitsForItsOwnPage() async throws {
+        let now = Date.now
+        let service = ControlledService([thread("a", inbox, at: now), thread("b", inbox, at: now - 10), thread("c", inbox, at: now - 20), thread("z", ["TRASH", "CATEGORY_PERSONAL"], at: now - 90)])
+        await service.page(size: 2, error: nil)
+        let store = await opened(service)
+        store.show(.bin)
+        await store.settle()
+        store.restore([try find("z", store)], from: .bin)
+        store.show(.primary)
+        await store.settle()
+        #expect(ids(store) == ["a", "b"])
+        await store.loadMore()
+        #expect(ids(store) == ["a", "b", "c", "z"])
+    }
+
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
         let service = ControlledService([thread("a", inbox, inbox, ["SENT"])])
         let store = await opened(service)
