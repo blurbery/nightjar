@@ -81,6 +81,10 @@ Emails follow a two-path renderer:
 - `Session.finish` ([OpalMailApp.swift](../OpalMail/App/OpalMailApp.swift)) validates the new token and fetches the account's Gmail address using an isolated `GoogleAuth.candidate` before touching the Keychain or replacing the active `MailStore`. If the user re-authenticated the same account, `store.signedInAgain(using:)` keeps the current navigation and draft; if it is a different account, the old store is stopped and replaced. A monotonic `attempt` counter ensures signing out during sign-in always wins.
 - `GoogleAuth` is an `actor` that coalesces concurrent refreshes into a single `refreshing` task, refreshes tokens when fewer than 60 seconds remain, persists `SavedSignIn` (`refreshToken` and `address`) in Keychain under service `io.github.blurbery.opalmail.google` with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, and on sign-out deletes the Keychain item before revoking the refresh token with Google.
 
+## Colours
+
+[Style.swift](../OpalMail/Views/Style.swift) names every tone, each with a light and a dark value: `opalBase` for the list and the open email, `opalSide` for the sidebar and menu, `opalRaised` for fields, `opalSelected` for the open or ticked row, and `opalGrey` for quieter words. Use these instead of system greys. Text needs a contrast of at least 4.5:1, so `opalOrange` is for marks only and `opalOrangeText` is for words.
+
 ## Layouts
 
 [MailboxView.swift](../OpalMail/Views/MailboxView.swift) branches on `horizontalSizeClass`:
