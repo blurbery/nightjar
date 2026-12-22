@@ -98,6 +98,8 @@ struct MailMessage: Identifiable, Hashable, Sendable {
     var messageID: String?
     var references: String?
     var isDraft = false
+    /// The labels it had when it was loaded, if known.
+    var labels: Set<String>?
     /// The sender asked for replies somewhere Opal Mail can't read, so a reply mustn't guess.
     var unreadableReplyTo: String?
     /// Someone in To or Cc couldn't be read, so "Reply all" would miss them.

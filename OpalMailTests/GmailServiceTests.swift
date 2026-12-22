@@ -80,9 +80,9 @@ struct GmailServiceTests {
     @Test func unreadMessagesAreCollectedFromEveryPage() async throws {
         let ids = try await service { call in
             .init(body: call.url.query()?.contains("pageToken=2") == true ? "{\"messages\":[{\"id\":\"c\"}]}" : "{\"messages\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"nextPageToken\":\"2\"}")
-        }.unreadMessageIDs(in: .primary, before: Date(timeIntervalSince1970: 1000.5))
+        }.unreadMessageIDs(in: .primary, before: Date(timeIntervalSince1970: 1000.9))
         #expect(ids == ["a", "b", "c"])
-        #expect(gmailCalls.allSatisfy { $0.url.query()?.contains("q=before:1001") == true })
+        #expect(gmailCalls.allSatisfy { $0.url.query()?.contains("q=before:1000") == true })
     }
 
     @Test func unchangedConversationsAreNotFetchedTwice() async throws {
@@ -130,6 +130,24 @@ struct GmailServiceTests {
     @Test func lostConnectionsAreRetriedForChanges() async {
         await #expect(throws: MailError.noAnswer) { try await service { _ in .init(error: .networkConnectionLost) }.modify(messageIDs: ["a"], change: LabelChange(add: ["X"])) }
         #expect(gmailCalls.count == 3)
+    }
+
+    @Test @MainActor func oneChangeThatAlwaysFailsDoesNotHoldUpTheRest() async throws {
+        let gmail = service { call in
+            if call.method == "POST" { return .init(status: call.body.contains("\"ma\"") ? 500 : 200) }
+            if call.url.path().hasSuffix("/threads") { return .init(body: "{\"threads\":[{\"id\":\"a\",\"historyId\":\"1\"},{\"id\":\"b\",\"historyId\":\"1\"}]}") }
+            let id = call.url.lastPathComponent
+            return .init(body: "{\"id\":\"\(id)\",\"messages\":[{\"id\":\"m\(id)\",\"labelIds\":[\"INBOX\",\"CATEGORY_PERSONAL\"]}]}")
+        }
+        let store = MailStore(service: gmail, retryDelay: .milliseconds(5))
+        await store.start()
+        await store.settle()
+        store.archive([store.threads[0]])
+        store.archive([store.threads[0]])
+        await eventually { gmailCalls.contains { $0.method == "POST" && $0.body.contains("\"mb\"") } }
+        await store.settle()
+        #expect(store.waitingChanges == 0)
+        store.stop()
     }
 
     @Test func goingOfflineAfterALostAnswerIsStillUncertain() async {

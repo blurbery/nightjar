@@ -19,6 +19,10 @@ final class Reading {
     /// Long emails whose text couldn't be fetched, and why.
     fileprivate(set) var failedBodies: [String: String] = [:]
     var imagesAllowed: Set<String> = []
+    /// Emails to mark read once you've seen them: those unread when you opened the conversation, or that came
+    /// in since. One you mark unread yourself is taken out, so it stays unread.
+    @ObservationIgnored fileprivate var markWhenSeen: Set<String> = []
+    @ObservationIgnored fileprivate var fetching: Set<String> = []
     /// How tall each email was at each width, so it doesn't jump when it comes back.
     @ObservationIgnored var heights: [String: CGFloat] = [:]
 
@@ -97,7 +101,7 @@ final class MailStore {
     }
 
     /// A view as you left it, to show at once when you come back.
-    private struct SavedView { let base: [Entry], nextPageToken: String? }
+    private struct SavedView { let base: [Entry] }
 
     private struct Confirmed { let number: Int, edits: [LabelEdit], unread: [Mailbox: Int] }
 
@@ -111,7 +115,14 @@ final class MailStore {
     @ObservationIgnored private var staleCounts: Set<Mailbox> = []
     @ObservationIgnored private var accountTask: Task<Void, Never>?
     @ObservationIgnored private var base: [Entry] = []
+    /// How many of `base`, from the top, Gmail has confirmed since the last refresh. The rest were loaded earlier and
+    /// stay on screen while they are checked.
+    @ObservationIgnored private var verified = 0
+    /// Only part of the first page has arrived, so this isn't worth keeping.
+    @ObservationIgnored private var isIncomplete = false
     @ObservationIgnored private var openBase: Entry?
+    /// Goes up when there is news about the open conversation, to spot a reply that was already on its way.
+    @ObservationIgnored private var openNews = 0
     /// The view the open conversation came from, which decides what its actions touch even if you start a search.
     @ObservationIgnored private var openScope: Mailbox = .primary
     @ObservationIgnored private var baseCounts: [Mailbox: (count: UnreadCount, asOf: Int)] = [:]
@@ -130,7 +141,6 @@ final class MailStore {
     @ObservationIgnored private var laterToast: Toast?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var isStopped = false
-    @ObservationIgnored private var hasLabels = false
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var moreTask: Task<Void, Never>?
     @ObservationIgnored private var countTask: Task<Void, Never>?
@@ -160,12 +170,12 @@ final class MailStore {
 
     /// Finds the account's address and labels alongside the mail, not before it.
     private func loadAccount() {
-        guard accountTask == nil, address.isEmpty || !hasLabels else { return }
+        guard accountTask == nil else { return }
         accountTask = Task { [service] in
             do {
-                async let address = service.address(), labels = service.labels()
-                (self.address, self.labels) = try await (address, labels)
-                hasLabels = true
+                async let labels = service.labels()
+                if address.isEmpty { address = try await service.address() }
+                self.labels = try await labels
             } catch { report(error) }
             accountTask = nil
         }
@@ -194,8 +204,9 @@ final class MailStore {
     }
 
     private func saveView() {
-        guard activeSearch == nil, !base.isEmpty, !isFillingIn else { return }
-        savedViews[mailbox] = SavedView(base: base, nextPageToken: nextPageToken)
+        guard activeSearch == nil, !isIncomplete else { return }
+        guard !base.isEmpty else { savedViews[mailbox] = nil; return }
+        savedViews[mailbox] = SavedView(base: base)
         recentViews.removeAll { $0 == mailbox }
         recentViews.append(mailbox)
         if recentViews.count > 8 { savedViews[recentViews.removeFirst()] = nil }
@@ -214,7 +225,9 @@ final class MailStore {
             entry.shown = shown(entry)
             return entry
         }
-        nextPageToken = saved?.nextPageToken
+        nextPageToken = nil
+        verified = 0
+        isIncomplete = false
     }
 
     func search(_ text: String) {
@@ -268,7 +281,9 @@ final class MailStore {
             guard current == generation else { return }
             guard remembersChanges(since: asOf) else { startLoading(); return }
             isFillingIn = false
-            merge(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
+            isIncomplete = false
+            verified = 0
+            add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
             errorText = nil
             loadMoreFailed = false
             if let open = openBase, let fresh = base.first(where: { $0.thread.id == open.thread.id }) { updateOpen(fresh) }
@@ -281,6 +296,17 @@ final class MailStore {
         }
         isLoading = false
         refreshCounts(Set(Mailbox.main + [mailbox]))
+        checkLaterPages()
+    }
+
+    /// After a refresh, asks again for pages loaded before, so mail moved elsewhere doesn't linger further down.
+    /// It costs little: conversations that haven't changed aren't fetched again.
+    private func checkLaterPages() {
+        guard verified < base.count, nextPageToken != nil, moreTask == nil else { return }
+        moreTask = Task {
+            while !Task.isCancelled, verified < base.count, nextPageToken != nil, !loadMoreFailed { await loadNextPage() }
+            if !Task.isCancelled { moreTask = nil }
+        }
     }
 
     private func firstPage(soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage {
@@ -292,22 +318,21 @@ final class MailStore {
     private func showFirst(_ threads: [MailThread], of current: Int, asOf: Int) {
         guard current == generation, base.isEmpty || isFillingIn, remembersChanges(since: asOf) else { return }
         isFillingIn = true
+        isIncomplete = true
         base = entries(threads, asOf: asOf)
         rebuild()
     }
 
-    /// Puts a fresh first page on top of what is already loaded, so refreshing doesn't lose your place further down.
-    private func merge(_ fresh: [Entry], nextPageToken token: String?) {
-        guard token != nil, let last = fresh.last?.thread.id, let end = base.firstIndex(where: { $0.thread.id == last }), end + 1 < base.count else {
-            base = fresh
-            nextPageToken = token
-            return
-        }
-        let ids = Set(fresh.map(\.thread.id))
-        base = fresh + base[(end + 1)...].filter { !ids.contains($0.thread.id) }
-        // The same place in the list as before, but new to the view, which may need to ask for it again.
-        let further = nextPageToken
-        nextPageToken = further
+    /// Adds a page from Gmail after those already confirmed. Older rows below stay until their own page is checked.
+    private func add(_ page: [Entry], nextPageToken token: String?) {
+        let above = base.prefix(verified), known = Set(above.map(\.thread.id))
+        let new = page.filter { !known.contains($0.thread.id) }, ids = Set(page.map(\.thread.id))
+        var below = base.dropFirst(verified)
+        if token == nil { below = [] }
+        else if let last = page.last?.thread.id, let end = below.firstIndex(where: { $0.thread.id == last }) { below = below[(end + 1)...] }
+        base = above + new + below.filter { !ids.contains($0.thread.id) }
+        verified = above.count + new.count
+        nextPageToken = token
     }
 
     /// Loads the next page. The store owns the request, so scrolling away from the end doesn't cancel it.
@@ -332,9 +357,7 @@ final class MailStore {
             let page = try await page(after: token)
             guard current == generation else { return }
             guard remembersChanges(since: asOf) else { startLoading(); return }
-            let known = Set(base.map(\.thread.id))
-            base += entries(page.threads.filter { !known.contains($0.id) }, asOf: asOf)
-            nextPageToken = page.nextPageToken
+            add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
             rebuild()
         } catch {
             guard current == generation else { return }
@@ -365,6 +388,7 @@ final class MailStore {
 
     /// Takes in news about the open conversation, and fetches any email that has just arrived in it.
     private func updateOpen(_ fresh: Entry) {
+        if fresh.thread.messages.map(\.id) != openBase?.thread.messages.map(\.id) { openNews += 1 }
         openBase = fresh
         guard let shown = reading?.messages, openScope != .drafts else { return }
         if Set(shown.filter { !$0.isDraft }.map(\.id)) != Set(fresh.thread.messages.map(\.id)) {
@@ -379,13 +403,16 @@ final class MailStore {
         guard !staleCounts.isEmpty else { return }
         countTask?.cancel()
         countTask = Task { [service] in
-            for box in ([mailbox] + Mailbox.main).filter(staleCounts.contains) + staleCounts.subtracting(Mailbox.main + [mailbox]) {
-                let asOf = confirmedCount
+            let main = Mailbox.main.filter { $0 != mailbox }
+            for box in ([mailbox] + main).filter(staleCounts.contains) + staleCounts.subtracting(Mailbox.main + [mailbox]) {
+                let asOf = confirmedCount, wasBusy = !operations.isEmpty
                 let count = try? await service.unreadCount(in: box)
                 guard !Task.isCancelled else { return }
-                staleCounts.remove(box)
-                guard let count, remembersChanges(since: asOf) else { continue }
-                baseCounts[box] = (count, asOf)
+                guard let count else { continue }
+                // A change that was on its way may or may not be in this total. It is asked for again afterwards.
+                let isClear = !wasBusy && operations.isEmpty && asOf == confirmedCount
+                if isClear { staleCounts.remove(box) } else if baseCounts[box] != nil { continue }
+                baseCounts[box] = (count, confirmedCount)
                 rebuildCounts()
             }
         }
@@ -471,11 +498,13 @@ final class MailStore {
         openBase = base.first { $0.thread.id == thread.id } ?? Entry(thread: thread)
         openScope = scope
         openThread = thread
+        reading?.imagesAllowed = []
         let key = openScope == .drafts ? "drafts " + thread.id : thread.id, saved = readings[key]
         if let saved, let messages = saved.messages, openScope != .drafts {
             saved.isOutdated = Set(messages.map(\.id)) != Set((openBase?.thread.messages ?? []).map(\.id))
         }
         reading = saved ?? Reading(threadID: thread.id)
+        reading?.markWhenSeen = Set(thread.messages.filter { $0.has(GmailLabel.unread) }.map(\.id))
         readings[key] = reading
         recentReadings.removeAll { $0 == key }
         recentReadings.append(key)
@@ -488,12 +517,15 @@ final class MailStore {
         guard let reading else { return }
         if reading.expanded.remove(message.id) != nil { return }
         reading.expanded.insert(message.id)
+        markShownAsRead()
         Task { await finishBodies(in: reading) }
     }
 
     /// Fetches the long emails you can see, newest first.
     private func finishBodies(in reading: Reading) async {
         for message in (reading.messages ?? []).reversed() where message.unfinished != nil && reading.expanded.contains(message.id) {
+            guard reading.fetching.insert(message.id).inserted else { continue }
+            defer { reading.fetching.remove(message.id) }
             reading.failedBodies[message.id] = nil
             do {
                 let finished = try await service.finish(message)
@@ -515,6 +547,8 @@ final class MailStore {
 
     func closeThread() {
         readTask?.cancel()
+        // Images are allowed for one visit, not for good: loading them again would tell the sender again.
+        reading?.imagesAllowed = []
         openBase = nil
         openThread = nil
         reading = nil
@@ -525,6 +559,7 @@ final class MailStore {
         guard let reading else { return }
         reading.errorText = nil
         readTask?.cancel()
+        let news = openNews
         readTask = Task { [service] in
             do {
                 let all = try await service.messages(in: reading.threadID)
@@ -533,11 +568,20 @@ final class MailStore {
                 let known = Dictionary((reading.messages ?? []).map { ($0.id, $0) }) { first, _ in first }
                 // Keep any long email that has already been fetched.
                 let messages = (openScope == .drafts || real.isEmpty ? drafts : real).map { $0.unfinished != nil ? known[$0.id] ?? $0 : $0 }
+                let listed = Set(openThread?.messages.map(\.id) ?? [])
+                if openScope != .drafts { adopt(real) }
                 let unread = Set(openThread?.messages.filter { $0.has(GmailLabel.unread) }.map(\.id) ?? [])
-                for message in messages where known[message.id] == nil && (unread.contains(message.id) || message.id == messages.last?.id) { reading.expanded.insert(message.id) }
+                for message in messages where known[message.id] == nil {
+                    if reading.messages != nil || !listed.contains(message.id) { reading.markWhenSeen.insert(message.id) }
+                    if message.id == messages.last?.id { reading.expanded.insert(message.id) }
+                }
+                reading.expanded.formUnion(unread.intersection(reading.markWhenSeen).intersection(messages.map(\.id)))
                 reading.messages = messages
-                reading.isOutdated = false
+                // If the list has heard of a newer email since this was asked for, this answer is already old.
+                let isOld = news != openNews && openScope != .drafts && !Set(openThread?.messages.map(\.id) ?? []).isSubset(of: messages.map(\.id))
+                reading.isOutdated = isOld
                 markShownAsRead()
+                if isOld { return loadMessages() }
                 await finishBodies(in: reading)
             } catch {
                 guard !Task.isCancelled, self.reading === reading else { return }
@@ -547,10 +591,31 @@ final class MailStore {
         }
     }
 
-    /// Marks as read only emails that have loaded and that you can see. While you're selecting others, you can't.
+    /// Takes the messages in the open conversation from its full contents, which can be newer than the list, so
+    /// that archiving or binning it covers everything you can see.
+    private func adopt(_ messages: [MailMessage]) {
+        guard var entry = openBase, messages.allSatisfy({ $0.labels != nil }), !messages.isEmpty else { return }
+        let known = Dictionary(entry.thread.messages.map { ($0.id, $0) }) { first, _ in first }
+        let refs = messages.map { known[$0.id] ?? MessageRef(id: $0.id, labels: $0.labels ?? []) }
+        // Anything the list knows that this doesn't may be newer still.
+        guard refs.map(\.id) != entry.thread.messages.map(\.id), Set(known.keys).isSubset(of: refs.map(\.id)) else { return }
+        for ref in refs where known[ref.id] == nil { confirmedLabels[ref.id] = ref.labels }
+        entry.thread.messages = refs
+        entry.thread.count = refs.count
+        openBase = entry
+        if let index = base.firstIndex(where: { $0.thread.id == entry.thread.id }) {
+            base[index].thread = entry.thread
+            base[index].shown = shown(base[index])
+        }
+        rebuild()
+    }
+
+    /// Marks as read only emails you can see: opened out, fully loaded, and not hidden while you're selecting others.
     private func markShownAsRead() {
-        guard !isSelecting, let messages = reading?.messages, let openThread else { return }
-        let shown = Set(messages.filter { $0.unfinished == nil }.map(\.id)), unread = openThread.messages.filter { $0.has(GmailLabel.unread) && shown.contains($0.id) }
+        guard !isSelecting, let reading, let messages = reading.messages, let openThread else { return }
+        let seen = Set(messages.filter { $0.unfinished == nil && reading.expanded.contains($0.id) }.map(\.id)).intersection(reading.markWhenSeen)
+        let unread = openThread.messages.filter { $0.has(GmailLabel.unread) && seen.contains($0.id) }
+        reading.markWhenSeen.subtract(seen)
         if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
     }
 
@@ -581,7 +646,7 @@ final class MailStore {
     func compose() { draft = Draft() }
 
     func reply(to message: MailMessage, all: Bool) {
-        guard let openThread else { return }
+        guard let openThread, reading?.isOutdated == false else { return }
         draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all)
     }
 
@@ -623,10 +688,10 @@ final class MailStore {
     /// Emails that came to you, leaving out your own replies in the same conversation.
     private func received(_ thread: MailThread) -> [MessageRef] { thread.messages.filter { !$0.has(GmailLabel.sent) || $0.has(GmailLabel.inbox) } }
 
-    func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), to: \.messages) }
+    func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), thenNext: true, to: \.messages) }
 
     func bin(_ threads: [MailThread]) {
-        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), to: \.messages)
+        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), thenNext: true, to: \.messages)
     }
 
     func setRead(_ read: Bool, _ threads: [MailThread]) {
@@ -634,6 +699,7 @@ final class MailStore {
             change(threads, "marked as read", LabelChange(remove: [GmailLabel.unread]), to: \.messages)
         } else {
             // Like Gmail, only the newest message becomes unread, not the whole history.
+            if let open = threads.first(where: { $0.id == openThread?.id }) { reading?.markWhenSeen.subtract(open.messages.map(\.id)) }
             change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread])) { (self.received($0).last ?? $0.messages.last).map { [$0] } ?? [] }
         }
     }
@@ -652,13 +718,13 @@ final class MailStore {
     func move(_ threads: [MailThread], to mailbox: Mailbox) {
         guard let category = mailbox.category else { return }
         let others = Set(GmailLabel.categories).subtracting([category])
-        change(threads, "moved to \(mailbox.title)", LabelChange(add: [GmailLabel.inbox, category], remove: others.union([GmailLabel.spam, GmailLabel.trash])), to: received)
+        change(threads, "moved to \(mailbox.title)", LabelChange(add: [GmailLabel.inbox, category], remove: others.union([GmailLabel.spam, GmailLabel.trash])), thenNext: true, to: received)
     }
 
     func addLabel(_ label: UserLabel, to threads: [MailThread]) { change(threads, "labelled \(label.name)", LabelChange(add: [label.id]), to: \.messages) }
 
     func reportSpam(_ threads: [MailThread]) {
-        change(threads, "reported as spam", LabelChange(add: [GmailLabel.spam], remove: [GmailLabel.inbox]), to: received)
+        change(threads, "reported as spam", LabelChange(add: [GmailLabel.spam], remove: [GmailLabel.inbox]), thenNext: true, to: received)
     }
 
     /// Marks every unread message in the current view as read, including those not loaded yet.
@@ -668,16 +734,19 @@ final class MailStore {
         enqueue(.markAllRead(mailbox, pressed: .now), [])
     }
 
-    private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, to messages: (MailThread) -> [MessageRef]) {
+    private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, thenNext: Bool = false, to messages: (MailThread) -> [MessageRef]) {
         guard !targets.isEmpty else { return }
         let affected = targets.flatMap(messages)
         // A star is its own small action, and shouldn't throw away what you were selecting.
         if text != nil { endSelecting() }
-        guard affected.contains(where: { !change.effective(on: $0.labels).isEmpty }) else {
+        // It may look right only because of an earlier change that could still fail.
+        guard affected.contains(where: { !change.effective(on: $0.labels).isEmpty || !change.effective(on: confirmedLabels[$0.id] ?? $0.labels).isEmpty }) else {
             if text != nil { show(Toast(text: targets.allSatisfy(\.messages.isEmpty) ? "Drafts can't be changed here yet" : "Nothing to change")) }
             return
         }
-        let count = targets.count, position = openThread.flatMap { open in threads.firstIndex { $0.id == open.id } }
+        let count = targets.count
+        // After several at once there is no obvious next email, and opening one would mark it read.
+        let position = thenNext && count == 1 && targets[0].id == openThread?.id ? threads.firstIndex { $0.id == targets[0].id } : nil
         // Every one of them, even any that already look right: an earlier change that made them so could still fail.
         let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
         if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
@@ -789,7 +858,9 @@ final class MailStore {
         staleCounts.formUnion(unread.keys.filter { baseCounts[$0]?.count.hasMore == true })
         if confirmed.count > 500 {
             confirmed.removeFirst()
-            baseCounts = baseCounts.filter { remembersChanges(since: $0.value.asOf) }
+            let expired = baseCounts.filter { !remembersChanges(since: $0.value.asOf) }.keys
+            staleCounts.formUnion(expired)
+            for box in expired { baseCounts[box]?.asOf = confirmedCount; baseCounts[box]?.count = counts[box] ?? UnreadCount(value: 0) }
         }
         for edit in edits { for id in edit.messageIDs { confirmedLabels[id] = edit.change.applied(to: confirmedLabels[id] ?? []) } }
         for index in base.indices where base[index].thread.apply(edits) {

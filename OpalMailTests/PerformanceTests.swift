@@ -29,7 +29,10 @@ struct PerformanceTests {
         return GmailService(auth: GoogleAuth(config: config, saved: me, storage: SignInStorage(read: { nil }, save: { _ in true }, delete: { true }), session: session), session: session)
     }
 
-    private func wait(_ condition: () -> Bool) async { while !condition() { try? await Task.sleep(for: .milliseconds(1)) } }
+    private func wait(_ condition: () -> Bool) async {
+        for _ in 0..<10_000 where !condition() { try? await Task.sleep(for: .milliseconds(1)) }
+        #expect(condition())
+    }
 
     @Test func openingTheAppAndSwitchingViews() async throws {
         let store = MailStore(service: gmail()), clock = ContinuousClock()

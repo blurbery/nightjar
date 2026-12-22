@@ -8,6 +8,8 @@ struct ThreadListView: View {
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
+    /// Where to go back to, if that email hasn't loaded yet.
+    @State private var awaited: String?
     private final class OnScreen { var ids: Set<String> = [] }
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @Environment(\.dynamicTypeSize) private var textSize
@@ -15,7 +17,8 @@ struct ThreadListView: View {
     private func restoreScroll(_ list: ScrollViewProxy) {
         let saved = store.activeSearch == nil ? store.topEmails[store.mailbox] : nil
         // Once the new rows are in place.
-        Task { if let id = saved ?? store.threads.first?.id { list.scrollTo(id, anchor: .top) } }
+        awaited = saved.flatMap { id in store.threads.contains { $0.id == id } ? nil : id }
+        Task { if let id = (awaited == nil ? saved : nil) ?? store.threads.first?.id { list.scrollTo(id, anchor: .top) } }
     }
 
     /// Beside a dock the system already leaves a gap, so the page takes less of its own there to stay centred.
@@ -60,11 +63,17 @@ struct ThreadListView: View {
         .listStyle(.plain)
         // Only when a person has scrolled. The list also moves by itself when the view changes.
         .onScrollPhaseChange { old, new in
+            if new == .interacting { awaited = nil }
             guard new == .idle, old != .idle, old != .animating, store.activeSearch == nil else { return }
             store.topEmails[store.mailbox] = store.threads.first { onScreen.ids.contains($0.id) }?.id
         }
         .onChange(of: store.mailbox, initial: true) { restoreScroll(list) }
         .onChange(of: store.activeSearch) { restoreScroll(list) }
+        .onChange(of: store.threads.count) {
+            guard let id = awaited, store.threads.contains(where: { $0.id == id }) else { return }
+            awaited = nil
+            Task { list.scrollTo(id, anchor: .top) }
+        }
         .sensoryFeedback(.selection, trigger: store.isSelecting) { !$0 && $1 }
         .refreshable { await store.refresh() }
         .overlay { ListStatus(store: store, session: session) }

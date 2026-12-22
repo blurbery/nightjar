@@ -145,7 +145,7 @@ extension MailMessage {
                   cc: cc.contacts, replyTo: replyTo.contacts, date: message.date,
                   snippet: (message.snippet ?? "").unescapingHTML, text: content?.text,
                   linkedText: content?.html == nil ? content?.text.map(HTMLBody.linked) : nil, html: content?.html.map(HTMLBody.init), attachments: message.payload?.attachments ?? [],
-                  messageID: message.header("Message-ID"), references: message.header("References"), isDraft: message.isDraft,
+                  messageID: message.header("Message-ID"), references: message.header("References"), isDraft: message.isDraft, labels: message.labelIds.map(Set.init),
                   unreadableReplyTo: replyTo.isComplete ? nil : message.header("Reply-To"), hasUnreadableRecipients: !to.isComplete || !cc.isComplete,
                   unfinished: (message.payload?.missingBodyIDs ?? []).allSatisfy { fetched[$0] != nil } ? nil : message)
     }

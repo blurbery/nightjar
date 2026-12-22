@@ -74,8 +74,9 @@ struct GmailService: MailService {
 
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String] {
         var ids: [String] = [], token: String?
-        // Gmail's search takes whole seconds, and leaves out the second it is given.
-        let query = [mailbox.query, "before:\(Int(date.timeIntervalSince1970) + 1)"].compactMap { $0 }.joined(separator: " ")
+        // Gmail's search takes whole seconds. Rounding down can miss an email from the last moment before the tap,
+        // which is better than marking one read that came just after it.
+        let query = [mailbox.query, "before:\(Int(date.timeIntervalSince1970))"].compactMap { $0 }.joined(separator: " ")
         repeat {
             var items = Self.filter(mailbox, unread: true).filter { $0.name != "q" } + [.init(name: "q", value: query), .init(name: "maxResults", value: "500")]
             if let token { items.append(.init(name: "pageToken", value: token)) }
@@ -159,7 +160,12 @@ struct GmailService: MailService {
         var retriedSignIn = false, waits = 0
         /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
         var mayHaveWorked = false
-        func failure(_ error: MailError) -> MailError { mayHaveWorked && !error.isRefusal ? .noAnswer : error }
+        func failure(_ error: MailError) -> MailError {
+            guard mayHaveWorked, !error.isRefusal else { return error }
+            // Still say it was the server's trouble, so one change that always fails can be given up on.
+            if case .server(let code) = error { return .server(max(code, 500)) }
+            return .noAnswer
+        }
         while true {
             try Task.checkCancellation()
             var request = URLRequest(url: Self.url(path, query))
