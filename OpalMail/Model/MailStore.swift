@@ -64,7 +64,6 @@ final class MailStore {
         didSet { if oldValue, !isSelecting { Task { markShownAsRead() } } }
     }
     private(set) var selection: Set<String> = []
-    private(set) var isMarkingAllRead = false
     /// Changes held back until Gmail can be reached again.
     private(set) var waitingChanges = 0
     var needsSignIn = false
@@ -191,6 +190,8 @@ final class MailStore {
 
     /// Reaching this conversation starts the next page loading, a little before the end.
     var prefetchID: String? { nextPage != nil && threads.count > 8 ? threads[threads.count - 8].id : nil }
+    /// When "Select all" was tapped, until something is chosen or left out by hand.
+    private var selectedAllAt: Date?
     var allSelected: Bool { !threads.isEmpty && selection.count == threads.count }
     var unread: UnreadCount? { counts[mailbox] }
     var selectedThreads: [MailThread] { threads.filter { selection.contains($0.id) } }
@@ -939,15 +940,36 @@ final class MailStore {
     func toggleSelection(_ thread: MailThread) {
         // Gmail doesn't allow changes to several drafts at once.
         guard scope != .drafts else { return }
+        selectedAllAt = nil
         if selection.remove(thread.id) == nil { selection.insert(thread.id) }
         isSelecting = !selection.isEmpty
     }
 
-    func toggleSelectAll() { selection = allSelected ? [] : Set(threads.map(\.id)) }
+    func toggleSelectAll() {
+        selectedAllAt = allSelected ? nil : .now
+        selection = allSelected ? [] : Set(threads.map(\.id))
+    }
+
+    /// "Select all" means the whole list as it was then, including unread mail further down that hasn't loaded yet or
+    /// has loaded since. Choosing every email on screen by hand means only those.
+    private var selectsWholeList: Bool { selectedAllAt != nil && isSelecting && activeSearch == nil && (listHasMore || isIncomplete || !allSelected) }
+
+    /// What to call marking the selected emails read. Nil if there is nothing unread among them.
+    var markReadTitle: String? {
+        guard isSelecting, scope != .drafts, selectedThreads.contains(where: \.isUnread) || (selectsWholeList && (unread?.value ?? 0) > 0) else { return nil }
+        return selection.count == 1 && !selectsWholeList ? "Mark as read" : "Mark all as read"
+    }
+
+    func markSelectedRead() {
+        guard selectsWholeList, let selectedAllAt else { return setRead(true, selectedThreads) }
+        endSelecting()
+        markAllRead(before: selectedAllAt)
+    }
 
     func endSelecting() {
         isSelecting = false
         selection = []
+        selectedAllAt = nil
     }
 
     // MARK: Actions
@@ -1013,10 +1035,10 @@ final class MailStore {
     }
 
     /// Marks every unread message in the current view as read, including those not loaded yet.
-    func markAllRead() {
-        guard !isMarkingAllRead, activeSearch == nil else { return }
-        isMarkingAllRead = true
-        enqueue(.markAllRead(mailbox, pressed: .now), [])
+    /// Several can wait their turn, such as one view after another.
+    func markAllRead(before pressed: Date = .now) {
+        guard activeSearch == nil else { return }
+        enqueue(.markAllRead(mailbox, pressed: pressed), [])
     }
 
     private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, thenNext: Bool = false, to messages: (MailThread) -> [MessageRef]) {
@@ -1168,7 +1190,6 @@ final class MailStore {
         let operation = operations.remove(at: index)
         applied[id] = operation.applied
         applied[id - 200] = nil
-        if operation.isMarkAllRead { isMarkingAllRead = operations.contains(where: \.isMarkAllRead) }
         let done = operation.applied.reduce(0) { $0 + $1.messageIDs.count }
 
         if operation.isCancelled {

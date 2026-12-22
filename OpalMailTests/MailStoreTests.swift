@@ -466,7 +466,7 @@ struct MailStoreTests {
         #expect(store.unread?.value == 3)
         store.markAllRead()
         await store.settle()
-        #expect(store.unread?.value == 0 && !store.threads.contains(where: \.isUnread) && !store.isMarkingAllRead)
+        #expect(store.unread?.value == 0 && !store.threads.contains(where: \.isUnread))
         store.toast?.undo?()
         await store.settle()
         #expect(store.unread?.value == 3)
@@ -1143,6 +1143,79 @@ struct MailStoreTests {
         await store.settle()
         let deleted = await service.deleted, left = await service.threads
         #expect(deleted.isEmpty && left == [newer])
+    }
+
+    @Test func markingReadComesFromSelecting() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("c", inbox), thread("d", unread)])
+        let store = await opened(service)
+        #expect(store.markReadTitle == nil)
+        store.toggleSelection(try find("c", store))
+        #expect(store.markReadTitle == nil)
+        store.toggleSelection(try find("a", store))
+        #expect(store.markReadTitle == "Mark all as read")
+        store.toggleSelection(try find("c", store))
+        #expect(store.markReadTitle == "Mark as read")
+        store.markSelectedRead()
+        #expect(!store.isSelecting)
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["b0", "d0"])
+        store.toggleSelection(try find("b", store))
+        store.toggleSelectAll()
+        #expect(store.markReadTitle == "Mark all as read")
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary).isEmpty)
+    }
+
+    /// Only "Select all" reaches mail that hasn't loaded, never ones chosen by hand, even if that is every one on screen.
+    @Test(arguments: [(["a"], true, [String]()), (["a", "b"], false, ["c0", "d0"]), (["a", "b", "x"], false, ["c0", "d0"])])
+    func selectAllCoversMailFurtherDown(chosen: [String], all: Bool, left: [String]) async throws {
+        let service = ControlledService(["a", "b", "x", "c", "d"].map { thread($0, $0 == "x" ? inbox : unread) })
+        await service.page(size: 3, error: nil)
+        let store = await opened(service)
+        #expect(ids(store) == ["a", "b", "x"] && store.nextPage != nil)
+        for id in chosen { store.toggleSelection(try find(id, store)) }
+        if all { store.toggleSelectAll() }
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == left)
+    }
+
+    /// More of the list can load, or new mail arrive, between "Select all" and the next tap.
+    @Test func selectAllMeansTheListAsItWasThen() async throws {
+        let old = ["a", "b", "x", "c", "d", "e", "f"].map { thread($0, $0 == "x" ? inbox : unread, at: .now.addingTimeInterval(-60)) }, service = ControlledService(old)
+        await service.page(size: 3, error: nil)
+        let store = await opened(service)
+        store.toggleSelection(try find("a", store))
+        store.toggleSelectAll()
+        await store.loadMore()
+        await service.setThreads([thread("new", unread, at: .now.addingTimeInterval(60))] + old)
+        await store.refresh()
+        await store.settle()
+        #expect(store.threads.count > store.selection.count && store.selection == ["a", "b", "x"])
+        #expect(store.markReadTitle == "Mark all as read")
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["new0"])
+    }
+
+    @Test func aSecondViewCanBeMarkedReadBeforeTheFirstFinishes() async throws {
+        let social: Set<String> = ["INBOX", "CATEGORY_SOCIAL", "UNREAD"]
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("s", social), thread("t", social)])
+        await service.page(size: 1, error: nil)
+        let store = await opened(service)
+        await service.changing.close()
+        for (box, id) in [(Mailbox.primary, "a"), (.social, "s")] {
+            store.show(box)
+            await eventually { store.threads.contains { $0.id == id } }
+            store.toggleSelection(try find(id, store))
+            store.toggleSelectAll()
+            store.toggleSelectAll()
+            store.markSelectedRead()
+        }
+        await service.changing.open()
+        await store.settle()
+        #expect(await service.unread(in: .allMail).isEmpty)
     }
 
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {

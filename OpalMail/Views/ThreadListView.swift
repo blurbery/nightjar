@@ -118,7 +118,7 @@ struct ThreadListView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(action: openMenu) { Label { Text("Profile and menu") } icon: { ProfilePhoto.barIcon(store.photo) } } }
                 if store.isSelecting {
                     if dockEdge != nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-                    ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)
+                    ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: dockEdge == nil ? .bottomBar : .topBarTrailing, isSelection: true)
                 } else {
                     ToolbarItem(placement: .bottomBar) { Button("Search", systemImage: "magnifyingglass") { store.isSearching = true } }
                     if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
@@ -141,12 +141,16 @@ private struct ListHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if store.isSelecting {
-                HStack {
-                    Button(store.allSelected ? "Deselect all" : "Select all", systemImage: "checklist") { store.toggleSelectAll() }.fontWeight(.semibold)
-                    Spacer()
-                    if isWide { Button("Stop selecting", systemImage: "xmark") { store.endSelecting() }.labelStyle(.iconOnly).frame(width: 44, height: 44) }
+                // The open Duo's list is narrow, so there the second button goes underneath.
+                ViewThatFits(in: .horizontal) {
+                    HStack { selectAllButton; Spacer(minLength: 8); markReadButton; stopButton }
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack { selectAllButton; Spacer(minLength: 8); stopButton }
+                        markReadButton
+                    }
                 }
-                .frame(minHeight: 40)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
             } else if isWide || store.isSearching || store.activeSearch != nil {
                 HStack(spacing: 4) {
                     SearchField(text: $store.searchText, focusesAtOnce: !isWide && store.activeSearch == nil) { store.search(store.searchText) }
@@ -164,12 +168,7 @@ private struct ListHeader: View {
                 Label("\(store.waitingChanges) \(store.waitingChanges == 1 ? "change" : "changes") waiting for Gmail", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(Color.opalGrey)
             }
             if !store.isSelecting && store.activeSearch == nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack { unreadLabel; Spacer(minLength: 8); markAllButton }
-                    VStack(alignment: .leading, spacing: 0) { unreadLabel; markAllButton }
-                }
-                .font(.subheadline)
-                .frame(minHeight: 44)
+                unreadLabel.font(.subheadline).frame(minHeight: 32)
                 if store.mailbox == .bin || store.mailbox == .spam {
                     Text("Gmail deletes these for good after 30 days.").font(.footnote).foregroundStyle(Color.opalGrey)
                 }
@@ -181,15 +180,19 @@ private struct ListHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var selectAllButton: some View {
+        Button(store.allSelected ? "Deselect all" : "Select all", systemImage: "checklist") { store.toggleSelectAll() }.labelIconToTitleSpacing(5).lineLimit(1).fixedSize().frame(minHeight: 44)
+    }
+    @ViewBuilder private var stopButton: some View {
+        if isWide { Button("Stop selecting", systemImage: "xmark") { store.endSelecting() }.labelStyle(.iconOnly).frame(width: 44, height: 44) }
+    }
+
     private var unreadLabel: some View { Text(unreadText).foregroundStyle(Color.opalGrey).lineLimit(1).fixedSize() }
 
-    @ViewBuilder private var markAllButton: some View {
-        if let unread = store.unread, unread.value > 0 {
-            Button { store.markAllRead() } label: {
-                if store.isMarkingAllRead { ProgressView() } else { Label("Mark all read", systemImage: "envelope.open").labelIconToTitleSpacing(5).lineLimit(1).fixedSize().frame(minHeight: 44) }
-            }
-            .fontWeight(.semibold)
-            .disabled(store.isMarkingAllRead)
+    @ViewBuilder private var markReadButton: some View {
+        if let title = store.markReadTitle {
+            Button(title, systemImage: "envelope.open") { withAnimation(.snappy) { store.markSelectedRead() } }
+                .labelIconToTitleSpacing(5).lineLimit(1).fixedSize().frame(minHeight: 44)
         }
     }
 
