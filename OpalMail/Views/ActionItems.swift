@@ -9,6 +9,8 @@ struct ActionItems: ToolbarContent {
     /// The view they are being looked at in.
     let box: Mailbox
     let placement: ToolbarItemPlacement
+    /// Whether these were selected in the list, rather than being the open email.
+    var isSelection = false
     /// Set for an open email that went to more than one person.
     var replyAll: (() -> Void)?
 
@@ -20,8 +22,8 @@ struct ActionItems: ToolbarContent {
             default: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive(targets) } }
             }
             if box != .bin { Button("Delete", systemImage: "trash") { withAnimation(.snappy) { store.bin(targets) } } }
-            let unread = targets.contains(where: \.isUnread)
-            Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
+            // The same as the button above the list, in name and in what it does.
+            if isSelection, let title = store.markReadTitle { Button(title, systemImage: "envelope.open") { withAnimation(.snappy) { store.markSelectedRead() } } } else { readButton }
             Menu("More", systemImage: "ellipsis") {
                 if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
                 Menu("Move to", systemImage: "folder") {
@@ -37,6 +39,11 @@ struct ActionItems: ToolbarContent {
                 if box != .spam && box != .bin { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
             }
         }
+    }
+
+    private var readButton: some View {
+        let unread = targets.contains(where: \.isUnread)
+        return Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
     }
 }
 

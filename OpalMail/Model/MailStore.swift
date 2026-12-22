@@ -191,6 +191,7 @@ final class MailStore {
 
     /// Reaching this conversation starts the next page loading, a little before the end.
     var prefetchID: String? { nextPage != nil && threads.count > 8 ? threads[threads.count - 8].id : nil }
+    private var choseSelectAll = false
     var allSelected: Bool { !threads.isEmpty && selection.count == threads.count }
     var unread: UnreadCount? { counts[mailbox] }
     var selectedThreads: [MailThread] { threads.filter { selection.contains($0.id) } }
@@ -942,14 +943,19 @@ final class MailStore {
     func toggleSelection(_ thread: MailThread) {
         // Gmail doesn't allow changes to several drafts at once.
         guard scope != .drafts else { return }
+        choseSelectAll = false
         if selection.remove(thread.id) == nil { selection.insert(thread.id) }
         isSelecting = !selection.isEmpty
     }
 
-    func toggleSelectAll() { selection = allSelected ? [] : Set(threads.map(\.id)) }
+    func toggleSelectAll() {
+        choseSelectAll = !allSelected
+        selection = allSelected ? [] : Set(threads.map(\.id))
+    }
 
-    /// "Select all" means the whole list, including unread mail further down that hasn't loaded yet.
-    private var selectsWholeList: Bool { allSelected && activeSearch == nil && nextPage != nil }
+    /// "Select all" means the whole list, including unread mail further down that hasn't loaded yet. Choosing every
+    /// email on screen by hand means only those.
+    private var selectsWholeList: Bool { choseSelectAll && allSelected && activeSearch == nil && nextPage != nil }
 
     /// What to call marking the selected emails read. Nil if there is nothing unread among them.
     var markReadTitle: String? {

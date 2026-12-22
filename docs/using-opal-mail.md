@@ -48,7 +48,7 @@ You can act on several conversations at once:
 - Tap any email's sender circle, or press and hold a row for a moment.
 - Tap additional rows to add or remove them from the selection.
 - Tap **Select all** (or **Deselect all**) in the header.
-- Use **Archive** (or **Restore** / **Not spam**), **Delete**, **Mark as read** / **Mark as unread**, or **More** to apply one action to every selected conversation.
+- Use **Archive** (or **Restore** / **Not spam**), **Delete**, **Mark as read** (**Mark all as read** for several) / **Mark as unread**, or **More** to apply one action to every selected conversation.
 - Tap **Stop selecting** to leave selection mode.
 
 ## Swiping
@@ -78,9 +78,9 @@ Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answ
 
 ## Marking as read
 
-Press and hold an email to select it. **Mark as read** appears at the top. Select more, or tap **Select all**, and it becomes **Mark all as read**.
+Press and hold an email to select it. **Mark as read** appears at the top. Select more, or tap **Select all**, and it becomes **Mark all as read**. The read button beside **Archive** and **Delete** has the same name and does the same thing.
 
-- After **Select all**, it also covers unread emails further down that haven't loaded yet. Otherwise it covers only the ones you selected.
+- After **Select all**, it also covers unread emails further down that haven't loaded yet. Otherwise it covers only the ones you selected, even if you ticked every email on screen yourself.
 - After **Select all** in a list with more to load, it only covers emails that arrived before you tapped, and an **Undo** bar shows how many were marked once Gmail finishes.
 - It doesn't appear when nothing selected is unread. The envelope button beside it can mark emails unread.
 

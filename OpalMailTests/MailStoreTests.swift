@@ -1144,15 +1144,15 @@ struct MailStoreTests {
         #expect(await service.unread(in: .primary).isEmpty)
     }
 
-    /// Only "Select all" reaches mail that hasn't loaded, never a few that happen to be chosen.
-    @Test(arguments: [(true, [String]()), (false, ["c0", "d0"])])
-    func selectAllCoversMailFurtherDown(all: Bool, left: [String]) async throws {
+    /// Only "Select all" reaches mail that hasn't loaded, never ones chosen by hand, even if that is every one on screen.
+    @Test(arguments: [(["a"], true, [String]()), (["a", "b"], false, ["c0", "d0"]), (["a", "b", "x"], false, ["c0", "d0"])])
+    func selectAllCoversMailFurtherDown(chosen: [String], all: Bool, left: [String]) async throws {
         let service = ControlledService(["a", "b", "x", "c", "d"].map { thread($0, $0 == "x" ? inbox : unread) })
         await service.page(size: 3, error: nil)
         let store = await opened(service)
         #expect(ids(store) == ["a", "b", "x"] && store.nextPage != nil)
-        if all { store.toggleSelection(try find("a", store)); store.toggleSelectAll() }
-        else { for id in ["a", "b"] { store.toggleSelection(try find(id, store)) } }
+        for id in chosen { store.toggleSelection(try find(id, store)) }
+        if all { store.toggleSelectAll() }
         store.markSelectedRead()
         await store.settle()
         #expect(await service.unread(in: .primary) == left)

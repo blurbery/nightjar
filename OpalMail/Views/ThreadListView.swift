@@ -118,7 +118,7 @@ struct ThreadListView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(action: openMenu) { Label { Text("Profile and menu") } icon: { ProfilePhoto.barIcon(store.photo) } } }
                 if store.isSelecting {
                     if dockEdge != nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-                    ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)
+                    ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: dockEdge == nil ? .bottomBar : .topBarTrailing, isSelection: true)
                 } else {
                     ToolbarItem(placement: .bottomBar) { Button("Search", systemImage: "magnifyingglass") { store.isSearching = true } }
                     if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
