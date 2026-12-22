@@ -62,7 +62,7 @@ actor SampleMailService: MailService {
 
     func messages(in threadID: String) throws -> [MailMessage] {
         guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.badResponse }
-        return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())],
+        return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())] + (thread.sender == "Maya Fernandes" ? [MailContact(name: "Sam", address: "sam@example.com")] : []),
                             date: thread.date, snippet: thread.snippet, text: bodies[threadID],
                             linkedText: bodies[threadID].map(HTMLBody.linked), html: thread.sender == "Fern & Field" ? HTMLBody(Self.newsletter) : nil)]
     }
