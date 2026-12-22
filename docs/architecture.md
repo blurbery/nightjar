@@ -66,6 +66,15 @@ flowchart LR
 - **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection or the composer. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
 - **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
 
+## Writing
+
+- `Draft` ([Draft.swift](../OpalMail/Model/Draft.swift)) holds the email. `body` is always the plain words, and `rich` is a `RichText` only when there is formatting. `encoded` builds the finished email: plain text alone, or plain text and HTML together, with files beside them.
+- `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently.
+- `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
+- `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, once only.
+- Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Replacing one is safe to repeat. `draft(messageID:)` opens a draft only if every piece of it arrived.
+- `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.
+
 ## HTML safety and rendering
 
 Emails follow a two-path renderer:

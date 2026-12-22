@@ -10,7 +10,7 @@ Your mail is grouped into main views, folders and your own Gmail labels.
 - **Folders**: **Sent**, **Drafts**, **Spam**, **Bin**, **All mail**, **Whole inbox**, **Snoozed** and **Forums**. Open them from the menu or sidebar.
 - **Labels**: any custom labels you created in Gmail appear in alphabetical order below Folders.
 
-The main views show their unread message count (up to `99+`) in the menu, sidebar, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. **Drafts** lets you read existing drafts, though you cannot edit, send or change them in Opal Mail yet.
+The main views show their unread message count (up to `99+`) in the menu, sidebar, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it.
 
 ## Marks in the list
 
@@ -102,13 +102,24 @@ When signed in to Gmail, search asks Gmail across your mailbox excluding **Spam*
 
 Tap **Write an email** to open the composer.
 
-1. Fill in **To** and, if needed, **Cc**. Separate multiple addresses with commas, semicolons or new lines. Use plain email addresses without display names.
-2. Add a **Subject** and write your message in **Write your email**. Messages are sent as plain text.
+1. Type an address in **To**. A comma, a space or Return turns it into a pill. Tap a pill, then tap it again, to remove it. An address with an orange outline isn't complete, and **Send** stays off until it is fixed. Tap **Cc** to add more people.
+2. Add a **Subject** and write your email.
 3. Tap **Send**.
 
-When replying, the quoted original message appears below your text and is appended when sent. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top of the composer so you can check **To** and **Cc** before sending.
+A small bar sits above the keyboard:
 
-If you tap **Close** after typing, Opal Mail asks **Discard this email?** with **Discard** and **Keep writing**. Unsent messages are not saved as drafts.
+- **Format** (Aa) opens Apple's own Format panel: headings, bold, italic, underline, strikethrough, colour, font, size, lists, alignment and indents.
+- **Attach** (the paperclip) offers **Take photo or video**, **Photo library**, **Scan document**, **Scan text** and **Attach file**. Scanned pages become one PDF, and scanned text goes into the email.
+
+Photos are made smaller before they are sent, and lose the place they were taken and other camera details. Files you attach are sent exactly as they are. One email holds about 18 MB, because Gmail's limit is 25 MB and files grow on the way.
+
+When replying, the original email appears in a block below your text and is included when sent. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top so you can check **To** and **Cc** before sending.
+
+### Drafts
+
+If you tap **Close** after writing something, you can choose **Save draft**, **Discard** or **Keep writing**. Tap a draft in **Drafts** to carry on, then send it or save your changes. Swipe left on a draft to delete it. Deleted drafts can't be brought back.
+
+A draft begun in another app can have formatting Opal Mail can't keep. It tells you so before you change it.
 
 If your connection drops while sending, Opal Mail does not retry automatically and warns you to check **Sent** so the email is not sent twice.
 
