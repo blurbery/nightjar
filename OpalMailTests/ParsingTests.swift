@@ -163,6 +163,17 @@ struct SimpleHTMLTests {
     func anythingElseStaysAWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
 }
 
+struct DateTests {
+    @Test func openEmailsShowAShortDate() throws {
+        let calendar = Calendar.current, now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 22)))
+        func shown(_ days: Int) throws -> String { try #require(calendar.date(byAdding: .day, value: -days, to: now)).inFull(now: now) }
+        #expect(try shown(0).hasPrefix("Today, "))
+        #expect(try shown(1).hasPrefix(now.addingTimeInterval(-86_400).formatted(.dateTime.weekday(.abbreviated)) + ", "))
+        #expect(try !shown(30).contains("2026") && shown(30).contains(", "))
+        #expect(try shown(400).contains("2025"))
+    }
+}
+
 struct MailboxTests {
     private func thread(_ labels: Set<String>...) -> MailThread {
         MailThread(id: "a", sender: "", subject: "", snippet: "", date: .now, messages: labels.enumerated().map { MessageRef(id: "\($0)", labels: $1) })

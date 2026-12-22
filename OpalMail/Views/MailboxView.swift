@@ -112,11 +112,12 @@ private struct WideLayout: View {
     @ViewBuilder private var detail: some View {
         if store.isSelecting {
             ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
+                .background(Color.opalBase)
                 .toolbar { ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: .topBarTrailing) }
         } else if let thread = store.openThread {
             ThreadView(store: store, isWide: true).id(thread.id)
         } else {
-            ContentUnavailableView("No email open", systemImage: "envelope", description: Text("Choose one from the list."))
+            EmptyScreen(title: "No email open", text: "Choose one from the list.").background(Color.opalBase)
         }
     }
 }
@@ -133,7 +134,7 @@ private struct Drawer<Content: View>: View {
                 Color.black.opacity(0.4).ignoresSafeArea().onTapGesture(perform: close).transition(.opacity).accessibilityHidden(true)
                 content
                     .frame(maxWidth: 318)
-                    .background(.background.secondary, in: .rect(cornerRadius: 34))
+                    .background(Color.opalSide, in: .rect(cornerRadius: 34))
                     .clipShape(.rect(cornerRadius: 34))
                     .padding(8)
                     .transition(.move(edge: .leading))

@@ -1,14 +1,68 @@
 import SwiftUI
 
+/// The app's tones. Email sits on the brightest surface, or the darkest at night, and what is beside it is quieter.
+/// Every pairing used for text has a contrast of at least 4.5:1.
 extension Color {
+    /// The list and the open email.
+    static let opalBase = Color(light: 0xFFFFFF, dark: 0x0E0D12)
+    /// The sidebar and menu.
+    static let opalSide = Color(light: 0xF5F4FA, dark: 0x17161D)
+    /// Fields and buttons that sit on the page.
+    static let opalRaised = Color(light: 0xEEEDF5, dark: 0x22202A)
+    /// The email that is open or ticked, and label tags.
+    static let opalSelected = Color(light: 0xECE7FF, dark: 0x2A2350)
+    /// Previews, times and other quieter words.
+    static let opalGrey = Color(light: 0x62606E, dark: 0xA3A1B0)
+    /// Orange for words. The brighter one is only for marks, because it is too pale to read on white.
+    static let opalOrangeText = Color(light: 0xA83C0C, dark: 0xFF9C78)
     static let opalOrange = Color(red: 1, green: 0.48, blue: 0.30)
     /// Behind white symbols and text, so it stays deep enough to read in dark mode.
     static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)
+
+    private init(light: Int, dark: Int) {
+        self.init(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
+    }
+}
+
+extension Date {
+    /// When an email arrived, on one line: "Today, 10:47 PM", "Mon, 10:47 PM", "22 Dec, 10:47 PM", with the year for older mail.
+    func inFull(now: Date = .now) -> String {
+        let calendar = Calendar.current, time = formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(self, inSameDayAs: now) { return "Today, \(time)" }
+        if self < now, self > now.addingTimeInterval(-6 * 86_400) { return "\(formatted(.dateTime.weekday(.abbreviated))), \(time)" }
+        if calendar.isDate(self, equalTo: now, toGranularity: .year) { return "\(formatted(.dateTime.day().month(.abbreviated))), \(time)" }
+        return formatted(date: .abbreviated, time: .omitted)
+    }
+}
+
+/// One of your own labels.
+struct LabelTag: View {
+    let name: String
+    var isOnSelected = false
+
+    var body: some View {
+        Text(name).font(.caption2.weight(.semibold)).foregroundStyle(.tint).lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 1).background(isOnSelected ? Color.opalBase : .opalSelected, in: .capsule)
+    }
+}
+
+/// An empty screen, with the app's own envelope.
+struct EmptyScreen: View {
+    let title: String, text: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text(title) } icon: { Image(.logo).resizable().scaledToFit().frame(width: 64, height: 64) }
+        } description: { Text(text) }
+    }
 }
 
 extension ShapeStyle where Self == LinearGradient {
     static var opal: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.26, green: 0.47, blue: 0.96), Color(red: 0.61, green: 0.27, blue: 0.93)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [Color(red: 0.23, green: 0.42, blue: 0.90), Color(red: 0.56, green: 0.25, blue: 0.90)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
