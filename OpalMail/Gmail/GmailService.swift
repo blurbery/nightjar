@@ -35,6 +35,20 @@ struct GmailService: MailService {
 
     func address() async throws -> String { try await get(Profile.self, "profile").emailAddress }
 
+    func photo() async -> Data? {
+        struct Person: Decodable { let picture: String? }
+        // Someone who didn't allow it, or signed in before this was added, simply sees their initial.
+        guard let token = await auth.photoToken() else { return nil }
+        var request = URLRequest(url: URL(string: "https://openidconnect.googleapis.com/v1/userinfo")!)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await session.data(for: request, delegate: NoRedirects()), (response as? HTTPURLResponse)?.statusCode == 200,
+              let picture = try? JSONDecoder().decode(Person.self, from: data).picture,
+              // The photo is public, so it is fetched without the account's token, and only from Google.
+              let url = URL(string: picture.replacing(/=s\d+(-c)?$/, with: "=s192-c")), url.scheme == "https", url.host()?.hasSuffix(".googleusercontent.com") == true,
+              let (photo, reply) = try? await session.data(from: url, delegate: NoRedirects()), (reply as? HTTPURLResponse)?.statusCode == 200, photo.count < 2_000_000 else { return nil }
+        return photo
+    }
+
     func labels() async throws -> [UserLabel] {
         (try await get(LabelList.self, "labels").labels ?? []).filter { $0.type == "user" }.map { UserLabel(id: $0.id, name: $0.name) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -212,4 +226,9 @@ extension URLError {
     var neverConnected: Bool {
         [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost].contains(code)
     }
+}
+
+/// Keeps a request on the server it was meant for.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
 }

@@ -15,7 +15,7 @@ struct MenuView: View {
                 }
                 .padding(.horizontal, 10)
                 HStack(spacing: 10) {
-                    Avatar(name: store.address)
+                    ProfilePhoto(photo: store.photo, address: store.address)
                     Text(store.address).font(.subheadline).lineLimit(1).truncationMode(.middle)
                 }
                 .padding(.horizontal, 10)
@@ -80,10 +80,17 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: Binding<Mailbox?> { store.mailbox } set: { if let box = $0, box != store.mailbox { store.show(box) } }) {
-            Section { rows(Mailbox.main) }
+            Section {
+                HStack(spacing: 10) {
+                    ProfilePhoto(photo: store.photo, address: store.address)
+                    Text(store.address).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                .selectionDisabled()
+                rows(Mailbox.main)
+            }
             Section("Folders") { rows(Mailbox.folders) }
             if !store.labels.isEmpty { Section("Labels") { rows(store.labels.map(Mailbox.label)) } }
-            Section(store.address) {
+            Section {
                 Button(session.isSample ? "Leave sample mail" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await session.signOut() } }
             }
         }
