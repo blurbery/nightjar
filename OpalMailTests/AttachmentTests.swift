@@ -97,7 +97,7 @@ struct FileDecoderTests {
     }
 
     @Test(arguments: ["{\"size\":3,\"data\":\"AQID", "{\"size\":3}", "{}", "", "<html>", "{\"data\":\"A Q\"}", "{\"data\":\"AQIDB\"}", "{\"data\":null,\"size\":2}",
-                      "{\"size\":3,\"data\":\"AQ==\"}", "{\"data\":\"AQ\",\"size\": 3}", "{\"data\":\"AQ==ID\"}", "{\"data\":\"AQ\\nID\"}", "{\"data\":\"AQ==uuu\"}", "{\"data\":\"AQ===\"}", "{\"data\":\"AQ\\u003\"}", "{\"data\":\"AQID\"", "{\"data\":\"AQID\",\"size\":3"])
+                      "{\"size\":3,\"data\":\"AQ==\"}", "{\"data\":\"AQ\",\"size\": 3}", "{\"data\":\"AQ==ID\"}", "{\"data\":\"AQ\\nID\"}", "{\"data\":\"AQ==uuu\"}", "{\"data\":\"AQ===\"}", "{\"data\":\"AQ=\"}", "{\"data\":\"AQI==\"}", "{\"data\":\"AQID=\"}", "{\"data\":\"AQID\\u003d\"}", "{\"data\":\"AQ\\u003\"}", "{\"data\":\"AQID\"", "{\"data\":\"AQID\",\"size\":3"])
     func anythingLessThanTheWholeFileIsAnError(text: String) { for size in [1, 4, 500] { #expect(throws: MailError.badResponse) { try decode(text, by: size) } } }
 
     /// The answer looks whole, but the email said the file was bigger.
@@ -106,6 +106,23 @@ struct FileDecoderTests {
             var decoder = FileDecoder(size: size)
             try decoder.take(Data("{\"data\":\"AQ==\"}".utf8))
             if isWhole { #expect(try decoder.finished() == Data([1])) } else { #expect(throws: MailError.badResponse) { try decoder.finished() } }
+        }
+    }
+
+    /// Gmail says it is empty, but the email said it wasn't.
+    @Test func anEmptyAnswerIsNotAWholeFile() throws {
+        for text in ["{\"size\":0}", "{\"size\":0,\"data\":\"\"}"] {
+            var decoder = FileDecoder(size: 3)
+            try decoder.take(Data(text.utf8))
+            #expect(throws: MailError.badResponse) { try decoder.finished() }
+        }
+    }
+
+    @Test func aLongEndingStillHasToEnd() throws {
+        let spaces = String(repeating: " ", count: 12_000)
+        for size in [100, 50_000] {
+            #expect(throws: MailError.badResponse) { try decode("{\"data\":\"AQID\"" + spaces, by: size) }
+            #expect(try decode("{\"data\":\"AQID\"" + spaces + "}" + spaces, by: size) == Data([1, 2, 3]))
         }
     }
 

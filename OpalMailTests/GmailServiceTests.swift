@@ -90,9 +90,10 @@ struct GmailServiceTests {
             if query.contains("CATEGORY_UPDATES") { return list(1, 2, 3) }
             // One was moved there a moment ago, and search hasn't noticed yet.
             if query.contains("CATEGORY_SOCIAL") { return isPrimary ? list(5) : list(5, 6, 7) }
+            if query.contains("CATEGORY_FORUMS") { return isPrimary ? list(9) : list(9, 10) }
             return query.contains("CATEGORY_PROMOTIONS") && !isPrimary ? list(8) : .init()
         }.foldedCategories()
-        // Nothing in Forums, so nothing can be said about it.
+        // One of two in Forums, so nothing can be said about it.
         #expect(folded == ["CATEGORY_UPDATES": true, "CATEGORY_SOCIAL": false, "CATEGORY_PROMOTIONS": false])
     }
 

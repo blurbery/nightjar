@@ -54,16 +54,39 @@ struct ForwardedHTML: Hashable, Sendable {
         return isPicture && contentID.map { names.contains(plain($0)) } ?? false
     }
 
-    /// The content IDs of the pictures a design shows. Only where it would draw one, not in its words, links or notes.
+    /// The content IDs of the pictures a design shows. Only where it would draw one. Anywhere else, such as in its words,
+    /// links, notes or descriptions, the file stays where it can be seen and taken off.
     static func pictures(in html: String) -> Set<String> {
-        let shown = html.replacing(/<!--.*?-->/.dotMatchesNewlines(), with: "")
-        return shown.matches(of: /(?:[\s"'\/](?:src|srcset|background|poster)\s*=\s*["']?\s*|url\(\s*(?:["']|&quot;|&#39;)?\s*)cid:([^"'\s<>)]+)/.ignoresCase()).reduce(into: []) { found, match in
-            // Only inside a tag or a style sheet. Anywhere else it is something the email says.
-            let before = shown[..<match.range.lowerBound]
-            guard let tag = before.lastIndex(of: "<"), before[tag...].lastIndex(of: ">") == nil || before[tag...].range(of: "<style", options: [.caseInsensitive, .anchored]) != nil else { return }
-            let name = String(match.1).unescapingHTML
+        var found: Set<String> = []
+        func add(_ address: some StringProtocol) {
+            let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard address.lowercased().hasPrefix("cid:") else { return }
+            let name = String(address.dropFirst(4))
             found.formUnion([plain(name), plain(name.removingPercentEncoding ?? name)])
         }
+        func addStyles(_ text: String) {
+            // Without its notes. One that never closes takes the rest with it.
+            var shown = "", rest = text[...]
+            while let start = rest.firstRange(of: "/*") {
+                shown += rest[..<start.lowerBound]
+                rest = rest[start.upperBound...].firstRange(of: "*/").map { rest[$0.upperBound...] } ?? ""
+            }
+            for match in (shown + rest).matches(of: /url\(\s*["']?\s*(cid:[^"'\s<>)]+)/.ignoresCase()) { add(match.1) }
+        }
+        HTMLTags.read(html) { tag in
+            addStyles(tag.styles)
+            for (name, value) in tag.attributes {
+                switch name {
+                case "style": addStyles(value)
+                case "src" where ["img", "image", "input", "source", "v:imagedata", "v:fill", "v:image"].contains(tag.name), "poster" where tag.name == "video",
+                     "background" where ["body", "table", "thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag.name): add(value)
+                case "srcset" where ["img", "source"].contains(tag.name): value.split(separator: ",").forEach { add($0.split(whereSeparator: \.isWhitespace).first ?? "") }
+                default: break
+                }
+            }
+            return true
+        }
+        return found
     }
 
     private static func plain(_ id: String) -> String { id.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>"))).lowercased() }

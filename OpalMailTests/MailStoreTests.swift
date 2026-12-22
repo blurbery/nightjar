@@ -157,7 +157,9 @@ actor ControlledService: MailService {
     /// What goes wrong with each kind of request about rules: "list", "create" or "delete".
     private var ruleFailures: [String: MailError] = [:]
     func failRules(_ kind: String, with error: MailError?) { ruleFailures[kind] = error }
-    func rules() throws -> [SenderRule] {
+    let checkingRules = Gate()
+    func rules() async throws -> [SenderRule] {
+        await checkingRules.pass()
         if let error = ruleFailures["list"] { throw error }
         return senderRules
     }
@@ -917,6 +919,50 @@ struct MailStoreTests {
     }
 
     /// Gmail's search takes a moment to notice that something was moved.
+    /// Starred, or labelled, after it was moved in and before search has noticed the move.
+    @Test func changingMailJustMovedInDoesNotHideIt() async throws {
+        let service = ControlledService([thread("a", unread), thread("s", ["INBOX", "CATEGORY_SOCIAL", "UNREAD"])]), store = await opened(service, .social)
+        await service.freezeSearch(true)
+        store.move([try find("s", store)], to: .primary)
+        await store.settle()
+        store.show(.primary)
+        await store.refresh()
+        await store.settle()
+        store.toggleStar(try find("s", store))
+        await store.settle()
+        await store.refresh()
+        await store.settle()
+        #expect(Set(ids(store)) == ["a", "s"])
+        // Search finds one unread email. There are two.
+        #expect(store.counts[.primary]?.value == 2)
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.labels(of: "s0").contains("UNREAD") == false)
+        #expect(await service.labels(of: "a0").contains("UNREAD") == false)
+    }
+
+    /// Moved out, but search still counts it.
+    @Test func mailJustMovedOutIsNotCounted() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
+        await service.freezeSearch(true)
+        store.move([try find("a", store)], to: .social)
+        await store.settle()
+        await store.refresh()
+        await store.settle()
+        #expect(store.counts[.primary]?.value == 1)
+    }
+
+    /// None of a sender's mail was loaded, so only finding it says that it is unread.
+    @Test func markingAllReadIncludesASendersMailJustMovedIn() async throws {
+        let service = ControlledService([thread("a", ["INBOX", "CATEGORY_SOCIAL", "UNREAD"])]), store = await opened(service)
+        await service.freezeSearch(true)
+        store.moveAll(from: MailContact(name: "A", address: "a@example.com"), to: .primary)
+        await store.settle()
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == ["INBOX", "CATEGORY_PERSONAL"])
+    }
+
     @Test func aSlowSearchDoesNotBringMailBackOrHideIt() async throws {
         let social: Set<String> = ["INBOX", "CATEGORY_SOCIAL", "UNREAD"]
         let service = ControlledService([thread("a", unread), thread("b", unread), thread("s", social)]), store = await opened(service)
