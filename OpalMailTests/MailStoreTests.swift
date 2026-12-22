@@ -1002,13 +1002,15 @@ struct MailStoreTests {
         #expect(ids(store) == names)
     }
 
-    @Test func aCachedListForgetsMailThatWasArchivedElsewhere() async throws {
+    /// Whole inbox having lost it means Primary has too. Primary having lost it says nothing about All mail.
+    @Test(arguments: [(Mailbox.inbox, Mailbox.primary, false), (.primary, .allMail, true)])
+    func mailArchivedElsewhereLeavesOnlyTheListsItMustHaveLeft(refreshed: Mailbox, other: Mailbox, stays: Bool) async throws {
         let now = Date.now
         let service = ControlledService([thread("b", binned, at: now), thread("a", inbox, at: now - 10)])
         let store = await opened(service, .bin)
         store.restore([try find("b", store)], from: .bin)
         await store.settle()
-        for box in [Mailbox.inbox, .primary] {
+        for box in [other, refreshed] {
             store.show(box)
             await store.settle()
             #expect(ids(store) == ["b", "a"])
@@ -1017,10 +1019,9 @@ struct MailStoreTests {
         await store.refresh()
         #expect(ids(store) == ["a"])
         await service.failListing(.offline)
-        store.show(.inbox)
-        #expect(ids(store) == ["a"])
+        store.show(other)
         await store.settle()
-        #expect(ids(store) == ["a"])
+        #expect(ids(store) == (stays ? ["b", "a"] : ["a"]))
     }
 
     @Test func anOlderListCannotHideAnEmailThatWasDeletedWithItsConversation() async throws {
@@ -1059,6 +1060,13 @@ struct MailStoreTests {
         await store.settle()
         store.reply(to: try #require(store.replyTarget), all: false)
         #expect(store.draft?.to == address)
+    }
+
+    @Test func aDraftHasNothingToReplyTo() async throws {
+        let store = await opened(ControlledService([thread("d", ["DRAFT"])]), .drafts)
+        store.open(try find("d", store))
+        await store.settle()
+        #expect(store.reading?.messages != nil && store.replyTarget == nil)
     }
 
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
