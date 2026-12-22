@@ -164,6 +164,27 @@ struct SimpleHTMLTests {
     func anythingElseStaysAWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
 }
 
+struct AddressEntryTests {
+    @Test(arguments: [
+        ("sam@example.com", [], "sam@example.com"),
+        ("sam@example.com,", ["sam@example.com"], ""),
+        ("sam@example.com ", ["sam@example.com"], ""),
+        ("a@example.com; b@example.com\nc@exam", ["a@example.com", "b@example.com"], "c@exam"),
+        ("a@example.com b@example.com", ["a@example.com"], "b@example.com"),
+        ("sam,", ["sam"], ""),
+        ("Sam Lee", [], "Sam Lee"),
+        ("Sam <sam@example.com", [], "Sam <sam@example.com"),
+        ("Sam <sam@example.com>", ["sam@example.com"], ""),
+        ("\"Lee, Sam\" <sam@example.com>, b@example.com,", ["sam@example.com", "b@example.com"], ""),
+        ("\"old@example.com\" <new@example.com>", ["new@example.com"], ""),
+        (" ,; ", [], ""),
+    ] as [(String, [String], String)])
+    func addressesFinishAsYouType(typed: String, done: [String], rest: String) {
+        let result = AddressEntry.split(typed)
+        #expect(result.done == done && result.rest == rest)
+    }
+}
+
 struct DateTests {
     @Test func openEmailsShowAShortDate() throws {
         let calendar = Calendar.current, now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 22)))
