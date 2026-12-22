@@ -79,7 +79,8 @@ struct GmailPart: Decodable, Hashable, Sendable {
     }
 
     private static func join(_ segments: [(text: String?, html: String?)]) -> (text: String?, html: String?) {
-        let texts = segments.compactMap(\.text)
+        // A piece that is only HTML still has words, which the plain version would be missing.
+        let texts = segments.contains { $0.text != nil } ? segments.compactMap { $0.text ?? $0.html.map(HTMLText.plain) }.filter { !$0.isEmpty } : []
         let html = segments.contains { $0.html != nil } ? segments.map { $0.html ?? paragraph($0.text ?? "") }.joined() : nil
         return (texts.isEmpty ? nil : texts.joined(separator: "\n\n"), html)
     }

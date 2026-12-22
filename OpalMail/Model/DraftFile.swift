@@ -16,6 +16,8 @@ struct DraftFile: Identifiable, Hashable, Sendable {
 
     /// Gmail takes emails up to 25 MB, and files grow by about a third on the way.
     static let limit = 18_000_000
+    /// The most a whole email can hold. A little more than `limit`, so its words still fit beside files that did.
+    static let wholeLimit = 19_000_000
 
     /// Gets a photo ready to send: a sensible size, in a format every email app can open, and without the place it
     /// was taken or anything else the camera recorded. Returns nil if it isn't an image.

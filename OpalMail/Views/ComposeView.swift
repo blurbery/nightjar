@@ -293,7 +293,7 @@ struct ComposeView: View {
     }
 
     private func save(leavingOut isAgreed: Bool = false) {
-        guard !isSending, isComplete("Save", { save(leavingOut: isAgreed) }) else { return }
+        guard !isSending, fits(), isComplete("Save", { save(leavingOut: isAgreed) }) else { return }
         let unfinished = draft.unfinishedRecipients
         if !unfinished.isEmpty, !isAgreed {
             failure = Prompt(title: "Check who it's for", text: "Gmail can't keep “\(unfinished.joined(separator: ", "))” in a draft, because it isn't a full email address.", choices: [
@@ -313,6 +313,13 @@ struct ComposeView: View {
                 fail("Not saved", error == .maybeSent ? "The connection dropped while saving. Look in Drafts before trying again, so there aren't two." : error?.localizedDescription, needsSignIn: error?.needsSignIn == true)
             }
         }
+    }
+
+    /// Gmail would only refuse it after all of it had been uploaded.
+    private func fits() -> Bool {
+        guard draft.size > DraftFile.wholeLimit else { return true }
+        fail("Too much for one email", "Gmail takes emails up to 25 MB. \(draft.files.isEmpty ? "Shorten it" : "Take off a file") and try again.")
+        return false
     }
 
     private func fail(_ title: String, _ text: String?, needsSignIn: Bool = false) {
@@ -401,7 +408,7 @@ struct ComposeView: View {
 
     private func send() {
         // Set before anything else happens, so a second tap can't start a second send.
-        guard !isSending, isComplete("Send", send) else { return }
+        guard !isSending, fits(), isComplete("Send", send) else { return }
         if mayHaveSent {
             failure = Prompt(title: "Send it again?", text: "The last try may have gone through. Look in Sent first, in Gmail or on another device, so it doesn't go twice.", choices: [
                 .init(title: "Not now", role: .cancel), .init(title: "Send again") { mayHaveSent = false; send() },
