@@ -51,7 +51,8 @@ struct Draft: Identifiable, Sendable {
         return (words + [current]).map { "=?utf-8?B?\(Data($0.utf8).base64EncodedString())?=" }.joined(separator: "\r\n ")
     }
 
-    static func reply(to message: MailMessage, subject: String, threadID: String, ownAddress: String, all: Bool) -> Draft {
+    /// Who a reply goes to, and who else "Reply all" would add.
+    static func recipients(replyingTo message: MailMessage, ownAddress: String) -> (to: [String], others: [String]) {
         let own = ownAddress.lowercased()
         let fromSelf = !own.isEmpty && message.from.address.lowercased() == own
         let main = fromSelf ? message.to : message.replyTo.isEmpty ? [message.from] : message.replyTo
@@ -61,7 +62,12 @@ struct Draft: Identifiable, Sendable {
         // Leave yourself out, unless this was only ever a note to yourself.
         if to.contains(where: { $0.lowercased() != own }) { to.removeAll { $0.lowercased() == own } }
         seen.insert(own)
-        let others = unique(fromSelf ? message.cc : message.to + message.cc)
+        return (to, unique(fromSelf ? message.cc : message.to + message.cc))
+    }
+
+    static func reply(to message: MailMessage, subject: String, threadID: String, ownAddress: String, all: Bool) -> Draft {
+        let (to, others) = recipients(replyingTo: message, ownAddress: ownAddress)
+        let fromSelf = !ownAddress.isEmpty && message.from.address.lowercased() == ownAddress.lowercased()
         var draft = Draft(to: to.joined(separator: ", "), cc: all ? others.joined(separator: ", ") : "")
         if !fromSelf, let unreadable = message.unreadableReplyTo {
             draft.to = ""

@@ -6,13 +6,26 @@ struct ThreadListView: View {
     let session: Session
     let isWide: Bool
     let openMenu: () -> Void
+    /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
+    @State private var onScreen = OnScreen()
+    private final class OnScreen { var ids: Set<String> = [] }
     @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// Goes back to where this view was left, including after folding.
+    private func restoreScroll(_ list: ScrollViewProxy) {
+        let saved = store.activeSearch == nil ? store.topEmails[store.mailbox] : nil
+        // Once the new rows are in place.
+        Task { if let id = saved ?? store.threads.first?.id { list.scrollTo(id, anchor: .top) } }
+    }
+
     /// Beside a dock the system already leaves a gap, so the page takes less of its own there to stay centred.
     private var hasDock: Bool { !isWide && dockEdge != nil }
     private var margin: CGFloat { hasDock ? 22 : 16 }
     private var dockGap: CGFloat { hasDock ? 11 : 0 }
 
-    var body: some View {
+    var body: some View { ScrollViewReader { list in content(list) } }
+
+    private func content(_ list: ScrollViewProxy) -> some View {
         List {
             ForEach(store.threads) { thread in
                 ThreadRow(thread: thread, isChecked: store.selection.contains(thread.id), isOpen: isWide && !store.isSelecting && store.openThread?.id == thread.id,
@@ -21,16 +34,20 @@ struct ThreadListView: View {
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
                     .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
                     .swipeActions(edge: .trailing) {
-                        Button("Bin", systemImage: "trash", role: .destructive) { store.bin([thread]) }
-                        Button("Archive", systemImage: "archivebox") { store.archive([thread]) }.tint(.accentColor)
+                        // Archive comes first, so a full swipe never puts anything in the bin.
+                        Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
+                        Button("Bin", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } }
                     }
                     .swipeActions(edge: .leading) {
                         Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue)
                     }
+                    .onScrollVisibilityChange(threshold: 0.6) { if $0 { onScreen.ids.insert(thread.id) } else { onScreen.ids.remove(thread.id) } }
+                    .onAppear { if thread.id == store.prefetchID { Task { await store.loadMore() } } }
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 49 }
+                    .alignmentGuide(.listRowSeparatorLeading) { [inset = textSize.isAccessibilitySize ? 0 : 49.0] _ in inset }
                     .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
             }
+            if store.isFillingIn { ProgressView().frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear) }
             // A row of its own, so loading carries on even when every email above it has been archived.
             if let page = store.nextPage, !store.loadMoreFailed {
                 ProgressView().id(page).frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear)
@@ -41,6 +58,14 @@ struct ThreadListView: View {
             }
         }
         .listStyle(.plain)
+        // Only when a person has scrolled. The list also moves by itself when the view changes.
+        .onScrollPhaseChange { old, new in
+            guard new == .idle, old != .idle, old != .animating, store.activeSearch == nil else { return }
+            store.topEmails[store.mailbox] = store.threads.first { onScreen.ids.contains($0.id) }?.id
+        }
+        .onChange(of: store.mailbox, initial: true) { restoreScroll(list) }
+        .onChange(of: store.activeSearch) { restoreScroll(list) }
+        .sensoryFeedback(.selection, trigger: store.isSelecting) { !$0 && $1 }
         .refreshable { await store.refresh() }
         .overlay { ListStatus(store: store, session: session) }
         .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
@@ -107,16 +132,9 @@ private struct ListHeader: View {
                 Label("\(store.waitingChanges) \(store.waitingChanges == 1 ? "change" : "changes") waiting for Gmail", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(.secondary)
             }
             if !store.isSelecting && store.activeSearch == nil {
-                HStack {
-                    Text(unreadText).foregroundStyle(.secondary)
-                    Spacer()
-                    if let unread = store.unread, unread.value > 0 {
-                        Button { store.markAllRead() } label: {
-                            if store.isMarkingAllRead { ProgressView() } else { Label("Mark all read", systemImage: "envelope.open").labelIconToTitleSpacing(5) }
-                        }
-                        .fontWeight(.semibold)
-                        .disabled(store.isMarkingAllRead)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack { unreadLabel; Spacer(minLength: 8); markAllButton }
+                    VStack(alignment: .leading, spacing: 0) { unreadLabel; markAllButton }
                 }
                 .font(.subheadline)
                 .frame(minHeight: 44)
@@ -126,6 +144,18 @@ private struct ListHeader: View {
         .buttonStyle(.borderless)
         .padding(margins)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var unreadLabel: some View { Text(unreadText).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
+
+    @ViewBuilder private var markAllButton: some View {
+        if let unread = store.unread, unread.value > 0 {
+            Button { store.markAllRead() } label: {
+                if store.isMarkingAllRead { ProgressView() } else { Label("Mark all read", systemImage: "envelope.open").labelIconToTitleSpacing(5).lineLimit(1).fixedSize().frame(minHeight: 44) }
+            }
+            .fontWeight(.semibold)
+            .disabled(store.isMarkingAllRead)
+        }
     }
 
     private var title: String {
@@ -239,32 +269,56 @@ private struct ThreadRow: View {
     let onStar: () -> Void
     let onCheck: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// The date shares a line with the sender and the star sits lower, so the subject gets nearly the full width.
     var body: some View {
-        HStack(alignment: .top, spacing: 11) {
-            Avatar(name: thread.sender, isChecked: isChecked).padding(3).contentShape(.rect).onTapGesture(perform: onCheck).padding(.init(top: -1, leading: -3, bottom: -3, trailing: -3))
+        HStack(alignment: .top, spacing: textSize.isAccessibilitySize ? 8 : 11) {
+            if !textSize.isAccessibilitySize || isChecked {
+                Avatar(name: thread.sender, isChecked: isChecked).padding(3).contentShape(.rect).onTapGesture(perform: onCheck).padding(.init(top: -1, leading: -3, bottom: -3, trailing: -3))
+            }
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    if thread.isImportant { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8)).foregroundStyle(Color.opalOrange) }
-                    Text(thread.sender).lineLimit(1)
+                if textSize.isAccessibilitySize {
+                    senderLine
+                    dateLabel
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { senderLine; Spacer(minLength: 2); dateLabel }
                 }
-                Text(thread.subject).font(.subheadline).lineLimit(1)
-                Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(1)
+                HStack(alignment: .top, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(thread.subject).font(.subheadline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                        Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                    }
+                    Spacer(minLength: 0)
+                    Button(action: onStar) {
+                        Image(systemName: thread.isStarred ? "star.fill" : "star").foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary))
+                            .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(thread.isStarred ? "Remove star" : "Add star")
+                    .padding(.init(top: -4, leading: -10, bottom: -8, trailing: 0))
+                }
             }
             .fontWeight(thread.isUnread ? .bold : .regular)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(when).font(.footnote).fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.fill" : "star", action: onStar)
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary))
-                    .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect).padding(.vertical, -4)
-            }
         }
         .listRowBackground(isChecked || isOpen ? Color.accentColor.opacity(0.14) : Color.clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(thread.sender), \(thread.subject), \(thread.snippet), \(when)")
+        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(thread.sender)\(thread.count > 1 ? ", \(thread.count) emails" : ""), \(thread.subject), \(thread.snippet), \(when)")
         .accessibilityAddTraits(isChecked || isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: isChecked ? "Deselect" : "Select", onCheck)
         .accessibilityAction(named: thread.isStarred ? "Remove star" : "Add star", onStar)
+    }
+
+    private var senderLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if thread.isImportant { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8)).foregroundStyle(Color.opalOrange).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+            Text(thread.sender).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+            if thread.count > 1 { Text("\(thread.count)").font(.footnote).fontWeight(.regular).foregroundStyle(.secondary) }
+        }
+    }
+
+    private var dateLabel: some View {
+        Text(when).font(.footnote).lineLimit(1).fixedSize().fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
     }
 
     private var when: String {

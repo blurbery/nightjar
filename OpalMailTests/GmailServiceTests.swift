@@ -5,7 +5,8 @@ import Testing
 
 /// Stands in for Google's servers.
 final class FakeServer: URLProtocol {
-    struct Reply { var status = 200, body = "{}", error: URLError.Code? }
+    /// `delay` holds one reply back without holding up others, as a real connection does.
+    struct Reply { var status = 200, body = "{}", error: URLError.Code?, delay: TimeInterval = 0 }
     struct Call { let method: String, url: URL, body: String }
     /// One server per session, so requests left over from another test can't be mistaken for this one's.
     private static let state = Mutex<(servers: [String: (handler: @Sendable (Call) -> Reply, calls: [Call])], latest: String)>(([:], ""))
@@ -35,6 +36,13 @@ final class FakeServer: URLProtocol {
         let id = request.value(forHTTPHeaderField: "X-Test-Server") ?? ""
         let handler = Self.state.withLock { state in state.servers[id]?.calls.append(call); return state.servers[id]?.handler }
         let reply = handler?(call) ?? Reply(status: 599)
+        if reply.delay > 0 {
+            nonisolated(unsafe) let request = self
+            DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay) { request.answer(reply) }
+        } else { answer(reply) }
+    }
+
+    private func answer(_ reply: Reply) {
         if let error = reply.error { client?.urlProtocol(self, didFailWithError: URLError(error)); return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
@@ -87,19 +95,36 @@ struct GmailServiceTests {
     }
 
     @Test func fetchesLongBodies() async throws {
-        let messages = try await service { call in
+        let gmail = service { call in
             call.url.path().contains("/attachments/big") ? .init(body: "{\"data\":\"\(Data("Long".utf8).base64URL)\"}")
                 : .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"attachmentId\":\"big\",\"data\":\"\",\"size\":4}}}]}")
-        }.messages(in: "t")
-        #expect(messages.first?.text == "Long")
+        }
+        let message = try #require(try await gmail.messages(in: "t").first)
+        #expect(message.unfinished != nil && message.text == nil && gmailCalls.count == 1)
+        let finished = try await gmail.finish(message)
+        #expect(finished.text == "Long" && finished.unfinished == nil)
     }
 
     @Test func aMissingBodyIsAnErrorNotABlankEmail() async {
         await #expect(throws: MailError.badResponse) {
-            try await service { call in
+            let gmail = service { call in
                 call.url.path().contains("/attachments/") ? .init(body: "{\"size\":4}") : .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"attachmentId\":\"big\",\"size\":4}}}]}")
-            }.messages(in: "t")
+            }
+            return try await gmail.finish(try #require(try await gmail.messages(in: "t").first))
         }
+    }
+
+    @Test func theFirstEmailsArriveBeforeTheRest() async throws {
+        let gmail = service { call in
+            let id = call.url.lastPathComponent
+            if id == "threads" { return .init(body: "{\"threads\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\"}]}") }
+            return .init(body: "{\"id\":\"\(id)\",\"messages\":[{\"id\":\"\(id)\",\"labelIds\":[\"INBOX\"]}]}", delay: id == "b" ? 0.3 : 0)
+        }
+        let early = Mutex<[[String]]>([])
+        let page = try await gmail.threads(in: .primary, pageToken: nil) { threads in early.withLock { $0.append(threads.map(\.id)) } }
+        // "c" is ready too, but showing it would make it jump when "b" arrives.
+        #expect(early.withLock { $0 } == [["a"]])
+        #expect(page.threads.map(\.id) == ["a", "b", "c"])
     }
 
     @Test func lostConnectionsAreRetriedForChanges() async {

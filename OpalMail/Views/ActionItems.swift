@@ -9,13 +9,13 @@ struct ActionItems: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: placement) {
-            Button("Archive", systemImage: "archivebox") { store.archive(targets) }
-            Button("Bin", systemImage: "trash") { store.bin(targets) }
+            Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive(targets) } }
+            Button("Bin", systemImage: "trash") { withAnimation(.snappy) { store.bin(targets) } }
             let unread = targets.contains(where: \.isUnread)
             Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
             Menu("More", systemImage: "ellipsis") {
                 Menu("Move to", systemImage: "folder") {
-                    ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { store.move(targets, to: box) } }
+                    ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { withAnimation(.snappy) { store.move(targets, to: box) } } }
                 }
                 if !store.labels.isEmpty {
                     Menu("Label as", systemImage: "tag") {
@@ -24,7 +24,7 @@ struct ActionItems: ToolbarContent {
                 }
                 let important = targets.contains(where: \.isImportant)
                 Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, targets) }
-                Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { store.reportSpam(targets) }
+                Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } }
             }
         }
     }

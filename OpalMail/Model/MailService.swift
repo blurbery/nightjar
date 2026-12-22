@@ -6,13 +6,23 @@ protocol MailService: Sendable {
     func labels() async throws -> [UserLabel]
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage
+    /// The same, handing over the first conversations while the rest are still arriving.
+    func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage
+    /// Every email in the conversation. Long ones may still need `finish`.
     func messages(in threadID: String) async throws -> [MailMessage]
+    /// Fetches the rest of a long email.
+    func finish(_ message: MailMessage) async throws -> MailMessage
     func unreadCount(in mailbox: Mailbox) async throws -> UnreadCount
     /// Every unread message in the mailbox that had arrived by then, including those not yet loaded.
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String]
     /// Changes at most 1,000 messages in one request. Safe to repeat.
     func modify(messageIDs: [String], change: LabelChange) async throws
     func send(_ draft: Draft) async throws
+}
+
+extension MailService {
+    func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage { try await threads(in: mailbox, pageToken: pageToken) }
+    func finish(_ message: MailMessage) async throws -> MailMessage { message }
 }
 
 enum MailError: LocalizedError, Equatable {

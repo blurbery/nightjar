@@ -37,6 +37,17 @@ actor ControlledService: MailService {
     private var lostAnswers: Set<Int> = []
     private var isOffline = false
     private var details: [String: [MailMessage]] = [:]
+    /// Everything asked of Gmail except changes.
+    private(set) var reads = 0
+    private var finishError: MailError?
+    func failFinishing(_ error: MailError?) { finishError = error }
+    func finish(_ message: MailMessage) throws -> MailMessage {
+        if let finishError { throw finishError }
+        var message = message
+        message.unfinished = nil
+        message.text = "Long"
+        return message
+    }
     private var messageError: MailError?
     private var pageError: MailError?
     private var pageSize = 100
@@ -62,12 +73,13 @@ actor ControlledService: MailService {
     }
     func search(_ text: String, pageToken: String?) -> ThreadPage { ThreadPage(threads: threads.filter { $0.subject.contains(text) }) }
     func messages(in threadID: String) throws -> [MailMessage] {
+        reads += 1
         if let messageError { throw messageError }
         if let messages = details[threadID] { return messages }
         guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.server(404) }
         return thread.messages.map { MailMessage(id: $0.id, from: MailContact(name: "A", address: "a@example.com"), date: .now) }
     }
-    func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unread(in: mailbox).count) }
+    func unreadCount(in mailbox: Mailbox) -> UnreadCount { reads += 1; return UnreadCount(value: unread(in: mailbox).count) }
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) throws -> [String] {
         if isOffline { throw MailError.offline }
         return unread(in: mailbox, before: date)
@@ -103,6 +115,90 @@ struct MailStoreTests {
     }
     private func ids(_ store: MailStore) -> [String] { store.threads.map(\.id) }
     private func find(_ id: String, _ store: MailStore) throws -> MailThread { try #require(store.threads.first { $0.id == id }) }
+
+    // MARK: Speed
+
+    @Test func goingBackToAViewShowsItAtOnce() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("s", ["INBOX", "CATEGORY_SOCIAL"])])
+        let store = await opened(service)
+        store.show(.social)
+        #expect(store.threads.isEmpty)
+        await store.settle()
+        // Changed from another view, so the saved one must not show the old state.
+        store.search("a")
+        await store.settle()
+        store.archive([try find("a", store)])
+        await store.settle()
+        store.show(.primary)
+        #expect(ids(store) == ["b"])
+        await store.settle()
+        #expect(ids(store) == ["b"])
+    }
+
+    @Test func refreshingKeepsLaterPages() async {
+        let all = (0..<9).map { thread("t\($0)-", inbox) }, service = ControlledService(all)
+        await service.page(size: 3, error: nil)
+        let store = await opened(service)
+        await store.loadMore()
+        #expect(store.threads.count == 6)
+        await service.setThreads([thread("new-", inbox)] + all.dropFirst())
+        await store.refresh()
+        await store.settle()
+        #expect(ids(store) == ["new-", "t1-", "t2-", "t3-", "t4-", "t5-"])
+        await store.loadMore()
+        #expect(ids(store).count == Set(ids(store)).count && store.threads.count == 9)
+    }
+
+    @Test func readingAnEmailAsksGmailForOneThing() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
+        let store = await opened(service), before = await service.reads
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(await service.reads - before == 1)
+        #expect(await service.changes == 1)
+        #expect(store.unread?.value == 1)
+    }
+
+    @Test func archivingOpensTheNextEmailBesideTheList() async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox), thread("c", inbox)])
+        let store = await opened(service)
+        store.open(try find("b", store))
+        store.archive([try find("b", store)])
+        #expect(store.openThread == nil)
+        store.toast?.undo?()
+        await store.settle()
+        store.opensNext = true
+        store.open(try find("b", store))
+        store.archive([try find("b", store)])
+        #expect(store.openThread?.id == "c")
+        store.bin([try find("c", store)])
+        #expect(store.openThread?.id == "a")
+        store.bin([try find("a", store)])
+        #expect(store.openThread == nil)
+        await store.settle()
+    }
+
+    @Test func longEmailsAreMarkedReadOnlyOnceFetched() async throws {
+        let service = ControlledService([thread("a", inbox, unread)])
+        let stub = try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"x\"}".utf8))
+        await service.setMessages(["a0", "a1"].map { MailMessage(id: $0, from: .unknown, date: .now, unfinished: stub) }, in: "a")
+        await service.failFinishing(.offline)
+        let store = await opened(service)
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(store.reading?.failedBodies.keys.sorted() == ["a1"] && store.reading?.expanded == ["a1"])
+        #expect(await service.labels(of: "a1") == unread)
+        await service.failFinishing(nil)
+        store.retryBodies()
+        await eventually { await service.labels(of: "a1") == inbox }
+        // The older one, still closed, hasn't been fetched for nothing.
+        #expect(store.reading?.messages?.map(\.text) == [nil, "Long"])
+        await store.settle()
+        store.closeThread()
+        store.open(try find("a", store))
+        #expect(store.reading?.messages?.last?.text == "Long")
+        await store.settle()
+    }
 
     // MARK: Everyday use, on the sample mailbox
 

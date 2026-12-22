@@ -6,7 +6,7 @@ struct GmailThread: Decodable {
     let messages: [GmailMessage]?
 }
 
-struct GmailMessage: Decodable {
+struct GmailMessage: Decodable, Hashable, Sendable {
     let id: String
     let labelIds: [String]?
     let snippet: String?
@@ -29,9 +29,9 @@ struct GmailMessage: Decodable {
     }
 }
 
-struct GmailPart: Decodable {
-    struct Header: Decodable { let name: String, value: String }
-    struct Body: Decodable { let size: Int?, data: String?, attachmentId: String? }
+struct GmailPart: Decodable, Hashable, Sendable {
+    struct Header: Decodable, Hashable, Sendable { let name: String, value: String }
+    struct Body: Decodable, Hashable, Sendable { let size: Int?, data: String?, attachmentId: String? }
     let mimeType: String?
     let filename: String?
     let headers: [Header]?
@@ -130,10 +130,10 @@ extension MailThread {
             let people = MailContact.list(shown.header("To")).map(\.name)
             name = (real.isEmpty ? "Draft to: " : "To: ") + (people.isEmpty ? "(no one yet)" : people.joined(separator: ", "))
         }
-        self.init(id: thread.id, sender: real.count > 1 ? "\(name)  \(real.count)" : name,
+        self.init(id: thread.id, sender: name,
                   subject: first.header("Subject").flatMap { $0.isEmpty ? nil : $0 } ?? Self.noSubject,
                   snippet: (shown.snippet ?? "").unescapingHTML, date: shown.date,
-                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) })
+                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) }, count: max(1, real.count))
     }
 }
 
@@ -143,8 +143,10 @@ extension MailMessage {
         let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), replyTo = MailContact.parse(message.header("Reply-To"))
         self.init(id: message.id, from: MailContact.list(message.header("From")).first ?? .unknown, to: to.contacts,
                   cc: cc.contacts, replyTo: replyTo.contacts, date: message.date,
-                  snippet: (message.snippet ?? "").unescapingHTML, text: content?.text, html: content?.html, attachments: message.payload?.attachments ?? [],
+                  snippet: (message.snippet ?? "").unescapingHTML, text: content?.text,
+                  linkedText: content?.html == nil ? content?.text.map(HTMLBody.linked) : nil, html: content?.html.map(HTMLBody.init), attachments: message.payload?.attachments ?? [],
                   messageID: message.header("Message-ID"), references: message.header("References"), isDraft: message.isDraft,
-                  unreadableReplyTo: replyTo.isComplete ? nil : message.header("Reply-To"), hasUnreadableRecipients: !to.isComplete || !cc.isComplete)
+                  unreadableReplyTo: replyTo.isComplete ? nil : message.header("Reply-To"), hasUnreadableRecipients: !to.isComplete || !cc.isComplete,
+                  unfinished: (message.payload?.missingBodyIDs ?? []).allSatisfy { fetched[$0] != nil } ? nil : message)
     }
 }
