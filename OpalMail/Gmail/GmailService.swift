@@ -99,6 +99,7 @@ struct GmailService: MailService {
             return try await request("messages/\(messageID)/attachments/\(id)") { try await Download.run($0, in: session, size: file.size, progress: progress) }
         }
         guard file.isAvailable, let data = Data(base64URL: file.data ?? "") else { throw MailError.fileUnavailable }
+        guard data.count >= file.size else { throw MailError.badResponse }
         return data
     }
 

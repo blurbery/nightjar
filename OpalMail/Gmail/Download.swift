@@ -6,8 +6,10 @@ import Synchronization
 struct FileDecoder {
     private enum Place { case before, inside, after }
     private var place = Place.before
-    /// Whatever came before the file's own data.
-    private var head = Data()
+    /// Whatever came before the file's own data, and after it.
+    private var head = Data(), tail = Data()
+    /// How big Gmail says the file is, if it does.
+    private var size: Int?
     private var bits: UInt32 = 0, waiting = 0, hasEnded = false
     private(set) var file = Data()
 
@@ -24,18 +26,24 @@ struct FileDecoder {
             }
             place = .inside
             let rest = head[start...]
+            size = Self.size(in: head[..<start])
             head = Data()
             try decode(rest)
         case .inside: try decode(new)
-        case .after: break
+        case .after: if tail.count < 10_000 { tail += new }
         }
     }
+
+    private static func size(in text: Data) -> Int? { String(decoding: text, as: UTF8.self).firstMatch(of: /"size"\s*:\s*(\d+)/).flatMap { Int($0.1) } }
 
     /// The whole file. Throws if any of it is missing.
     func finished() throws(MailError) -> Data {
         struct Empty: Decodable { let size: Int? }
         switch place {
-        case .after: return file
+        case .after:
+            // Well formed, but with part of the file missing.
+            if let size = size ?? Self.size(in: tail), file.count < size { throw .badResponse }
+            return file
         case .before where (try? JSONDecoder().decode(Empty.self, from: head))?.size == 0: return Data()
         default: throw .badResponse
         }
@@ -59,8 +67,8 @@ struct FileDecoder {
     private mutating func decode(_ text: Data) throws(MailError) {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(text.count * 3 / 4 + 3)
-        for character in text {
-            let value: UInt8
+        for index in text.indices {
+            let character = text[index], value: UInt8
             switch character {
             case UInt8(ascii: "A")...UInt8(ascii: "Z"): value = character - 65
             case UInt8(ascii: "a")...UInt8(ascii: "z"): value = character - 71
@@ -70,18 +78,21 @@ struct FileDecoder {
             case UInt8(ascii: "\""):
                 place = .after
                 file.append(contentsOf: bytes)
+                tail += text[text.index(after: index)...]
                 // One letter left over is only six bits, so something was lost.
                 if waiting == 6 { throw .badResponse }
                 return
-            // Padding, which can also be written "\u003d". Nothing but the closing quote matters after it.
+            // Padding, which can also be written "\u003d". Only more of it can follow.
             case UInt8(ascii: "="), UInt8(ascii: "\\"):
                 hasEnded = true
                 continue
             default:
-                if hasEnded { continue }
                 throw .badResponse
             }
-            if hasEnded { continue }
+            if hasEnded {
+                guard "u03dD".utf8.contains(character) else { throw .badResponse }
+                continue
+            }
             bits = bits << 6 | UInt32(value)
             waiting += 6
             if waiting >= 8 {

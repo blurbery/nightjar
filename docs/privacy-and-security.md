@@ -21,7 +21,7 @@ When you sign in, Opal Mail requests two Google scopes:
 ## What is stored on your device
 
 - **Sign-in, in the Keychain**: your Google refresh token and Gmail address are stored in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. That protection keeps the sign-in encrypted on this device and prevents it from being synced to iCloud or restored to another device.
-- **Settings, in the app's preferences**: your choices in Settings are saved with `UserDefaults`, in the app's own storage. They hold nothing from your emails. The one personal thing there is your **Signature**, if you write one. It is saved as plain text, not in the Keychain, and like other app preferences it can be part of your device's backups. It is removed when you sign out or sign in to a different account. Your other choices stay.
+- **Settings, in the app's preferences**: your choices in Settings are saved with `UserDefaults`, in the app's own storage. They hold nothing from your emails. The one personal thing there is your **Signature**, if you write one. It is saved as plain text, not in the Keychain, and like other app preferences it can be part of your device's backups. It is removed when you sign out or sign in to a different account. Your other choices stay. Sample mail has settings of its own that are never saved, so it can't show your signature.
 - **Files you open or save**: see [Attachments you receive](#attachments-you-receive). This is the only part of an email that is ever written to disk.
 - **In memory only**: thread lists, message bodies, search results, unread counts, your profile photo and pending offline edits live in memory and are cleared when the app closes or you sign out. The app's network connection keeps no copies on disk.
 - **Web view isolation**: HTML emails use `WKWebsiteDataStore.nonPersistent()`, which writes nothing to disk and is separate for each email, so nothing one email's images leave behind can be read by another.
@@ -37,9 +37,9 @@ Nothing is downloaded until you ask to open, save or share a file. Quick Look an
 - File names from an email are cleaned first: folder separators, leading dots, control characters and marks that reverse text are removed, long names are cut and two files never share a name.
 - File names and contents are never logged.
 
-Files that can load remote content or run scripts are never previewed. Opal Mail checks both the type the sender declared and the ending of the name, shows only kinds on a short list, and refuses Office files that aren't really Office files inside. You can still save them or share them, and what happens then is up to the app you choose.
+Files that can load remote content or run scripts are never previewed. Opal Mail checks both the type the sender declared and the ending of the name, and shows only pictures, PDFs, plain and rich text, sound and video, and only when both agree on the kind. Office files are never previewed, because they can refer to pictures on the internet and Apple doesn't say whether Quick Look fetches those. What is inside a file isn't checked before Quick Look gets it. You can still save them or share them, and what happens then is up to the app you choose.
 
-Office documents, PDFs and other allowed kinds are drawn by Apple's Quick Look, outside Opal Mail's control. A link in one opens outside the app, and only if it is an `https`, `http`, `mailto` or `tel` link.
+PDFs and other allowed kinds are drawn by Apple's Quick Look, outside Opal Mail's control. A link in one opens outside the app, and only if it is an `https`, `http`, `mailto` or `tel` link.
 
 **Save to Photos** uses iOS's add-only permission, so Opal Mail can't see your library. Copies you save to Photos, Files or another app are yours, and stay after signing out.
 

@@ -45,8 +45,10 @@ struct MailAttachment: Identifiable, Hashable, Sendable {
     enum Opening { case here, webContent, unsupported }
 
     private static let office = ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key"].compactMap { UTType(filenameExtension: $0) }
-    /// Kinds that only show what is in the file itself.
-    private static let shown: [UTType] = [.image, .pdf, .plainText, .delimitedText, .json, .rtf, .audio, .movie] + office
+    /// Kinds that only show what is in the file itself. Office files aren't among them: they can refer to pictures on
+    /// the internet, and Apple doesn't say whether Quick Look fetches those.
+    private static let shown: [UTType] = [.image, .pdf, .text, .audio, .movie]
+    private static let texts: [UTType] = [.plainText, .delimitedText, .json, .rtf]
     /// Kinds that count as one of those, but can fetch things from the internet or hold scripts.
     private static let refused: [UTType] = [.svg, .html, .webArchive, .m3uPlaylist, .script, .javaScript] + ["net.daringfireball.markdown"].compactMap { UTType($0) }
     private static let webNames: Set<String> = ["htm", "html", "xhtml", "xht", "shtml", "hta", "mht", "mhtml", "svg", "svgz", "webarchive", "webloc", "url", "js"]
@@ -62,14 +64,11 @@ struct MailAttachment: Identifiable, Hashable, Sendable {
         let end = (safeName as NSString).pathExtension.lowercased(), types = [named, declared].compactMap(\.self)
         if Self.webNames.contains(end) || ["html", "svg", "javascript", "webarchive"].contains(where: type.lowercased().contains)
             || types.contains(where: { Self.isAny($0, of: Self.refused) }) { return .webContent }
-        return named != nil && types.allSatisfy { Self.isAny($0, of: Self.shown) } ? .here : .unsupported
-    }
-
-    /// Some websites hand out web pages named as spreadsheets, so an Office file has to look like one inside too.
-    func canShow(_ contents: Data) -> Bool {
-        guard opening == .here else { return false }
-        guard let named, Self.isAny(named, of: Self.office) else { return true }
-        return [[0x50, 0x4B, 0x03, 0x04], [0xD0, 0xCF, 0x11, 0xE0]].contains(Array(contents.prefix(4)))
+        guard let named, !Self.isAny(named, of: Self.office), !named.conforms(to: .text) || Self.isAny(named, of: Self.texts) else { return .unsupported }
+        // Windows calls a list of values an Excel file.
+        let isList = named.conforms(to: .delimitedText) && declared.map { Self.isAny($0, of: Self.office) } == true
+        // The name and the declared type have to be of one kind. A picture that says it is a document may be neither.
+        return Self.shown.contains { kind in named.conforms(to: kind) && (isList || declared.map { $0.conforms(to: kind) } ?? true) } ? .here : .unsupported
     }
 
     enum Media { case photo, video }
