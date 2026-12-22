@@ -71,7 +71,7 @@ struct ForwardedHTML: Hashable, Sendable {
                 shown += rest[..<start.lowerBound]
                 rest = rest[start.upperBound...].firstRange(of: "*/").map { rest[$0.upperBound...] } ?? ""
             }
-            for match in (shown + rest).matches(of: /url\(\s*["']?\s*(cid:[^"'\s<>)]+)/.ignoresCase()) { add(match.1) }
+            for match in (shown + rest).matches(of: /url\(\s*(?:["']\s*)?(cid:[^"'\s<>)]+)/.ignoresCase()) { add(match.1) }
         }
         HTMLTags.read(html) { tag in
             addStyles(tag.styles)

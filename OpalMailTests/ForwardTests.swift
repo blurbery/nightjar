@@ -195,6 +195,8 @@ struct ForwardTests {
             let time = clock.measure { _ = (HTMLText.plain(String(repeating: piece, count: 5_000)), ForwardedHTML.pictures(in: String(repeating: piece, count: 5_000))) }
             #expect(time < .seconds(5), "\(piece)")
         }
+        // One long run of spaces where an address should be.
+        #expect(clock.measure { _ = ForwardedHTML.pictures(in: "<style>url(" + String(repeating: " ", count: 60_000) + "x</style>") } < .seconds(5))
     }
 }
 
