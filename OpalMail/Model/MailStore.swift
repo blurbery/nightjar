@@ -179,6 +179,9 @@ final class MailStore {
     /// Search results span the whole mailbox, so they follow the same rules as All mail.
     private var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
 
+    /// Your own labels on a conversation, in the order they are listed.
+    func labelNames(on thread: MailThread) -> [String] { labels.filter { thread.has($0.id) }.map(\.name) }
+
     // MARK: Loading
 
     func start() async { await refresh() }

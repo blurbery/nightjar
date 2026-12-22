@@ -39,7 +39,7 @@ struct ThreadListView: View {
     private func content(_ list: ScrollViewProxy) -> some View {
         List {
             ForEach(store.threads) { thread in
-                ThreadRow(thread: thread, isChecked: store.selection.contains(thread.id), isOpen: isWide && !store.isSelecting && store.openThread?.id == thread.id,
+                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isWide && !store.isSelecting && store.openThread?.id == thread.id,
                           onStar: { store.toggleStar(thread) }, onCheck: { store.toggleSelection(thread) })
                     .contentShape(.rect)
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
@@ -281,8 +281,10 @@ struct ToastView: View {
     }
 }
 
+/// Each mark has its own place: a blue dot for unread, an orange ! for important, a tag for your labels, and the star.
 private struct ThreadRow: View {
     let thread: MailThread
+    let labels: [String]
     let isChecked: Bool
     let isOpen: Bool
     let onStar: () -> Void
@@ -306,7 +308,13 @@ private struct ThreadRow: View {
                 HStack(alignment: .top, spacing: 2) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(thread.subject).font(.subheadline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
-                        Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                        HStack(spacing: 5) {
+                            if let label = labels.first {
+                                Text(labels.count > 1 ? "\(label) +\(labels.count - 1)" : label).font(.caption2.weight(.semibold)).foregroundStyle(.tint).lineLimit(1)
+                                    .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.14), in: .capsule).frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                            }
+                            Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                        }
                     }
                     Spacer(minLength: 0)
                     Button(action: onStar) {
@@ -322,7 +330,7 @@ private struct ThreadRow: View {
         }
         .listRowBackground(isChecked || isOpen ? Color.accentColor.opacity(0.14) : Color.clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(thread.sender)\(thread.count > 1 ? ", \(thread.count) emails" : ""), \(thread.subject), \(thread.snippet), \(when)")
+        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(labels.isEmpty ? "" : "Labelled \(labels.formatted()), ")\(thread.sender)\(thread.count > 1 ? ", \(thread.count) emails" : ""), \(thread.subject), \(thread.snippet), \(when)")
         .accessibilityAddTraits(isChecked || isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: isChecked ? "Deselect" : "Select", onCheck)
         .accessibilityAction(named: thread.isStarred ? "Remove star" : "Add star", onStar)
@@ -330,14 +338,17 @@ private struct ThreadRow: View {
 
     private var senderLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            if thread.isImportant { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8)).foregroundStyle(Color.opalOrange).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+            if thread.isUnread { Circle().fill(.blue).frame(width: 9, height: 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
             Text(thread.sender).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
             if thread.count > 1 { Text("\(thread.count)").font(.footnote).fontWeight(.regular).foregroundStyle(.secondary) }
         }
     }
 
     private var dateLabel: some View {
-        Text(when).font(.footnote).lineLimit(1).fixedSize().fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if thread.isImportant { Image(systemName: "exclamationmark").font(.footnote.weight(.black)).foregroundStyle(Color.opalOrange) }
+            Text(when).font(.footnote).lineLimit(1).fixedSize().fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        }
     }
 
     private var when: String {
