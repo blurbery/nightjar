@@ -20,3 +20,17 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
 The owner's main checkout has a `private/BRIEF.md` that Git ignores, with the
 full decisions and plan. Read it if it exists. In a worktree, look in the main
 checkout (`git worktree list`). Never copy it into a tracked file.
+
+## Code Review Rules
+
+### Mail safety
+
+- Flag any way an email could be lost, hidden, sent twice, or changed in Gmail without the person asking. Undo must
+  reverse only what really changed, and lists must show a change at once without a refresh.
+- Loading or prefetching must never mark an email read.
+
+### Privacy and security
+
+- Flag a token, email address or message content that could be logged, stored outside the Keychain, or sent anywhere
+  but Google. Access tokens go only to Google's API hosts.
+- HTML email must never run scripts, or load remote content before the person asks.
