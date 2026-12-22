@@ -240,7 +240,7 @@ struct ComposeView: View {
         Task {
             defer { isSending = false }
             do {
-                try await store.save(draft)
+                try await store.save(isAgreed ? draft.withoutUnfinished : draft)
                 dismiss()
             } catch {
                 let error = error as? MailError

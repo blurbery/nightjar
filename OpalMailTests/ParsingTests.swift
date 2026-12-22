@@ -54,6 +54,7 @@ struct DraftTests {
     @Test func unfinishedAddressesAreFoundAndLeftOut() {
         let draft = Draft(to: "sam@, a@example.com", cc: "x@example.com\r\nBcc: spy@example.com", subject: "Hi")
         #expect(draft.unfinishedRecipients.first == "sam@" && draft.unfinishedRecipients.count == 2)
+        #expect(draft.withoutUnfinished.to == "a@example.com" && draft.withoutUnfinished.cc.isEmpty && draft.withoutUnfinished.unfinishedRecipients.isEmpty)
         #expect(draft.encoded.hasPrefix("To: a@example.com\r\nSubject: Hi\r\n") && !draft.encoded.contains("spy"))
     }
 
