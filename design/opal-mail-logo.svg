@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Opal Mail logo: envelope outline with an orange flap">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#23252f"/><stop offset="1" stop-color="#0d0e13"/></linearGradient>
+<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="212" y1="292" x2="812" y2="732"><stop offset="0" stop-color="#4f8dff"/><stop offset="1" stop-color="#b05cff"/></linearGradient></defs>
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="62"><rect x="212" y="292" width="600" height="440" rx="80" stroke="url(#g)"/><path d="M330 420L466 528A74 74 0 0 0 558 528L694 420" stroke="#ff7a4d"/></g>
+</svg>
