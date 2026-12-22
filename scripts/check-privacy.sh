@@ -22,7 +22,7 @@ fi
 if grep -qE '<[^>]+@[^>]+>' <<< "$(grep -E '^[^<]+ <[^>]+@[^>]+>$' <<< "$messages" | grep -vE '@users\.noreply\.github\.com>$|<noreply@github\.com>$' || true)"; then
   fail "A commit uses a personal email address. Use your GitHub noreply address."
 fi
-if grep -q 'NSAllowsArbitraryLoads' <<< "$added"; then fail "Unencrypted connections were allowed."; fi
+if git grep -q 'NSAllowsArbitraryLoads' "$head" -- '*.plist' '*.yml' ':!.github'; then fail "Unencrypted connections were allowed."; fi
 
 [ "$failed" = 0 ] && echo "Nothing private found."
 exit "$failed"
