@@ -17,15 +17,19 @@ struct ThreadView: View {
                     }
                 }
                 if let thread = store.openThread, case let labels = store.labelNames(on: thread), thread.isImportant || !labels.isEmpty {
-                    HStack(spacing: 6) {
-                        if thread.isImportant {
-                            HStack(spacing: 4) {
-                                Image(systemName: "exclamationmark").fontWeight(.black).foregroundStyle(Color.opalOrange).accessibilityHidden(true)
-                                Text("Important").foregroundStyle(Color.opalGrey)
+                    // Scrolls sideways if there are more labels than fit, rather than squashing them all.
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            if thread.isImportant {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "exclamationmark").fontWeight(.black).foregroundStyle(Color.opalOrange).accessibilityHidden(true)
+                                    Text("Important").foregroundStyle(Color.opalGrey)
+                                }
                             }
+                            ForEach(labels, id: \.self) { LabelTag(name: $0) }
                         }
-                        ForEach(labels, id: \.self) { LabelTag(name: $0) }
                     }
+                    .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                     .font(.footnote)
                     .padding(.top, -12)
                 }
@@ -91,6 +95,14 @@ private struct MessageView: View {
     let reading: Reading
     let retry: () -> Void
     let toggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// On two lines when it is long or the text is large, to leave room for who sent it.
+    private var date: String {
+        let date = message.date.inFull(), isLong = textSize.isAccessibilitySize || !Calendar.current.isDate(message.date, equalTo: .now, toGranularity: .year)
+        // The time always comes last. The date itself can have a comma too.
+        guard isLong, let comma = date.range(of: ", ", options: .backwards) else { return date }
+        return date.replacingCharacters(in: comma, with: ",\n")
+    }
     private var isExpanded: Bool { reading.expanded.contains(message.id) }
     private var loadsImages: Bool { reading.imagesAllowed.contains(message.id) }
 
@@ -104,7 +116,7 @@ private struct MessageView: View {
                         Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(Color.opalGrey).lineLimit(1)
                     }
                     Spacer(minLength: 6)
-                    Text(message.date.inFull()).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).layoutPriority(1)
+                    Text(date).font(.footnote).foregroundStyle(Color.opalGrey).multilineTextAlignment(.trailing).lineLimit(2).layoutPriority(1)
                 }
                 .contentShape(.rect)
             }

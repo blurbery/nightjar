@@ -34,7 +34,7 @@ extension Date {
         if calendar.isDate(self, inSameDayAs: now) { return "Today, \(time)" }
         if self < now, self > now.addingTimeInterval(-6 * 86_400) { return "\(formatted(.dateTime.weekday(.abbreviated))), \(time)" }
         if calendar.isDate(self, equalTo: now, toGranularity: .year) { return "\(formatted(.dateTime.day().month(.abbreviated))), \(time)" }
-        return formatted(date: .abbreviated, time: .omitted)
+        return "\(formatted(date: .abbreviated, time: .omitted)), \(time)"
     }
 }
 
