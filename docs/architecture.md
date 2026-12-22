@@ -54,7 +54,9 @@ flowchart LR
 ### Primary
 
 - Which emails are in **Primary** depends on the tabs someone has in Gmail, so it is asked for with `category:primary` rather than a label. The Gmail API can't say which tabs those are. `foldedCategories()` works it out by looking whether the newest email of each category is in Primary too, each time the account is loaded.
-- `Mailbox.contains(_:folded:)` uses that for your own changes, which show before Gmail confirms them.
+  A category with no email in the inbox says nothing, so what was known about it stands.
+- `Mailbox.contains(_:folded:)` uses that for your own changes, which show before Gmail confirms them. It is asked only when a change touches one of the view's `decidingLabels`. Otherwise Gmail's own list decides, so reading or starring an email never makes it leave.
+- `category:primary` is a search, and search can be slow to notice a change. For two minutes after you move something in or out of Primary (`searchDelay`), the store goes by its labels instead, for the list and for marking everything read. One that Gmail's list is missing is asked about by itself (`askAboutMissing(from:)`), in case it left again on another device.
 
 ### Moved mail and saved views
 

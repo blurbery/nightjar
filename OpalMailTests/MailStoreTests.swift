@@ -88,7 +88,16 @@ actor ControlledService: MailService {
     func address() -> String { "me@example.com" }
     private var folded: Set<String> = []
     func setFolded(_ categories: Set<String>) { folded = categories }
-    func foldedCategories() -> Set<String> { folded }
+    let sorting = Gate()
+    func foldedCategories() async -> [String: Bool] {
+        let answer = Dictionary(uniqueKeysWithValues: GmailLabel.otherCategories.map { ($0, folded.contains($0)) })
+        await sorting.pass()
+        return answer
+    }
+    /// What Gmail's search still says is in Primary, while it hasn't noticed the latest changes.
+    private var staleSearch: Set<String>?
+    func freezeSearch(_ isFrozen: Bool) { staleSearch = isFrozen ? Set(threads.filter { Mailbox.primary.contains($0, folded: folded) }.map(\.id)) : nil }
+    private func has(_ mailbox: Mailbox, _ thread: MailThread) -> Bool { mailbox == .primary ? staleSearch?.contains(thread.id) ?? mailbox.contains(thread, folded: folded) : mailbox.contains(thread, folded: folded) }
     private(set) var userLabels: [UserLabel] = []
     func setLabels(_ names: String...) { userLabels = names.map { UserLabel(id: "id-\($0)", name: $0) } }
     let naming = Gate(), labelling = Gate()
@@ -119,7 +128,7 @@ actor ControlledService: MailService {
     }
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage {
         // The reply is decided when asked, then delayed, as on a slow connection.
-        let found = threads.filter { mailbox.contains($0, folded: folded) }, start = pageToken.flatMap(Int.init) ?? 0
+        let found = threads.filter { has(mailbox, $0) }, start = pageToken.flatMap(Int.init) ?? 0
         if start > 0, let pageError { throw pageError }
         if let listError { throw listError }
         await listing.pass()
@@ -196,7 +205,7 @@ actor ControlledService: MailService {
         if isOffline { throw MailError.offline }
         return unread(in: mailbox, before: date)
     }
-    func unread(in mailbox: Mailbox, before date: Date = .distantFuture) -> [String] { threads.filter { $0.date <= date }.flatMap(\.messages).filter { mailbox.contains($0, folded: folded) && $0.has(GmailLabel.unread) }.map(\.id) }
+    func unread(in mailbox: Mailbox, before date: Date = .distantFuture) -> [String] { threads.filter { $0.date <= date && (mailbox != .primary || staleSearch?.contains($0.id) != false) }.flatMap(\.messages).filter { (mailbox == .primary && staleSearch != nil || mailbox.contains($0, folded: folded)) && $0.has(GmailLabel.unread) }.map(\.id) }
     func modify(messageIDs: [String], change: LabelChange) async throws {
         if isOffline { throw MailError.offline }
         changes += 1
@@ -880,6 +889,60 @@ struct MailStoreTests {
         await store.refresh()
         await store.settle()
         #expect(ids(store) == ["a"])
+    }
+
+    /// The list arrives before anyone knows which tabs are turned off. Reading one of its emails mustn't make it leave.
+    @Test(arguments: [false, true]) func readingBeforeTheTabsAreKnownKeepsTheEmail(isConfirmedFirst: Bool) async throws {
+        let service = ControlledService([thread("a", inbox), thread("u", ["INBOX", "CATEGORY_UPDATES", "UNREAD"])])
+        await service.setFolded(["CATEGORY_UPDATES"])
+        await service.sorting.close()
+        let store = MailStore(service: service, retryDelay: .seconds(600))
+        let starting = Task { await store.start() }
+        await eventually { ids(store) == ["a", "u"] }
+        if !isConfirmedFirst { await service.changing.close() }
+        store.open(try find("u", store))
+        await eventually { store.threads.last?.isUnread == false }
+        if isConfirmedFirst { await eventually { await service.changes == 1 } }
+        store.toggleStar(try find("u", store))
+        #expect(ids(store) == ["a", "u"] && store.openThread?.id == "u")
+        await service.sorting.open()
+        await service.changing.open()
+        await starting.value
+        await store.settle()
+        #expect(ids(store) == ["a", "u"] && store.openThread?.id == "u" && store.unread?.value == 0)
+        // Now that they are known, leaving Primary is noticed at once.
+        store.move([try find("u", store)], to: .social)
+        #expect(ids(store) == ["a"])
+        await store.settle()
+    }
+
+    /// Gmail's search takes a moment to notice that something was moved.
+    @Test func aSlowSearchDoesNotBringMailBackOrHideIt() async throws {
+        let social: Set<String> = ["INBOX", "CATEGORY_SOCIAL", "UNREAD"]
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("s", social)]), store = await opened(service)
+        await service.freezeSearch(true)
+        store.move([try find("a", store)], to: .social)
+        await store.settle()
+        await store.refresh()
+        await store.settle()
+        #expect(ids(store) == ["b"])
+        // Marking everything here read leaves the one that has gone.
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.unread(in: .social) == ["a0", "s0"])
+        // Moved in, and not found there yet.
+        store.show(.social)
+        await store.settle()
+        store.move([try find("s", store)], to: .primary)
+        await store.settle()
+        store.show(.primary)
+        await store.refresh()
+        await store.settle()
+        #expect(Set(ids(store)) == ["b", "s"])
+        await service.freezeSearch(false)
+        await store.refresh()
+        await store.settle()
+        #expect(Set(ids(store)) == ["b", "s"])
     }
 
     // MARK: Mark all read

@@ -85,6 +85,10 @@ enum Mailbox: Hashable, Sendable {
     var query: String? { switch self { case .snoozed: "in:snoozed"; case .primary: "category:primary"; default: nil } }
     /// Nothing about an email itself says that it belongs here.
     var isKnownOnlyToGmail: Bool { self == .snoozed }
+    /// The labels that decide whether an email belongs here. A change to any other leaves it where Gmail listed it.
+    var decidingLabels: Set<String> { Set(labelIDs).union([GmailLabel.spam, GmailLabel.trash]).union(self == .primary ? GmailLabel.otherCategories : []) }
+    /// Gmail finds these by searching, which can take a while to notice a change.
+    var isFoundBySearch: Bool { self == .primary }
     /// Whether everything in `box` is here too.
     func covers(_ box: Mailbox) -> Bool { self == .primary ? box == .primary : Set(labelIDs).isSubset(of: box.labelIDs) }
     var includesSpamAndBin: Bool { self == .spam || self == .bin }

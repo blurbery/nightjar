@@ -55,18 +55,18 @@ struct GmailService: MailService {
 
     /// Gmail has no way to ask which tabs someone uses, but `category:primary` follows them. So this looks whether the
     /// newest email in each category is in Primary as well.
-    func foldedCategories() async throws -> Set<String> {
-        try await withThrowingTaskGroup(of: String?.self) { group in
+    func foldedCategories() async throws -> [String: Bool] {
+        try await withThrowingTaskGroup(of: (String, Bool)?.self) { group in
             for category in GmailLabel.otherCategories {
                 group.addTask {
                     let place = [GmailLabel.inbox, category].map { URLQueryItem(name: "labelIds", value: $0) } + [.init(name: "maxResults", value: "5")]
                     async let all = get(MessageList.self, "messages", place), inPrimary = get(MessageList.self, "messages", place + [.init(name: "q", value: "category:primary")])
                     let ids = Set(try await all.messages?.map(\.id) ?? []), shown = Set(try await inPrimary.messages?.map(\.id) ?? [])
                     // More than half, because one that was moved a moment ago can still be found in both.
-                    return ids.intersection(shown).count * 2 > ids.count ? category : nil
+                    return ids.isEmpty ? nil : (category, ids.intersection(shown).count * 2 > ids.count)
                 }
             }
-            return try await group.reduce(into: []) { found, category in if let category { found.insert(category) } }
+            return try await group.reduce(into: [:]) { found, answer in if let answer { found[answer.0] = answer.1 } }
         }
     }
 

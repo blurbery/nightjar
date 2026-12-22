@@ -92,7 +92,8 @@ struct GmailServiceTests {
             if query.contains("CATEGORY_SOCIAL") { return isPrimary ? list(5) : list(5, 6, 7) }
             return query.contains("CATEGORY_PROMOTIONS") && !isPrimary ? list(8) : .init()
         }.foldedCategories()
-        #expect(folded == ["CATEGORY_UPDATES"])
+        // Nothing in Forums, so nothing can be said about it.
+        #expect(folded == ["CATEGORY_UPDATES": true, "CATEGORY_SOCIAL": false, "CATEGORY_PROMOTIONS": false])
     }
 
     @Test func searchKeepsPlusSigns() async throws {
