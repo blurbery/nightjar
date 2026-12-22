@@ -8,12 +8,53 @@ struct HTMLBody: Hashable, Sendable {
     let followsDarkMode: Bool
 
     init(_ html: String) {
-        // These tags can contact a server, or redirect the page, without counting as loading an image.
-        let safe = html.replacing(/<\/?(?:link|meta|base|iframe|object|embed)\b[^>]*>/.ignoresCase(), with: "")
+        var safe = "", from = html.startIndex, isRemote = false, isColoured = false
+        Self.read(html) { words in
+            let name = Self.name(words)
+            if !isRemote, Self.pictures.contains(name) {
+                isRemote = words.firstMatch(of: /\bsrc\s*=\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
+                    || words.range(of: "srcset", options: .caseInsensitive).map { words[$0.upperBound...].contains("//") } == true
+            }
+            if !isColoured { isColoured = name == "style" || words.firstMatch(of: /(?:bgcolor|color|background)(?:-color)?\s*[:=]/.ignoresCase()) != nil }
+        } unsafe: { range in
+            // A space takes its place, so what was on either side can't join up into another tag.
+            safe += html[from..<range.lowerBound] + " "
+            from = range.upperBound
+        }
         // The original is kept too, for forwarding, and this way the two can share memory.
-        cleaned = safe == html ? html : safe
-        hasRemoteImages = html.firstMatch(of: /<(?:img|source)[^>]+srcset\s*=[^>]*(?:https?:)?\/\/|<(?:img|source)[^>]+src(?:set)?\s*=\s*["']?\s*(?:https?:)?\/\/|background\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
-        followsDarkMode = html.firstMatch(of: /<style|<[^>]+(?:bgcolor|color|background)(?:-color)?\s*[:=]/.ignoresCase()) == nil
+        cleaned = from == html.startIndex ? html : safe + html[from...]
+        // These can be in a style sheet as well as in a tag.
+        hasRemoteImages = isRemote || html.firstMatch(of: /(?:background\s*=|url\()\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
+        followsDarkMode = !isColoured
+    }
+
+    /// Tags that can contact a server, or redirect the page, without counting as loading an image.
+    private static let unsafe: Set<String> = ["link", "meta", "base", "iframe", "object", "embed"]
+    private static let pictures: Set<String> = ["img", "source"]
+    private static func name(_ words: Substring) -> String { words.drop { $0 == "/" }.prefix { $0.isLetter || $0.isNumber }.lowercased() }
+
+    /// Goes through the email once, however it is written, so a broken or hostile one can't take for ever. `tag` hears what
+    /// is inside each tag. `unsafe` hears where each unsafe one is, even one written inside another tag, where browsers may
+    /// not all agree. One that never closes reaches to the end, or it would swallow the start of whatever follows.
+    private static func read(_ html: String, tag: (Substring) -> Void, unsafe: (Range<String.Index>) -> Void) {
+        let text = html.utf8
+        var open: String.Index?, bad: String.Index?
+        for index in text.indices {
+            if text[index] == UInt8(ascii: "<") {
+                let next = text.index(after: index)
+                guard bad == nil, next < text.endIndex, text[next] == UInt8(ascii: "/") || (text[next] | 0x20 >= 97 && text[next] | 0x20 <= 122) else { continue }
+                if open == nil { open = next }
+                // The longest of them has six letters.
+                let start = html[next...].prefix(8)
+                if Self.unsafe.contains(name(start)) { bad = index }
+            } else if text[index] == UInt8(ascii: ">") {
+                if let start = open { tag(html[start..<index]) }
+                if let start = bad { unsafe(start..<text.index(after: index)) }
+                (open, bad) = (nil, nil)
+            }
+        }
+        if let start = open { tag(html[start...]) }
+        if let start = bad { unsafe(start..<html.endIndex) }
     }
 
     func page(loadsImages: Bool) -> String {
