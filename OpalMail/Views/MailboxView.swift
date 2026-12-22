@@ -112,7 +112,7 @@ private struct WideLayout: View {
     @ViewBuilder private var detail: some View {
         if store.isSelecting {
             ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
-                .toolbar { ActionItems(store: store, targets: store.selectedThreads, placement: .topBarTrailing) }
+                .toolbar { ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: .topBarTrailing) }
         } else if let thread = store.openThread {
             ThreadView(store: store, isWide: true).id(thread.id)
         } else {

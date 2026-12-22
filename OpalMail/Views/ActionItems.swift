@@ -1,16 +1,23 @@
 import SwiftUI
 
-/// Archive, bin, read or unread, and the three dots, for whatever is selected or open.
+/// Archive, delete, read or unread, and the three dots, for whatever is selected or open.
+/// In Bin and Spam the first button puts mail back instead.
 struct ActionItems: ToolbarContent {
     let store: MailStore
     /// Exactly what the person can see is selected or open.
     let targets: [MailThread]
+    /// The view they are being looked at in.
+    let box: Mailbox
     let placement: ToolbarItemPlacement
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: placement) {
-            Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive(targets) } }
-            Button("Bin", systemImage: "trash") { withAnimation(.snappy) { store.bin(targets) } }
+            switch box {
+            case .bin: Button("Restore", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore(targets, from: .bin) } }
+            case .spam: Button("Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore(targets, from: .spam) } }
+            default: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive(targets) } }
+            }
+            if box != .bin { Button("Delete", systemImage: "trash") { withAnimation(.snappy) { store.bin(targets) } } }
             let unread = targets.contains(where: \.isUnread)
             Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
             Menu("More", systemImage: "ellipsis") {
@@ -24,7 +31,7 @@ struct ActionItems: ToolbarContent {
                 }
                 let important = targets.contains(where: \.isImportant)
                 Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, targets) }
-                Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } }
+                if box != .spam && box != .bin { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
             }
         }
     }

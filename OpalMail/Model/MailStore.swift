@@ -129,7 +129,7 @@ final class MailStore {
     /// Goes up when there is news about the open conversation, to spot a reply that was already on its way.
     @ObservationIgnored private var openNews = 0
     /// The view the open conversation came from, which decides what its actions touch even if you start a search.
-    @ObservationIgnored private var openScope: Mailbox = .primary
+    @ObservationIgnored private(set) var openScope: Mailbox = .primary
     @ObservationIgnored private var baseCounts: [Mailbox: (count: UnreadCount, asOf: Int)] = [:]
     /// Every message's labels as Gmail last confirmed them, in any view.
     @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
@@ -167,7 +167,7 @@ final class MailStore {
     var selectedThreads: [MailThread] { threads.filter { selection.contains($0.id) } }
 
     /// Search results span the whole mailbox, so they follow the same rules as All mail.
-    private var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
+    var scope: Mailbox { activeSearch == nil ? mailbox : .allMail }
 
     /// Your own labels on a conversation, in the order they are listed.
     func labelNames(on thread: MailThread) -> [String] { labels.filter { thread.has($0.id) }.map(\.name) }
@@ -777,7 +777,19 @@ final class MailStore {
     func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), thenNext: true, to: \.messages) }
 
     func bin(_ threads: [MailThread]) {
-        change(threads, "moved to Bin", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), thenNext: true, to: \.messages)
+        change(threads, "deleted", LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox, GmailLabel.spam]), thenNext: true, to: \.messages)
+    }
+
+    /// Takes mail out of Bin or Spam and puts it back in the inbox. Your own replies go back to Sent, not the inbox.
+    func restore(_ threads: [MailThread], from box: Mailbox) {
+        let all = threads.flatMap(\.messages), incoming = threads.flatMap(received)
+        endSelecting()
+        guard !all.isEmpty else { return }
+        let id = enqueue(.change, [
+            LabelEdit(messageIDs: Set(all.map(\.id)), change: LabelChange(remove: [GmailLabel.trash, GmailLabel.spam])),
+            LabelEdit(messageIDs: Set(incoming.map(\.id)), change: LabelChange(add: [GmailLabel.inbox])),
+        ].filter { !$0.messageIDs.isEmpty })
+        showUndo((threads.count == 1 ? "Email " : "\(threads.count) emails ") + (box == .spam ? "marked as not spam" : "restored"), for: id)
     }
 
     func setRead(_ read: Bool, _ threads: [MailThread]) {

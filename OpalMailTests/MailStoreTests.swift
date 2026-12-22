@@ -534,7 +534,7 @@ struct MailStoreTests {
         await service.changing.open()
         await store.settle()
         let toast = try #require(store.toast)
-        #expect(toast.text == "Email moved to Bin" && toast.undo != nil)
+        #expect(toast.text == "Email deleted" && toast.undo != nil)
         store.dismissToast(toast.id)
         #expect(store.toast?.text.hasPrefix("Nothing was changed") == true)
         toast.undo?()
@@ -651,6 +651,22 @@ struct MailStoreTests {
         await store.settle()
         #expect(store.threads.isEmpty)
         #expect(await service.labels(of: "a0") == inbox)
+    }
+
+    @Test(arguments: [(Mailbox.bin, "TRASH", "Email restored"), (.spam, "SPAM", "Email marked as not spam")])
+    func puttingMailBack(from box: Mailbox, label: String, says text: String) async throws {
+        let service = ControlledService([thread("a", [label, "CATEGORY_PERSONAL"], [label, "SENT"])])
+        let store = await opened(service, box)
+        store.restore([try find("a", store)], from: box)
+        #expect(store.threads.isEmpty && store.toast?.text == text)
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "a1") == ["SENT"])
+        store.toast?.undo?()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == [label, "CATEGORY_PERSONAL"])
+        #expect(await service.labels(of: "a1") == [label, "SENT"])
+        #expect(ids(store) == ["a"])
     }
 
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
