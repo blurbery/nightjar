@@ -16,6 +16,8 @@ struct MenuView: View {
                 HStack(spacing: 10) {
                     ProfilePhoto(photo: store.photo, address: store.address)
                     Text(store.address).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    SettingsButton { onPick(); store.isShowingSettings = true }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
@@ -25,11 +27,6 @@ struct MenuView: View {
                 if !store.labels.isEmpty {
                     heading("Labels")
                     rows(store.labels.map(Mailbox.label))
-                }
-                Divider().padding(8)
-                MenuRow(title: "Settings", symbol: "gearshape", count: nil, isCurrent: false) {
-                    onPick()
-                    store.isShowingSettings = true
                 }
             }
             .padding(.horizontal, 9)
@@ -48,6 +45,14 @@ struct MenuView: View {
                 onPick()
             }
         }
+    }
+}
+
+/// Beside the account at the top, because the end of a long list of labels is far away.
+private struct SettingsButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button("Settings", systemImage: "gearshape", action: action).labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3).frame(width: 44, height: 44).contentShape(.rect)
     }
 }
 
@@ -85,15 +90,14 @@ struct SidebarView: View {
                 HStack(spacing: 10) {
                     ProfilePhoto(photo: store.photo, address: store.address)
                     Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    SettingsButton { store.isShowingSettings = true }
                 }
                 .selectionDisabled()
                 rows(Mailbox.main)
             }
             Section("Folders") { rows(Mailbox.folders) }
             if !store.labels.isEmpty { Section("Labels") { rows(store.labels.map(Mailbox.label)) } }
-            Section {
-                Button("Settings", systemImage: "gearshape") { store.isShowingSettings = true }
-            }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)

@@ -28,8 +28,6 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.opalSheet)
-            // Beside a dock the system already leaves a gap.
-            .contentMargins(.trailing, dockEdge == nil ? nil : 8, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(dockEdge == nil ? "Settings" : "")
             .navigationBarTitleDisplayMode(.inline)
