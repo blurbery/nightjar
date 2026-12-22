@@ -2,7 +2,7 @@ import Foundation
 
 /// Why a label can't have the name that was typed.
 enum LabelProblem: LocalizedError, Equatable {
-    case empty, tooLong, badSlash, taken(String), refused, gone
+    case empty, tooLong, badSlash, insideItself, taken(String), refused, gone
     /// Some labels inside it have their new names, but not all.
     case halfRenamed(String)
 
@@ -11,6 +11,7 @@ enum LabelProblem: LocalizedError, Equatable {
         case .empty: "Type a name first."
         case .tooLong: "That's too long. Gmail allows \(UserLabel.longestName) characters."
         case .badSlash: "A slash puts one label inside another, so it needs a name on both sides."
+        case .insideItself: "A label can't go inside itself while it has others in it."
         case .taken(let name): "You already have a label called “\(name)”."
         case .refused: "Gmail doesn't allow that name. It keeps some for itself, such as Inbox and Spam."
         case .gone: "That label has been deleted in Gmail."
@@ -49,6 +50,8 @@ extension UserLabel {
         let inside = nested(in: labels), moving = Set(([self] + inside).map(\.id)), others = labels.filter { !moving.contains($0.id) }
         let new = try Self.name(from: typed, among: others)
         guard new != name else { return [] }
+        // If that stopped halfway, there would be no telling which had moved already.
+        guard inside.isEmpty || new.range(of: name + "/", options: [.anchored, .caseInsensitive]) == nil else { throw LabelProblem.insideItself }
         var waiting = try inside.map { UserLabel(id: $0.id, name: try Self.name(from: new + $0.name.dropFirst(name.count), among: others)) } + [UserLabel(id: id, name: new)]
         var ordered: [UserLabel] = []
         while !waiting.isEmpty {

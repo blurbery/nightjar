@@ -10,7 +10,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
-    private enum Page: Hashable { case labels, rules, rule(String) }
+    private enum Page: Hashable { case labels, rules, rule(SenderRule) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -43,8 +43,8 @@ struct SettingsView: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .labels: LabelSettings(store: store)
-                case .rules: RuleSettings(store: store, questions: questions) { path.append(.rule($0.address)) }
-                case .rule(let address): DestinationPage(store: store, questions: questions, contact: MailContact(name: address, address: address), purpose: .rule) { path = [.rules] }
+                case .rules: RuleSettings(store: store, questions: questions) { path.append(.rule($0)) }
+                case .rule(let rule): DestinationPage(store: store, questions: questions, contact: MailContact(name: rule.address, address: rule.address), purpose: .rule(rule)) { path = [.rules] }
                 }
             }
         }
@@ -70,7 +70,8 @@ struct SettingsView: View {
     private var signingOut: Prompt {
         var text = "Your email stays in Gmail."
         if store.settings.signatureToAdd != nil { text += " Your signature will be removed from this device." }
-        if store.waitingChanges > 0 { text += " \(store.waitingChanges == 1 ? "1 change hasn't" : "\(store.waitingChanges) changes haven't") reached Gmail yet and will be lost." }
+        let changes = store.unconfirmedChanges
+        if changes > 0 { text += " Gmail hasn't confirmed \(changes == 1 ? "1 change, which" : "\(changes) changes, which") could be lost. To keep \(changes == 1 ? "it" : "them"), wait a moment first." }
         return Prompt(title: "Sign out?", text: text, choices: [.init(title: "Sign out", role: .destructive) { signOut() }, .init(title: "Cancel", role: .cancel)])
     }
 

@@ -29,7 +29,10 @@ final class Session {
     /// Google cancels the whole sign-in when told about a sign-out, so a new one waits for that to finish.
     private(set) var isSigningOut = false
     var errorText: String?
-    let settings: AppSettings
+    private let own: AppSettings
+    /// Sample mail has its own, so trying it shows nothing personal and changes nothing of yours.
+    private var sample = AppSettings()
+    var settings: AppSettings { isSample ? sample : own }
     @ObservationIgnored private var auth: GoogleAuth?
     /// Changes whenever someone signs in or out, so an unfinished sign-in from before can tell it is too late.
     @ObservationIgnored private var attempt = 0
@@ -37,7 +40,7 @@ final class Session {
     @ObservationIgnored private let network: URLSession
 
     init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil) {
-        self.settings = settings ?? AppSettings()
+        own = settings ?? AppSettings()
         self.storage = storage
         // Never writes what it downloads to disk, because that is your email. Clears what earlier versions left there.
         let network = network ?? URLSession(configuration: .ephemeral)
@@ -49,6 +52,7 @@ final class Session {
     }
 
     func openSample() {
+        sample = own.forSample()
         isSample = true
         store = MailStore(service: SampleMailService(), settings: settings)
     }
@@ -66,8 +70,13 @@ final class Session {
         return settings.allowsRules
     }
 
-    /// Whether an ordinary sign-in asks for rules. Only if they were allowed before, or signing in again would turn them off.
+    /// Whether signing in to the same account again asks for rules. Only if they were allowed before, or it would turn them off.
     var keepsRules: Bool { settings.allowsRules && store != nil && !isSample }
+
+    /// Asks for rules only when no other account can be chosen, because someone else hasn't agreed to them.
+    func request(_ config: GoogleConfig, as address: String?, allowingRules: Bool = false) -> SignInRequest {
+        SignInRequest(config: config, asksForRules: address != nil && (allowingRules || keepsRules))
+    }
 
     /// `address` is the only account to accept, for when an unfinished email would be lost by changing to another.
     func signIn(using browser: WebAuthenticationSession, as address: String? = nil, allowingRules: Bool = false) async {
@@ -80,7 +89,7 @@ final class Session {
         defer { isSigningIn = false }
         let current = beginAttempt()
         do {
-            let request = SignInRequest(config: config, asksForRules: allowingRules || keepsRules)
+            let request = request(config, as: address, allowingRules: allowingRules)
             let callback = try await browser.authenticate(using: request.url, callback: .customScheme(config.redirectScheme), additionalHeaderFields: [:])
             guard let code = request.code(from: callback) else {
                 // Saying no to rules on Google's page is an answer, not a problem.
@@ -127,7 +136,7 @@ final class Session {
         } else {
             store?.stop()
             // It may be someone else's, such as after restoring a backup, which has settings but no sign-in.
-            settings.forgetAccount()
+            own.forgetAccount()
             open(candidate, address: address)
         }
         await old?.retire()
@@ -141,8 +150,8 @@ final class Session {
         store?.stop()
         store = nil
         self.auth = nil
-        settings.forgetAccount()
-        if !isSample, await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
-        isSample = false
+        guard !isSample else { return isSample = false }
+        own.forgetAccount()
+        if await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
     }
 }

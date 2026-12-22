@@ -52,10 +52,18 @@ final class ReceivedFiles {
     }
 
     /// Fetches these files, then opens or saves them. The latest request wins, and asking twice for the same thing changes nothing.
-    func start(_ action: Action, _ files: [MailAttachment], of message: MailMessage, using service: any MailService) {
-        let files = files.filter(\.isAvailable), keys = files.map { Key(messageID: message.id, position: $0.position) }
+    func start(_ action: Action, _ asked: [MailAttachment], of message: MailMessage, using service: any MailService, leavingOut isAgreed: Bool = false) {
+        let files = asked.filter(\.isAvailable), missing = asked.count - files.count, keys = files.map { Key(messageID: message.id, position: $0.position) }
+        // Whatever was being fetched before isn't wanted now, whether or not this can be done.
+        if job?.action != action || job?.keys != keys, shown == nil { cancel() }
         guard !files.isEmpty else { return prompt = Prompt(title: "Can't be opened here", text: "Gmail doesn't give Opal Mail this file. Open the email in Gmail instead.", choices: [.init(title: "OK")]) }
-        guard shown == nil, job?.action != action || job?.keys != keys else { return }
+        guard shown == nil, job == nil else { return }
+        if missing > 0, !isAgreed {
+            prompt = Prompt(title: missing == 1 ? "1 file can't be saved" : "\(missing) files can't be saved", text: "Gmail doesn't give \(missing == 1 ? "it" : "them") to Opal Mail. Open the email in Gmail to get \(missing == 1 ? "it" : "them").", choices: [
+                .init(title: "Cancel", role: .cancel), .init(title: files.count == 1 ? "Save the other" : "Save the other \(files.count)") { [weak self] in self?.start(action, asked, of: message, using: service, leavingOut: true) },
+            ])
+            return
+        }
         func otherWays(_ reason: String) -> Prompt {
             Prompt(title: "Can't be opened here", text: reason, choices: [
                 .init(title: "Save to Files") { [weak self] in self?.start(.files, files, of: message, using: service) },
@@ -70,7 +78,6 @@ final class ReceivedFiles {
             }
         }
         let again = Prompt.Choice(title: "Try again") { [weak self] in self?.start(action, files, of: message, using: service) }
-        cancel()
         // Only one thing is on screen at a time, so nothing here is still wanted.
         shelf.clear()
         let job = Job(action: action, keys: keys)
@@ -94,7 +101,6 @@ final class ReceivedFiles {
                     try Task.checkCancellation()
                     progress[key] = 1
                     if action == .open, data.isEmpty { return prompt = Prompt(title: "This file is empty", text: "It was sent with nothing in it.", choices: [.init(title: "OK")]) }
-                    if action == .open, !file.canShow(data) { return prompt = otherWays("What's inside doesn't match its name, so Opal Mail won't show it. You can save it instead.") }
                     let (url, thumbnail) = try await Self.put(data, file, on: shelf, in: job.id)
                     try Task.checkCancellation()
                     if let thumbnail { thumbnails[key] = thumbnail }

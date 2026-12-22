@@ -197,7 +197,7 @@ extension Draft {
     init(_ message: GmailMessage, savedID: String, files: [DraftFile], fetched: [String: Data]) throws {
         guard let payload = message.payload, payload.hasWholeBody(fetched: fetched) else { throw MailError.badResponse }
         let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), bcc = MailContact.parse(message.header("Bcc"))
-        let content = payload.content(fetched: fetched), forwarded = content.html.flatMap(ForwardedHTML.read)
+        let content = payload.content(fetched: fetched), forwarded = content.html.flatMap(ForwardedHTML.read).flatMap { $0.matches(content.text) ? $0 : nil }
         let formatted = forwarded?.own ?? content.html.flatMap { RichText(html: $0) }
         self.init(to: Self.list(to.contacts), cc: Self.list(cc.contacts), bcc: Self.list(bcc.contacts), subject: message.header("Subject") ?? "")
         let text = content.text ?? content.html.flatMap(SimpleHTML.text).map { String($0.characters) } ?? ""
@@ -210,8 +210,8 @@ extension Draft {
             quoted = rest.range(of: forwarded.original.header).map { String(rest[$0.lowerBound...]) } ?? forwarded.original.header + "\n\n" + HTMLText.plain(forwarded.original.html)
             isForward = true
             original = forwarded.original
-            original?.pictures = files.filter { ForwardedHTML.shows($0.contentID, in: names) }
-            self.files = files.filter { !ForwardedHTML.shows($0.contentID, in: names) }
+            original?.pictures = files.filter { ForwardedHTML.shows($0.contentID, type: $0.type, name: $0.name, in: names) }
+            self.files = files.filter { !ForwardedHTML.shows($0.contentID, type: $0.type, name: $0.name, in: names) }
         } else if body.allSatisfy(\.isWhitespace), content.html != nil {
             guard let formatted else { throw MailError.draftUnreadable }
             body = formatted.plain

@@ -190,9 +190,11 @@ struct GmailServiceTests {
             "{\"id\":\"7\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"L\"],\"removeLabelIds\":[\"INBOX\",\"UNREAD\"]}}", "{\"id\":\"8\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"L\"],\"forward\":\"b@example.com\"}}",
             "{\"id\":\"9\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"removeLabelIds\":[\"INBOX\"]}}", "{\"id\":\"10\",\"criteria\":{\"from\":\"a@example.com\",\"somethingNew\":\"x\"},\"action\":{\"addLabelIds\":[\"L\"]}}", "{\"id\":\"11\"}",
         ]
-        let ours = ["{\"id\":\"a\",\"criteria\":{\"from\":\"a@example.com\",\"hasAttachment\":false,\"size\":0,\"query\":\"\"},\"action\":{\"addLabelIds\":[\"L\"],\"removeLabelIds\":[\"INBOX\"]}}",
+        // Real words to look for, which only look like Gmail's way of saying nothing.
+        let words = ["subject", "query", "negatedQuery", "to"].map { "{\"id\":\"w\",\"criteria\":{\"from\":\"a@example.com\",\"\($0)\":\"unspecified\"},\"action\":{\"addLabelIds\":[\"L\"]}}" }
+        let ours = ["{\"id\":\"a\",\"criteria\":{\"from\":\"a@example.com\",\"hasAttachment\":false,\"sizeComparison\":\"unspecified\",\"size\":0,\"query\":\"\"},\"action\":{\"addLabelIds\":[\"L\"],\"removeLabelIds\":[\"INBOX\"]}}",
                     "{\"id\":\"b\",\"criteria\":{\"from\":\"b@example.com\"},\"action\":{\"addLabelIds\":[\"CATEGORY_SOCIAL\"]}}"]
-        let rules = try await service { _ in .init(body: "{\"filter\":[\((others + ours).joined(separator: ","))]}") }.rules()
+        let rules = try await service { _ in .init(body: "{\"filter\":[\((others + words + ours).joined(separator: ","))]}") }.rules()
         #expect(rules == [SenderRule(id: "a", address: "a@example.com", labelID: "L", skipsInbox: true), SenderRule(id: "b", address: "b@example.com", labelID: "CATEGORY_SOCIAL", skipsInbox: false)])
         #expect(try await service { _ in .init() }.rules().isEmpty)
     }
@@ -212,16 +214,17 @@ struct GmailServiceTests {
     }
 
     /// Making a rule twice would leave two.
-    @Test(arguments: [(true, true, 1), (false, true, 2), (true, false, 1)])
-    func aRuleWhoseAnswerWasLostIsLookedForFirst(wasMade: Bool, canLook: Bool, makes: Int) async throws {
+    @Test(arguments: [(true, true), (false, true), (true, false)])
+    func aRuleWhoseAnswerWasLostIsLookedForFirst(wasMade: Bool, canLook: Bool) async throws {
         let tries = Mutex(0), made = "{\"id\":\"f\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"CATEGORY_SOCIAL\"]}}"
         let gmail = service { call in
             if call.method == "POST" { return tries.withLock { $0 += 1; return $0 == 1 ? .init(error: .networkConnectionLost) : .init(body: made) } }
             return canLook ? .init(body: wasMade ? "{\"filter\":[\(made)]}" : "{}") : .init(status: 400)
         }
         let rule = try #require(SenderRule(from: "a@example.com", to: .social))
-        if canLook { #expect(try await gmail.createRule(rule).id == "f") } else { await #expect(throws: MailError.noAnswer) { try await gmail.createRule(rule) } }
-        #expect(tries.withLock { $0 } == makes)
+        if wasMade && canLook { #expect(try await gmail.createRule(rule).id == "f") } else { await #expect(throws: MailError.ruleUncertain) { try await gmail.createRule(rule) } }
+        // Not even when it isn't listed yet, because it may only be slow to appear.
+        #expect(tries.withLock { $0 } == 1)
     }
 
     @Test func rulesWithoutPermissionDoNotAskForANewSignIn() async {
@@ -231,14 +234,14 @@ struct GmailServiceTests {
     }
 
     @Test func someonesEmailsAreFoundWithTheLabelsTheyHave() async throws {
+        let labels = ["m1": "\"INBOX\",\"UNREAD\"", "m2": "\"L\"", "like": "\"INBOX\"", "spam": "\"SPAM\"", "draft": "\"DRAFT\""]
         let found = try await service { call in
-            let query = call.url.query() ?? "", path = call.url.path()
+            let query = call.url.query() ?? "", path = call.url.path(), id = call.url.lastPathComponent
             if path.hasSuffix("/messages") {
-                if query.contains("labelIds=INBOX") { return .init(body: "{\"messages\":[{\"id\":\"m1\"},{\"id\":\"like\"}]}") }
-                if query.contains("labelIds=L") { return .init(body: "{\"messages\":[{\"id\":\"m2\"}]}") }
-                return .init(body: query.contains("pageToken=2") ? "{\"messages\":[{\"id\":\"m2\"},{\"id\":\"like\"}]}" : "{\"messages\":[{\"id\":\"m1\"}],\"nextPageToken\":\"2\"}")
+                return .init(body: query.contains("pageToken=2") ? "{\"messages\":[{\"id\":\"m2\"},{\"id\":\"like\"},{\"id\":\"spam\"},{\"id\":\"draft\"},{\"id\":\"gone\"}]}" : "{\"messages\":[{\"id\":\"m1\"}],\"nextPageToken\":\"2\"}")
             }
-            return .init(body: "{\"id\":\"x\",\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(path.hasSuffix("/like") ? "a@example.com.test" : "A <a@example.com>")\"}]}}")
+            guard let has = labels[id] else { return .init(status: 404) }
+            return .init(body: "{\"id\":\"\(id)\",\"labelIds\":[\(has)],\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(id == "like" ? "a@example.com.test" : "A <a@example.com>")\"}]}}")
         }.messages(from: "a@example.com", before: Date(timeIntervalSince1970: 1000), inInbox: false, knowing: ["INBOX", "L"])
         // The address that only looks alike is left alone.
         #expect(found == [MessageRef(id: "m1", labels: ["INBOX"]), MessageRef(id: "m2", labels: ["L"])])
@@ -246,15 +249,15 @@ struct GmailServiceTests {
         #expect(query.contains("from:\"a@example.com\" -in:drafts -in:chats before:1000") && !query.contains("includeSpamTrash") && gmailCalls.allSatisfy { $0.method == "GET" })
     }
 
-    /// More than are checked one by one. The older ones from a stranger seen among the newest are left alone too.
+    /// However far down the list they are.
     @Test func strangersAreLeftOutOfALongList() async throws {
-        let all = (0..<250).map { "{\"id\":\"\($0)\"}" }.joined(separator: ",")
+        let all = (0..<450).map { "{\"id\":\"\($0)\"}" }.joined(separator: ",")
         let found = try await service { call in
-            let query = call.url.query(percentEncoded: false) ?? "", path = call.url.path()
-            if path.hasSuffix("/messages") { return .init(body: "{\"messages\":[\(query.contains("a@example.com.test") ? "{\"id\":\"7\"},{\"id\":\"240\"}" : all)]}") }
-            return .init(body: "{\"id\":\"x\",\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(path.hasSuffix("/7") ? "a@example.com.test" : "a@example.com")\"}]}}")
+            if call.url.path().hasSuffix("/messages") { return .init(body: "{\"messages\":[\(all)]}") }
+            return .init(body: "{\"id\":\"x\",\"labelIds\":[\"INBOX\"],\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(["7", "440"].contains(call.url.lastPathComponent) ? "a@example.com.test" : "a@example.com")\"}]}}")
         }.messages(from: "a@example.com", before: .now, inInbox: true, knowing: [])
-        #expect(found.count == 248 && !found.contains { $0.id == "7" || $0.id == "240" })
+        let wanted: [String] = (0..<450).filter { $0 != 7 && $0 != 440 }.map { String($0) }
+        #expect(found.map(\.id) == wanted)
         #expect(gmailCalls.filter { $0.url.path().hasSuffix("/messages") }.allSatisfy { $0.url.query()?.contains("labelIds=INBOX") == true })
     }
 
@@ -572,6 +575,8 @@ struct GmailServiceTests {
         #expect(!store.canSetRules && !session.keepsRules)
         try await session.finish(request, code: "c", as: "me@example.com")
         #expect(session.store === store && store.canSetRules && session.keepsRules)
+        // Asked for again only when it has to be this account. Someone else hasn't agreed to it.
+        #expect(session.request(config, as: "me@example.com").asksForRules && !session.request(config, as: nil).asksForRules)
         // Left unticked at a later sign-in: rules go off, and nothing else does.
         let without = Session(config: config, storage: saved.storage, network: google("me@example.com"), settings: settings), same = try #require(without.store)
         #expect(without.keepsRules)

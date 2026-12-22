@@ -31,9 +31,10 @@ struct SenderRule: Identifiable, Hashable, Sendable {
     /// the person has made is ever listed, changed or deleted here.
     init?(filter: [String: Any]) {
         func filled(_ part: Any?) -> [String: Any] {
-            (part as? [String: Any] ?? [:]).filter { _, value in
+            (part as? [String: Any] ?? [:]).filter { key, value in
                 switch value {
-                case let text as String: !text.isEmpty && text != "sizeComparisonUnspecified" && text != "unspecified"
+                // Gmail's way of saying nothing, but only here. In a subject, for one, it would be a real word to look for.
+                case let text as String: !text.isEmpty && !(key == "sizeComparison" && ["sizeComparisonUnspecified", "unspecified"].contains(text))
                 case let list as [Any]: !list.isEmpty
                 // Numbers and yes or no.
                 case let number as NSNumber: number != 0

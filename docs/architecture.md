@@ -38,7 +38,7 @@ flowchart LR
 
 - Every label change is reduced per message via `LabelEdit.edits(for:_:)` to only the labels that actually change (`effective(on:)`).
 - While an operation is still in `operations`, tapping **Undo** marks it `isCancelled = true` and rebuilds immediately. When the runner finishes or exits that operation, any chunks already sent (or left uncertain) are reversed by inserting an `.undo` operation at the front of the queue (`first: true`) so newer user actions queued behind it still win.
-- For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses.
+- For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses. `inverse(of:doneBy:)` leaves out any label that something later asked about on the same message (`asked`), so undoing an older change can't reverse a newer one.
 - **Mark all as read**, after **Select all** in a list with more to load, uses the time **Select all** was tapped (`selectedAllAt`, then `pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after that stays unread and partial progress can still be undone.
 
 ### Serial queue, retries and uncertainty
@@ -48,7 +48,7 @@ flowchart LR
 - Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice. A 401 or a rate limit is still retried, because Gmail refused those before sending anything.
 - If a label change still fails with a transient error (offline, lost answer, expired sign-in), `MailStore` stops the runner, updates `waitingChanges` and schedules a retry every 15 seconds (and also resumes on refresh or foreground check).
 - When a request fails with `mayHaveWorked` (5xx or `.noAnswer`), the exact chunk and computed `edits` are saved in `operation.uncertain`. On retry or undo, the store uses those saved edits even if a reload already reflects the change on Gmail's side.
-- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it, offers no **Undo**, and the list is loaded again to show what really happened.
+- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it and offers **Undo** for it all the same, which does no harm if it never happened, and the list is loaded again to show what really happened.
 - A clear client refusal (4xx other than 403/429, or `.badResponse`) or 4 consecutive server errors drops that single operation and reports the error so one bad change cannot block the queue forever.
 
 ### Moved mail and saved views
@@ -76,9 +76,9 @@ flowchart LR
 
 ## Attachments
 
-- `MailAttachment` ([MailAttachment.swift](../OpalMail/Model/MailAttachment.swift)) describes a file without its contents. It decides on `safeName`, on whether Quick Look may show it (`opening`, from its declared type and its ending, then `canShow(_:)` once the contents are known) and on whether it belongs in Photos (`media`).
+- `MailAttachment` ([MailAttachment.swift](../OpalMail/Model/MailAttachment.swift)) describes a file without its contents. It decides on `safeName`, on whether Quick Look may show it (`opening`, from its declared type and its ending) and on whether it belongs in Photos (`media`).
 - Gmail's attachment IDs change between fetches. `GmailService.attachment` uses the one it has, and if Gmail refuses it, loads the message again and finds the same file by `position`, name, type and size. It does that once.
-- `Download` and `FileDecoder` ([Download.swift](../OpalMail/Gmail/Download.swift)) decode Gmail's answer as it arrives, so a 25 MB file is held once and not as text as well. An answer that stops short is an error, never a shorter file. The usual rules for retrying and signing in again apply.
+- `Download` and `FileDecoder` ([Download.swift](../OpalMail/Gmail/Download.swift)) decode Gmail's answer as it arrives, so a 25 MB file is held once and not as text as well. An answer that stops short, or holds less than the size it gives, is an error, never a shorter file. The usual rules for retrying and signing in again apply.
 - `ReceivedFiles` ([ReceivedFiles.swift](../OpalMail/Model/ReceivedFiles.swift)) belongs to `MailStore`, so folding doesn't interrupt it. It runs one request at a time, and `cancel()` is called when the email is left or something else covers it.
 - `FileShelf` ([FileShelf.swift](../OpalMail/Model/FileShelf.swift)) is the only code that writes received files to disk. Each request has its own folder inside one that is cleared at launch, at sign-out and whenever a file is finished with.
 - `FilePresenter` ([FilePresenter.swift](../OpalMail/Views/FilePresenter.swift)) shows Quick Look, the export picker or the share sheet from outside the layouts, and reports when each has really gone.
@@ -94,15 +94,14 @@ flowchart LR
 ### Moving a sender's emails
 
 - `moveAll(from:to:)` queues a `.moveSender` operation with no steps. Like **Mark all as read**, it finds its messages when its turn comes, so it can wait offline and follows the changes before it.
-- `messages(from:before:inInbox:knowing:)` lists the message IDs, then lists them again for each label the move touches, so the store knows what every message had without fetching each one. `findMoves` puts that in `confirmedLabels`. From there the usual queue works out what each message really needs, and **Undo** reverses exactly that.
-- Gmail's search is loose, so the newest 200 are checked by their `From`. Anyone else found there is searched for as well and left out.
+- `messages(from:before:inInbox:knowing:)` lists the message IDs, then asks for each one's `From` and labels in one request. Gmail's search is loose, so every one is checked, and what it had comes from a single moment. `findMoves` puts that in `confirmedLabels`. From there the usual queue works out what each message really needs, and **Undo** reverses exactly that.
 - `Mailbox.move` is the change: a label adds itself and removes `INBOX`. A category replaces the other categories, and only for mail in the inbox.
 
 ### Sender rules
 
 - A rule is a Gmail filter. `SenderRule(filter:)` ([SenderRule.swift](../OpalMail/Model/SenderRule.swift)) reads one only if its sole criterion is one exact `from`, and all it does is add one label or category, with or without skipping the inbox. Anything else returns nil, so the app can't list, change or delete it.
-- Rules don't go through the queue. `inTurn` does one thing at a time, and `changeRules` asks Gmail for the current rules each time. Gmail can't edit a filter, so the new one is created before the old one is deleted. If creating fails, the old one is still there.
-- Creating isn't safe to repeat. After a lost answer, `GmailService.createRule` lists the filters and tries again only if the new one isn't there. If it can't list them, it stops.
+- Rules don't go through the queue. `inTurn` does one thing at a time, and `changeRules` asks Gmail for the current rules each time. Gmail can't edit a filter, so the new one is created before the old one is deleted. If creating fails, the old one is still there. Only the rule that was chosen is replaced or removed. If it isn't in Gmail as it was shown, or there is one that wasn't shown, `ruleChanged` stops it. `RuleChange.after` lets **Undo** see that nothing has changed since.
+- Creating isn't safe to repeat. After a lost answer, `GmailService.createRule` looks for the new one in Gmail's list a few times, and never asks for it again. If it isn't there, it says so with `ruleUncertain`.
 - `ruleChanges` links a move to the rule set with it, so one **Undo** reverses both. If the rule was changed again since, it stays.
 - `asksBeforeRules` is true for Gmail and false for sample mail. `canSetRules` combines it with `AppSettings.allowsRules`, and `RuleQuestions.whenAllowed` asks before carrying on.
 
@@ -113,7 +112,7 @@ flowchart LR
 - `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
 - `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, under the same rules for trying again as any other email.
 - `Draft.forward` ([Forward.swift](../OpalMail/Model/Forward.swift)) starts a forward. `quoted` holds the header and the original's words, taken from its HTML by `HTMLText` ([HTMLText.swift](../OpalMail/Model/HTMLText.swift)) if it had no plain text. `original` holds its untouched HTML (`MailMessage.source`) and the pictures it refers to by `cid:`. The only thing changed is a `<meta charset>`, because it is sent as UTF-8.
-- `ForwardedHTML.page(after:)` puts your words, the header and the original in one page with two HTML comments between them. `ForwardedHTML.read(_:)` uses those to take a saved draft apart again. If another app removed them, the draft opens as plain text with the usual warning.
+- `ForwardedHTML.page(after:)` puts your words, the header and the original in one page with two HTML comments between them. `ForwardedHTML.read(_:)` uses those to take a saved draft apart again. If another app removed them, or changed only the plain version, the draft opens as plain text with the usual warning. A `cid:` counts only where a picture would be drawn, and only for a picture. A long design is prepared away from the main thread.
 - A forward with pictures is `multipart/related` around the text and HTML, inside `multipart/mixed` if it has files. Attached emails are sent as `application/octet-stream`, because `message/rfc822` may not be base64.
 - `IncomingFiles` fetches a forward's files one at a time while the write page is open. It checks each size before downloading, and keeps the ones that failed until you try again or leave them out.
 - Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Gmail gives a draft a new message each time it is saved, so `savedMessageID` is checked before every replacement (including each retry) and before sending. A different one throws `draftChanged`, and the write page offers to carry on as a separate email. `deleteDraft(messageID:)` deletes only a draft that still holds that message. `draft(messageID:)` opens a draft only if every piece of it arrived.

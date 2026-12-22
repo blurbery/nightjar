@@ -479,9 +479,28 @@ struct MailStoreTests {
         await store.settle()
     }
 
+    /// Open from Bin, and then from its sender's profile, where the buttons are for the ones that aren't in the bin.
+    @Test func theSameConversationCanBeOpenedFromAnotherView() async throws {
+        let service = ControlledService([thread("a", ["TRASH"], inbox)]), store = await opened(service, .bin)
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(store.openThread?.messages.map(\.id) == ["a0"] && store.openScope == .bin)
+        store.showSender(MailContact(name: "A", address: "a@example.com"))
+        await eventually { store.sender?.emails?.isEmpty == false }
+        store.open(try #require(store.sender?.emails?.first { $0.id == "a1" }))
+        await store.settle()
+        #expect(store.openScope == .allMail && store.openThread?.messages.map(\.id) == ["a1"] && store.replyTarget?.id == "a1")
+    }
+
     @Test func mailYouOnlySentCannotBeSorted() async {
         let store = await opened(ControlledService([]))
         #expect(!store.hasReceived([thread("a", ["SENT"])]) && !store.hasReceived([]))
+        // What the menu goes by.
+        let everything: Set<MailStore.Sorting> = [.category, .importance, .spam], notSpam: Set<MailStore.Sorting> = [.category, .importance]
+        #expect(store.sorting([thread("a", ["SENT"])], in: .sent).isEmpty)
+        #expect(store.sorting([thread("a", ["SENT"]), thread("b", inbox)], in: .allMail) == everything)
+        #expect(store.sorting([thread("a", ["TRASH"])], in: .bin) == notSpam)
+        #expect(store.sorting([thread("a", ["SPAM"])], in: .spam) == notSpam)
         #expect(store.hasReceived([thread("a", ["SENT"]), thread("b", ["SENT"], inbox)]) && store.hasReceived([thread("me", ["SENT", "INBOX"])]))
     }
 

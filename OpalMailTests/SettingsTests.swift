@@ -291,8 +291,9 @@ struct SettingsTests {
     @Test func signingOutForgetsTheSignature() async throws {
         let name = "settings-tests-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let settings = AppSettings(defaults: defaults), session = Session(config: nil, settings: settings)
-        session.openSample()
+        let settings = AppSettings(defaults: defaults), saved = SavedSignIn(refreshToken: "x", address: "me@example.com")
+        let storage = SignInStorage(read: { saved }, save: { _ in true }, delete: { true })
+        let session = Session(config: GoogleConfig(clientID: "123-abc.apps.googleusercontent.com"), storage: storage, network: FakeServer.session { _ in .init() }, settings: settings)
         let store = try #require(session.store)
         #expect(store.settings === settings)
         settings.usesSignature = true
@@ -305,6 +306,48 @@ struct SettingsTests {
         #expect(defaults.object(forKey: "settings.signature") == nil)
         let again = AppSettings(defaults: defaults)
         #expect(again.signatureToAdd == nil && !again.usesSignature && !again.allowsRules && again.appearance == .dark)
+    }
+
+    /// Settings can come back from a backup without the sign-in they belong to.
+    @Test func sampleMailNeverShowsYourSignature() async throws {
+        let settings = signing("Real name"), session = Session(config: nil, settings: settings)
+        settings.appearance = .dark
+        session.openSample()
+        let store = try #require(session.store)
+        store.compose()
+        #expect(store.draft?.body == "" && session.settings.appearance == .dark)
+        store.settings.signature = "Sample"
+        store.settings.appearance = .light
+        await session.signOut()
+        #expect(session.settings === settings && settings.signature == "Real name" && settings.appearance == .dark)
+    }
+
+    @Test func everyUnconfirmedChangeIsCounted() async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox)]), store = await opened(service, AppSettings())
+        await service.changing.close()
+        store.archive([try find("a", store)])
+        store.bin([try find("b", store)])
+        // The first is being sent right now, so neither counts as waiting.
+        #expect(store.unconfirmedChanges == 2 && store.waitingChanges == 0)
+        await service.changing.open()
+        await store.settle()
+        #expect(store.unconfirmedChanges == 0)
+    }
+
+    @Test func markingReadFollowsTheChoiceWhenTheEmailWasOpened() async throws {
+        let settings = AppSettings(), service = ControlledService([thread("a", unread)])
+        settings.marksReadWhenOpened = false
+        let store = await opened(service, settings)
+        await service.reading.close()
+        store.open(try find("a", store))
+        settings.marksReadWhenOpened = true
+        await service.reading.open()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["a0"])
+        store.closeThread()
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(await service.unread(in: .primary).isEmpty)
     }
 
     // MARK: Appearance

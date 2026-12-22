@@ -68,9 +68,21 @@ struct SenderView: View {
                     if store.rules != nil { Text(rules.isEmpty ? "No rule" : rules.map(store.place).formatted()) } else if store.rulesError != nil { Text("Couldn't check") } else { ProgressView() }
                 }
             }
-            Button("Always send to…", systemImage: "arrow.turn.down.right") { questions.whenAllowed(store) { path = [.rule] } }
-            if !rules.isEmpty { Button("Remove rule", systemImage: "minus.circle") { questions.removing = profile.contact }.foregroundStyle(Color.opalRed) }
-        } footer: { Text("A rule for new emails, kept by Gmail.").foregroundStyle(Color.opalGrey) }
+            if rules.count > 1 {
+                ForEach(rules) { rule in Button("Change “\(store.place(of: rule))”", systemImage: "arrow.turn.down.right") { path = [.rule(rule)] } }
+            } else {
+                Button("Always send to…", systemImage: "arrow.turn.down.right") {
+                    questions.whenAllowed(store) {
+                        Task {
+                            let rules = await store.knownRules(for: profile.contact.address)
+                            // With several, each has a button of its own here.
+                            if rules.count < 2, store.rules != nil { path = [.rule(rules.first)] }
+                        }
+                    }
+                }
+                if let rule = rules.first { Button("Remove rule", systemImage: "minus.circle") { questions.removing = (rule, profile.contact) }.foregroundStyle(Color.opalRed) }
+            }
+        } footer: { Text(rules.count > 1 ? "Gmail has \(rules.count) rules for this sender. Each is changed or removed by itself." : "A rule for new emails, kept by Gmail.").foregroundStyle(Color.opalGrey) }
         .disabled(store.isChangingRules || session.isSigningIn)
         Section { Button("Move all emails…", systemImage: "folder") { path = [.move] } } footer: { Text("Moves the emails you have now, once.").foregroundStyle(Color.opalGrey) }
     }

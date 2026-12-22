@@ -111,6 +111,38 @@ struct ForwardTests {
         #expect(draft.body == "Mine\n\nSale" && draft.original == nil && draft.warning?.contains("formatting") == true)
     }
 
+    /// Changed in an app that only edits the plain version, and leaves the rest as it was.
+    @Test func newWordsInOnlyThePlainVersionAreKept() throws {
+        var draft = Draft.forward(message(text: "Sale", html: design), subject: "")
+        draft.body = "Old words"
+        func part(_ type: String, _ text: String) -> GmailPart { GmailPart(mimeType: type, filename: nil, headers: nil, body: .init(size: text.utf8.count, data: Data(text.utf8).base64URL, attachmentId: nil), parts: nil) }
+        func opened(_ text: String) throws -> Draft {
+            let payload = GmailPart(mimeType: "multipart/alternative", filename: nil, headers: nil, body: nil, parts: [part("text/plain", text), part("text/html", try #require(draft.html))])
+            return try Draft(GmailMessage(id: "m", labelIds: nil, snippet: nil, internalDate: nil, payload: payload), savedID: "d", files: [], fetched: [:])
+        }
+        for changed in [draft.fullBody.replacing("Old", with: "New"), "Old words, and more\n\n" + draft.quoted] {
+            let again = try opened(changed)
+            #expect(again.fullBody == changed && again.original == nil && again.warning != nil)
+        }
+        // Only laid out differently.
+        #expect(try opened(draft.fullBody.replacing("\n\n", with: "\r\n \r\n")).original != nil)
+    }
+
+    @Test func everyPieceOfAnEmailIsInItsPlainVersion() throws {
+        func part(_ type: String, _ text: String) -> GmailPart { GmailPart(mimeType: type, filename: nil, headers: nil, body: .init(size: text.utf8.count, data: Data(text.utf8).base64URL, attachmentId: nil), parts: nil) }
+        func mixed(_ parts: [GmailPart]) -> GmailPart { GmailPart(mimeType: "multipart/mixed", filename: nil, headers: nil, body: nil, parts: parts) }
+        #expect(mixed([part("text/plain", "Hello"), part("text/html", "<table><tr><td>Terms</td></tr></table>")]).content().text == "Hello\n\nTerms")
+        #expect(mixed([part("text/plain", "Hello"), part("text/html", "<html><body></body></html>")]).content().text == "Hello")
+        #expect(mixed([part("text/html", "<p>Only</p>")]).content().text == nil)
+    }
+
+    @Test func theWordsCountTowardsTheLimit() {
+        var draft = Draft(to: "a@example.com", body: String(repeating: "x", count: 1000))
+        #expect(draft.size == 1000)
+        draft.original = ForwardedHTML(header: "h", html: String(repeating: "y", count: 5000))
+        #expect(draft.size > 6900)
+    }
+
     @Test func forwardingAForwardKeepsBoth() throws {
         let first = try #require(Draft.forward(message(html: design), subject: "").html)
         var second = Draft.forward(message(html: first), subject: "")
@@ -123,6 +155,12 @@ struct ForwardTests {
         let logo = MailAttachment(name: "Attachment", size: 3, type: "image/png", position: 0, attachmentID: "a", contentID: "<Logo@x>"), pdf = MailAttachment(name: "a.pdf", size: 3, type: "application/pdf", position: 1, attachmentID: "b", contentID: "<other@x>")
         let draft = Draft.forward(message(html: design, files: [pdf], embedded: [logo]), subject: "")
         #expect(draft.incoming == Draft.Incoming(messageID: "m", files: [logo, pdf], pictures: [0]))
+        // Named in a link, a note or the words, or not a picture at all, so it stays where it can be taken off.
+        for html in ["<a href=\"cid:other@x\">x</a>", "<!-- <img src=\"cid:other@x\"> -->", "cid:other@x", "<img src=\"cid:other@x\">"] {
+            #expect(Draft.forward(message(html: html, files: [pdf]), subject: "").incoming?.pictures == [])
+        }
+        let outlook = MailAttachment(name: "image001.PNG", size: 3, position: 2, attachmentID: "c", contentID: "<other@x>")
+        #expect(Draft.forward(message(html: "<img src=cid:other@x>", files: [outlook]), subject: "").incoming?.pictures == [2])
         #expect(ForwardedHTML.pictures(in: design).contains("logo@x") && ForwardedHTML.pictures(in: "<img src='CID:a&amp;b'><td style=\"background:url(cid:c)\">") == ["a&b", "c"])
     }
 
@@ -233,24 +271,68 @@ struct IncomingFilesTests {
         #expect(await service.changes == 0)
         store.stop()
     }
+
+    @Test @MainActor func aLongDesignIsForwardedOnceItIsReady() async throws {
+        let labels: Set = ["INBOX", "CATEGORY_PERSONAL"], long = "<table><tr><td>Sale</td></tr></table>" + String(repeating: "<p>More</p>", count: 5_000)
+        let service = ControlledService([MailThread(id: "t", sender: "A", subject: "Hi", snippet: "", date: .now, messages: [MessageRef(id: "t0", labels: labels)])])
+        await service.setMessages([MailMessage(id: "t0", from: maya, date: .now, source: long, labels: labels)], in: "t")
+        let store = MailStore(service: service, address: "me@example.com")
+        await store.start()
+        store.open(try #require(store.threads.first))
+        await store.settle()
+        let newest = try #require(store.replyTarget)
+        store.forward(newest)
+        store.forward(newest)
+        #expect(store.draft == nil)
+        await eventually { store.draft != nil }
+        #expect(store.draft?.original?.html == long && store.draft?.quoted.contains("Sale\n\nMore") == true)
+        store.draft = nil
+        // Left before it was ready, so nothing opens over what came next.
+        store.forward(newest)
+        store.closeThread()
+        await eventually { !store.isPreparingForward }
+        #expect(store.draft == nil)
+        store.stop()
+    }
 }
 
 /// Through Gmail and back, with the files fetched as they would be.
 extension GmailServiceTests {
+    /// Saves it, then opens what was really uploaded, the way Gmail hands it back.
     @Test func aSavedForwardReopensFromGmail() async throws {
+        func json(_ part: GmailPart, _ path: String) -> [String: Any] {
+            // Files are asked for by themselves, as Gmail does.
+            let isFile = part.header("Content-ID") != nil || part.filename?.isEmpty == false
+            var body: [String: Any] = ["size": part.body?.size ?? 0]
+            body[isFile ? "attachmentId" : "data"] = isFile ? "file" + path : part.body?.data ?? ""
+            return ["mimeType": part.mimeType ?? "", "filename": part.filename ?? "", "headers": (part.headers ?? []).map { ["name": $0.name, "value": $0.value] }, "body": body,
+                    "parts": (part.parts ?? []).enumerated().map { json($1, path + "-\($0)") }]
+        }
+        func files(_ part: GmailPart, _ path: String) -> [String: String] {
+            (part.parts ?? []).enumerated().reduce(into: ["file" + path: part.body?.data ?? ""]) { found, item in found.merge(files(item.element, path + "-\(item.offset)")) { a, _ in a } }
+        }
         var draft = Draft(to: "a@example.com", subject: "Fwd: Hi", body: "Look")
         (draft.isForward, draft.quoted) = (true, "Forwarded\n\nSale")
         draft.original = ForwardedHTML(header: "Forwarded", html: design, pictures: [DraftFile(name: "logo.png", type: "image/png", data: Data([1]), contentID: "Logo@x")])
-        let gmail = service { call in
-            if call.method == "POST" { return .init() }
-            return call.url.path().hasSuffix("/drafts") ? .init(body: "{\"drafts\":[{\"id\":\"d\",\"message\":{\"id\":\"m\"}}]}") : .init(status: 500)
+        draft.files = [DraftFile(name: "a.pdf", type: "application/pdf", data: Data([4, 5]))]
+        // Twice, because what is saved the second time comes from what was opened.
+        for _ in 0..<2 {
+            try await service { _ in .init() }.save(draft)
+            let call = try #require(FakeServer.calls.last { $0.url.path().hasPrefix("/upload/") })
+            let encoded = try #require(call.body.components(separatedBy: "Content-Type: message/rfc822\r\n\r\n").last?.components(separatedBy: "\r\n--opal-").dropLast().joined(separator: "\r\n--opal-"))
+            let payload = try #require(try received(encoded, id: "m").payload), contents = files(payload, "")
+            let reply = String(decoding: try JSONSerialization.data(withJSONObject: ["id": "d", "message": ["id": "m", "threadId": "t", "payload": json(payload, "")]]), as: UTF8.self)
+            let again = try #require(try await service { call in
+                let path = call.url.path()
+                if path.hasSuffix("/drafts") { return .init(body: "{\"drafts\":[{\"id\":\"d\",\"message\":{\"id\":\"m\"}}]}") }
+                if path.contains("/attachments/") { return .init(body: "{\"data\":\"\(contents[call.url.lastPathComponent] ?? "")\"}") }
+                return .init(body: reply)
+            }.draft(messageID: "m"))
+            #expect(again.body == "Look" && again.quoted == draft.quoted && again.isForward && again.warning == nil && again.html == draft.html)
+            #expect(again.original?.pictures.map(\.data) == [Data([1])] && again.files.map(\.name) == ["a.pdf"] && again.files.map(\.data) == [Data([4, 5])])
+            draft = again
+            draft.savedID = nil
+            draft.savedMessageID = nil
         }
-        try await gmail.save(draft)
-        // A picture in the design counts as a file, so it takes the way in that has room for one.
-        let call = try #require(FakeServer.calls.last)
-        #expect(call.url.path().hasPrefix("/upload/") && call.body.contains("Content-ID: <Logo@x>"))
-        let encoded = try #require(call.body.components(separatedBy: "Content-Type: message/rfc822\r\n\r\n").last?.components(separatedBy: "\r\n--opal-").dropLast().joined(separator: "\r\n--opal-"))
-        let message = try received(encoded, id: "m")
-        #expect(MailMessage(message).source?.contains("Sale &amp; more") == true && message.payload?.mimeType == "multipart/related")
     }
 }

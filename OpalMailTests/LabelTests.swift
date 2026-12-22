@@ -42,6 +42,9 @@ struct LabelTests {
         // The label itself is free, but not what is inside it.
         let clash = labels + list("Job/Clients")
         #expect(throws: LabelProblem.taken("Job/Clients")) { try clash[0].renamed(to: "Job", among: clash) }
+        // Stopping halfway through this would leave no way to finish it.
+        #expect(throws: LabelProblem.insideItself) { try labels[0].renamed(to: "Work/Old", among: labels) }
+        #expect(try labels[4].renamed(to: "Home/Bills", among: labels).map(\.name) == ["Home/Bills"])
         #expect(throws: LabelProblem.tooLong) { try labels[0].renamed(to: String(repeating: "a", count: 225), among: labels) }
     }
 

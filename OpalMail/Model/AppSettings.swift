@@ -80,6 +80,14 @@ final class AppSettings {
         allowsRules = saved("allowsRules") ?? false
     }
 
+    /// The same choices, without anything personal, and never saved.
+    func forSample() -> AppSettings {
+        let copy = AppSettings()
+        (copy.appearance, copy.previewLines, copy.swipeLeft, copy.swipeRight) = (appearance, previewLines, swipeLeft, swipeRight)
+        (copy.images, copy.marksReadWhenOpened, copy.afterMoving) = (images, marksReadWhenOpened, afterMoving)
+        return copy
+    }
+
     private static let prefix = "settings."
     private func save(_ value: Any?, _ key: String) { defaults?.set(value, forKey: Self.prefix + key) }
 

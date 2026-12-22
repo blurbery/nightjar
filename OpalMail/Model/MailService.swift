@@ -66,6 +66,10 @@ enum MailError: LocalizedError, Equatable {
     /// Sender rules need a permission of their own, which isn't there. Nothing else is affected.
     case rulesNotAllowed
     case ruleRefused
+    /// Different from what was on screen when it was changed.
+    case ruleChanged
+    /// Gmail may have made it, but hasn't said.
+    case ruleUncertain
     /// Gmail said no, but an earlier try at the same thing got no answer and may have worked.
     case refusedAfterTrying(Int)
     /// An attached file that has gone, or that Gmail doesn't hand over.
@@ -86,6 +90,8 @@ enum MailError: LocalizedError, Equatable {
         case .draftUnreadable: "This draft has a layout Opal Mail can't edit. Open it in Gmail instead."
         case .otherAccount(let address): "That's a different account. Sign in as \(address) to carry on."
         case .rulesNotAllowed: "Google hasn't allowed Opal Mail to set rules. Try again, and tick the box about settings and filters when Google asks."
+        case .ruleChanged: "The rules for this sender have changed in Gmail, so nothing was done. Look at them again first."
+        case .ruleUncertain: "Gmail didn't say whether it made this rule. Look here again in a minute before trying again."
         case .ruleRefused: "Gmail didn't accept this rule. The label has to still exist, and Gmail allows 1,000 filters."
         }
     }
@@ -105,7 +111,7 @@ enum MailError: LocalizedError, Equatable {
     var isRefusal: Bool {
         switch self {
         case .server(let code): code < 500 && code != 429 && code != 403
-        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount, .rulesNotAllowed, .ruleRefused, .fileUnavailable: true
+        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount, .rulesNotAllowed, .ruleRefused, .ruleChanged, .ruleUncertain, .fileUnavailable: true
         case .signInExpired, .missingPermission, .offline, .noAnswer: false
         }
     }

@@ -146,14 +146,14 @@ struct RuleTests {
         await store.settle()
         #expect(await labels(service) == before)
         #expect(await service.senderRules.isEmpty)
-        #expect(store.toast?.text == "The rule for Sam is removed and their emails are back")
+        #expect(store.toast?.text == "The rule for Sam is removed, and their emails are moving back")
     }
 
     @Test func aNewRuleIsThereBeforeTheOldOneGoes() async throws {
         let service = await mixed(), theirs = rule("theirs", "id-Home", from: "b@example.com")
         await service.setRules(rule("old", "id-Home"), theirs)
         let store = await opened(service)
-        #expect(await store.setRule(for: sam, to: .updates, movingExisting: true) == nil)
+        #expect(await store.setRule(for: sam, to: .updates, replacing: rule("old", "id-Home"), movingExisting: true) == nil)
         await store.settle()
         #expect(await service.ruleLog == ["create CATEGORY_UPDATES", "delete old"])
         #expect(await places(service) == ["id-Home", "CATEGORY_UPDATES"])
@@ -162,7 +162,7 @@ struct RuleTests {
         #expect(await service.ruleLog.suffix(2) == ["create id-Home", "delete rule-1"])
         #expect(await places(service) == ["id-Home", "id-Home"])
         #expect(await service.senderRules.contains(theirs))
-        #expect(store.toast?.text == "New emails from Sam go to Home again, and the others are back")
+        #expect(store.toast?.text == "New emails from Sam go to Home again, and the others are moving back")
     }
 
     @Test func aRefusedRuleLeavesTheOldOneAndTheMail() async throws {
@@ -170,19 +170,19 @@ struct RuleTests {
         await service.setRules(old)
         let store = await opened(service)
         await service.failRules("create", with: .ruleRefused)
-        #expect(await store.setRule(for: sam, to: work, movingExisting: true) == MailError.ruleRefused.errorDescription)
+        #expect(await store.setRule(for: sam, to: work, replacing: old, movingExisting: true) == MailError.ruleRefused.errorDescription)
         await store.settle()
         #expect(await service.senderRules == [old])
         #expect(await service.changes == 0)
         #expect(store.rules == [old] && !store.isChangingRules)
         await service.failRules("create", with: nil)
         await service.failRules("delete", with: .offline)
-        #expect(await store.setRule(for: sam, to: work, movingExisting: true)?.hasPrefix("The new rule is on, but the old one is still there too.") == true)
+        #expect(await store.setRule(for: sam, to: work, replacing: old, movingExisting: true)?.hasPrefix("The new rule is on, but the old one is still there too.") == true)
         #expect(await places(service) == ["id-Home", "id-Work"])
         #expect(store.rules(for: sam.address).count == 2)
         // Asking again finishes it, without making another.
         await service.failRules("delete", with: nil)
-        #expect(await store.setRule(for: sam, to: work, movingExisting: false) == nil)
+        #expect(await store.setRule(for: sam, to: work, replacing: old, movingExisting: false) == nil)
         #expect(await places(service) == ["id-Work"])
     }
 
@@ -202,7 +202,7 @@ struct RuleTests {
         let service = await mixed(), later = rule("later", "id-Other")
         await service.setRules(rule("old", "id-Home"))
         let store = await opened(service)
-        #expect(await store.setRule(for: sam, to: work, movingExisting: false) == nil)
+        #expect(await store.setRule(for: sam, to: work, replacing: rule("old", "id-Home"), movingExisting: false) == nil)
         // In Gmail, on another device.
         await service.setRules(later)
         undo(store)
@@ -215,7 +215,7 @@ struct RuleTests {
         let service = await mixed(), old = rule("old", "id-Home"), theirs = rule("theirs", "id-Work", from: "b@example.com")
         await service.setRules(old, theirs)
         let store = await opened(service)
-        #expect(await store.removeRule(for: sam) == nil)
+        #expect(await store.remove(old, for: sam) == nil)
         #expect(await service.senderRules == [theirs])
         #expect(await service.changes == 0)
         undo(store)
@@ -241,6 +241,97 @@ struct RuleTests {
         #expect(await store.setRule(for: sam, to: work, movingExisting: true) == nil)
         await store.settle()
         #expect(store.toast?.text.hasPrefix("The rule is on, but Gmail didn't confirm moving the emails you already had.") == true)
+        #expect(store.toast?.undo != nil)
+    }
+
+    /// The second batch goes through, its answer is lost, and trying again is refused.
+    @Test func undoCoversABatchThatWasNeverConfirmed() async throws {
+        let service = ControlledService((0..<1200).map { thread("t\($0)-", inbox) })
+        await service.page(size: 20, error: nil)
+        let store = await opened(service), before = await labels(service)
+        await service.loseAnswer(to: 2)
+        store.moveAll(from: sam, to: work)
+        await store.settle()
+        await service.failChange(3)
+        await store.refresh()
+        await store.settle()
+        #expect(store.waitingChanges == 0 && store.toast?.text.hasPrefix("Only 1000 messages were changed.") == true)
+        #expect(await labels(service).allSatisfy { $0.contains("id-Work") })
+        undo(store)
+        await store.settle()
+        #expect(await labels(service) == before)
+    }
+
+    /// Archived while the move was still being worked out, or sorted once it was done. Undoing the move leaves that alone.
+    @Test(arguments: [false, true]) func undoingAMoveLeavesWhatWasDoneSince(isLater: Bool) async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox), thread("c", inbox)]), store = await opened(service)
+        if isLater { await service.finding.close() }
+        store.moveAll(from: sam, to: work)
+        if isLater { await service.finding.waitForArrival() } else { await store.settle(); store.show(.allMail); await store.settle() }
+        let moving = try #require(store.toast)
+        let first = try #require(store.threads.first { $0.id == "a" })
+        if isLater { store.archive([first]) } else { store.move([first], to: .social) }
+        await service.finding.open()
+        await store.settle()
+        // The newer Undo isn't taken away.
+        if isLater { #expect(store.toast?.text == "Email archived") }
+        moving.undo?()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == (isLater ? ["CATEGORY_PERSONAL"] : ["INBOX", "CATEGORY_SOCIAL"]))
+        #expect(await service.labels(of: "b0") == inbox)
+    }
+
+    @Test func aRuleMadeSinceARemovalStands() async throws {
+        let service = await mixed(), old = rule("old", "id-Home"), later = rule("later", "CATEGORY_SOCIAL")
+        await service.setRules(old)
+        let store = await opened(service)
+        #expect(await store.remove(old, for: sam) == nil)
+        await service.setRules(later)
+        undo(store)
+        await store.settle()
+        #expect(await service.senderRules == [later])
+        // Another beside the one that was made here.
+        await service.setRules()
+        #expect(await store.setRule(for: sam, to: work, movingExisting: false) == nil)
+        let made = await service.senderRules
+        await service.setRules(made[0], later)
+        undo(store)
+        await store.settle()
+        #expect(await service.senderRules == [made[0], later])
+    }
+
+    /// Each filter is somebody's choice, so only the one on screen is touched.
+    @Test func onlyTheChosenRuleIsChanged() async throws {
+        let service = await mixed(), home = rule("home", "id-Home"), other = rule("other", "id-Work")
+        await service.setRules(home, other)
+        let store = await opened(service)
+        #expect(await store.remove(other, for: sam) == nil)
+        #expect(await service.senderRules == [home])
+        await service.setRules(home, other)
+        #expect(await store.setRule(for: sam, to: .social, replacing: home, movingExisting: false) == nil)
+        #expect(await places(service) == ["id-Work", "CATEGORY_SOCIAL"])
+        // Not known about here, or not what it was: nothing is done.
+        await service.setRules(home)
+        #expect(await store.setRule(for: sam, to: work, movingExisting: true) == MailError.ruleChanged.errorDescription)
+        #expect(await store.remove(rule("home", "id-Work"), for: sam) == MailError.ruleChanged.errorDescription)
+        #expect(await store.remove(other, for: sam) == MailError.ruleChanged.errorDescription)
+        await store.settle()
+        #expect(await service.senderRules == [home])
+        #expect(await service.changes == 0)
+        #expect(store.rules == [home])
+    }
+
+    @Test func mailThatArrivesWhileARuleIsSavedIsNotMoved() async throws {
+        let service = ControlledService([thread("a", inbox)]), store = await opened(service)
+        await service.ruling.close()
+        let saving = Task { await store.setRule(for: sam, to: work, movingExisting: true) }
+        await service.ruling.waitForArrival()
+        await service.setThreads([thread("a", inbox), MailThread(id: "n", sender: "n", subject: "n", snippet: "", date: .now, messages: [MessageRef(id: "n0", labels: inbox)])])
+        await service.ruling.open()
+        #expect(await saving.value == nil)
+        await store.settle()
+        #expect(await service.labels(of: "a0").contains("id-Work"))
+        #expect(await service.labels(of: "n0") == inbox)
     }
 
     // MARK: Permission

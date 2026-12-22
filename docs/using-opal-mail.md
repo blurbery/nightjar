@@ -49,13 +49,14 @@ Each file on an email has its own row with its name and size. Nothing is downloa
 
 - **Tap a file** to download and open it in Apple's Quick Look. The row shows how far it has got. Tap **Stop downloading** to give up.
 - **Tap the three dots, or press and hold**, for **Open**, **Save to Photos** (pictures and videos only), **Save to Files** and **Share**.
-- **Save all to Files** appears when an email has more than one file.
+- **Save all to Files** appears when an email has more than one file. If Gmail doesn't hand one over, Opal Mail says so before saving the rest.
 
 Files are saved exactly as they were sent. The first time you use **Save to Photos**, iOS asks if Opal Mail may add to your photos. It can't see the ones you already have.
 
 Some files can only be saved or shared, not opened:
 
 - Web pages, SVG pictures, web archives, Markdown, playlists and scripts, because they can load things from the internet or run code. The same goes for files whose name and type disagree.
+- Word, Excel, PowerPoint, Pages, Numbers and Keynote files, because they can refer to pictures on the internet.
 - Kinds Opal Mail doesn't show, such as ZIP files, contacts and calendar files.
 - Attached emails, which are saved as `.eml` files. If Gmail doesn't provide one, Opal Mail says it can't be opened.
 
@@ -82,6 +83,7 @@ The profile has two separate ways to sort someone's emails. Neither is shown for
 - A label takes new emails out of the inbox. A category keeps them in it.
 - The profile shows the rule beside **New emails go to**. To change it, tap **Always send to…** again and choose somewhere else.
 - **Remove rule** stops it. Emails already moved stay where they are.
+- If Gmail already has several rules for the same sender, the profile lists each one. Changing or removing one leaves the others alone.
 
 **Move all emails…** moves the emails you have now, once, without a rule. It asks you to confirm with **Move all**, and needs no extra permission.
 
@@ -106,7 +108,7 @@ You can act on several conversations at once:
 Swipe a row in the list for quick actions. You can change the first two in [Settings](#settings):
 
 - **Swipe right**: **Read** or **Unread**.
-- **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive** so a full swipe never sends mail to **Bin**.
+- **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive**, so a full swipe doesn't delete anything unless you choose **Delete** in Settings.
 - **Swipe left in Spam**: **Not spam** and **Delete**.
 - **Swipe left in Bin**: **Restore**.
 
@@ -249,7 +251,7 @@ Open the menu (or sidebar) and tap **Settings**, the gear beside your address. C
 
 If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu, sidebar and compact top bar. Without it, you see your initial or a person icon.
 
-To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if any changes haven't reached Gmail yet, because signing out loses them. When trying sample mail, tap **Leave sample mail** there instead.
+To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
 
 ## Layouts
 

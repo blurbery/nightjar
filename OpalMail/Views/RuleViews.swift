@@ -7,7 +7,7 @@ final class RuleQuestions {
     /// What to carry on with once Google allows rules.
     fileprivate var next: (() -> Void)?
     fileprivate var wasDeclined = false
-    var removing: MailContact?
+    var removing: (rule: SenderRule, contact: MailContact)?
     /// Moving everything someone ever sent is too much for one stray tap.
     fileprivate var moving: Moving?
     fileprivate struct Moving { let title: String, text: String, action: String, go: () -> Void }
@@ -34,9 +34,9 @@ struct RulePrompts: ViewModifier {
                 },
             ]), isPresented: Binding { questions.next != nil } set: { if !$0 { questions.next = nil } })
             .prompt(Prompt(title: "Sender rules are off", text: "That's fine. Everything else works as before, and you can still use “Move all emails…”.", choices: [.init(title: "OK")]), isPresented: $questions.wasDeclined)
-            .prompt(Prompt(title: "Remove this rule?", text: "New emails from \(questions.removing?.address ?? "them") will arrive as usual. Emails already moved stay where they are.", choices: [
-                .init(title: "Remove", role: .destructive) { [contact = questions.removing] in
-                    if let contact { Task { questions.problem = await store.removeRule(for: contact) } }
+            .prompt(Prompt(title: "Remove this rule?", text: "New emails from \(questions.removing?.contact.address ?? "them") will arrive as usual. Emails already moved stay where they are.", choices: [
+                .init(title: "Remove", role: .destructive) { [chosen = questions.removing] in
+                    if let chosen { Task { questions.problem = await store.remove(chosen.rule, for: chosen.contact) } }
                 },
                 .init(title: "Cancel", role: .cancel),
             ]), isPresented: Binding { questions.removing != nil } set: { if !$0 { questions.removing = nil } })
@@ -50,7 +50,11 @@ struct RulePrompts: ViewModifier {
 
 /// Chooses where someone's emails go: from now on, or only those already here.
 struct DestinationPage: View {
-    enum Purpose: Hashable { case rule, move }
+    enum Purpose: Hashable {
+        /// With the rule it takes the place of, if there is one.
+        case rule(SenderRule?)
+        case move
+    }
     let store: MailStore
     let questions: RuleQuestions
     let contact: MailContact
@@ -58,20 +62,21 @@ struct DestinationPage: View {
     let finished: () -> Void
     @State private var movesExisting = true
 
-    private var rules: [SenderRule] { purpose == .rule ? store.rules(for: contact.address) : [] }
+    private var isRule: Bool { purpose != .move }
+    private var old: SenderRule? { if case .rule(let old) = purpose { old } else { nil } }
 
     var body: some View {
-        SettingsPage(title: purpose == .rule ? "Always send to" : "Move all emails to") {
+        SettingsPage(title: isRule ? "Always send to" : "Move all emails to") {
             Section {
                 Text(contact.address).fontWeight(.medium)
-                if purpose == .rule { Toggle("Move existing emails too", isOn: $movesExisting) }
+                if isRule { Toggle("Move existing emails too", isOn: $movesExisting) }
             } footer: { Text(explanation).foregroundStyle(Color.opalGrey) }
             Section { ForEach(Mailbox.movable, id: \.self, content: row) } header: { Text("Categories").foregroundStyle(Color.opalGrey) }
             Section {
                 ForEach(store.labels) { row(.label(id: $0.id)) }
                 Button("New label…", systemImage: "plus") { store.naming = LabelNaming { choose(.label(id: $0.id)) } }
             } header: { Text("Labels").foregroundStyle(Color.opalGrey) }
-            if !rules.isEmpty { Section { Button("Remove rule", systemImage: "minus.circle") { questions.removing = contact }.foregroundStyle(Color.opalRed) } }
+            if let old { Section { Button("Remove rule", systemImage: "minus.circle") { questions.removing = (old, contact) }.foregroundStyle(Color.opalRed) } }
         }
         .disabled(store.isChangingRules)
         .overlay { if store.isChangingRules { ProgressView().controlSize(.large).accessibilityLabel("Saving the rule") } }
@@ -84,7 +89,7 @@ struct DestinationPage: View {
     }
 
     private func row(_ box: Mailbox) -> some View {
-        let isCurrent = rules.contains { $0.box == box }
+        let isCurrent = old?.box == box
         return Button { choose(box) } label: {
             HStack(spacing: 11) {
                 Image(systemName: box.symbol).foregroundStyle(.tint).frame(width: 24).accessibilityHidden(true)
@@ -105,13 +110,13 @@ struct DestinationPage: View {
                 finished()
             }
         } else if movesExisting {
-            questions.moving = .init(title: "Always send to \(place)?", text: "New emails from \(contact.address) will go there, and the ones you already have will move too.", action: "Set rule") { set(box) }
-        } else { set(box) }
+            questions.moving = .init(title: "Always send to \(place)?", text: "New emails from \(contact.address) will go there, and the ones you already have will move too.", action: "Set rule") { set(box, pressed: .now) }
+        } else { set(box, pressed: .now) }
     }
 
-    private func set(_ box: Mailbox) {
+    private func set(_ box: Mailbox, pressed: Date) {
         Task {
-            if let problem = await store.setRule(for: contact, to: box, movingExisting: movesExisting) { questions.problem = problem } else { finished() }
+            if let problem = await store.setRule(for: contact, to: box, replacing: old, movingExisting: movesExisting, pressed: pressed) { questions.problem = problem } else { finished() }
         }
     }
 }

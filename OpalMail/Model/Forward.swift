@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 /// An email being forwarded that has its own design. It is sent on as it was, below your own words.
 struct ForwardedHTML: Hashable, Sendable {
@@ -20,11 +21,22 @@ struct ForwardedHTML: Hashable, Sendable {
     }
 
     /// Takes such a page apart. Nil for any other page, or if another app has changed it.
-    static func read(_ page: String) -> (own: RichText, original: ForwardedHTML)? {
+    static func read(_ page: String) -> Reopened? {
         guard let first = page.range(of: start), let second = page.range(of: end, range: first.upperBound..<page.endIndex) else { return nil }
         let (kind, mine) = split(String(page[..<first.lowerBound]))
         guard let own = RichText(html: mine), let header = RichText(html: String(page[first.upperBound..<second.lowerBound])) else { return nil }
-        return (own, ForwardedHTML(header: header.plain.trimmingCharacters(in: .newlines), html: kind + page[second.upperBound...]))
+        return Reopened(own: own, original: ForwardedHTML(header: header.plain.trimmingCharacters(in: .newlines), html: kind + page[second.upperBound...]))
+    }
+
+    struct Reopened {
+        let own: RichText, original: ForwardedHTML
+
+        /// Whether the plain version still says the same. Another app can change only that one, and those words mustn't be lost.
+        func matches(_ text: String?) -> Bool {
+            guard let text else { return true }
+            func words(_ text: String) -> String { text.filter { !$0.isWhitespace } }
+            return words(text).hasPrefix(words(own.plain) + words(original.header))
+        }
     }
 
     /// A page's `<!doctype>` counts only at the very start, and decides how the rest is laid out.
@@ -34,11 +46,16 @@ struct ForwardedHTML: Hashable, Sendable {
     }
 
     /// Whether the design shows this file, rather than it being beside the email.
-    static func shows(_ contentID: String?, in names: Set<String>) -> Bool { contentID.map { names.contains(plain($0)) } ?? false }
+    /// Anything but a picture stays where it can be seen and taken off, whatever the design says.
+    static func shows(_ contentID: String?, type: String, name: String, in names: Set<String>) -> Bool {
+        let type = type.lowercased(), isPicture = type.hasPrefix("image/") || type == "application/octet-stream" && UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) == true
+        return isPicture && contentID.map { names.contains(plain($0)) } ?? false
+    }
 
-    /// The content IDs a design refers to.
+    /// The content IDs of the pictures a design shows. Only where it would draw one, not in its words, links or notes.
     static func pictures(in html: String) -> Set<String> {
-        html.matches(of: /cid:([^"'\s<>)]+)/.ignoresCase()).reduce(into: []) { found, match in
+        let shown = html.replacing(/<!--.*?-->/.dotMatchesNewlines(), with: "")
+        return shown.matches(of: /(?:\b(?:src|srcset|background|poster)\s*=\s*["']?\s*|url\(\s*(?:["']|&quot;|&#39;)?\s*)cid:([^"'\s<>)]+)/.ignoresCase()).reduce(into: []) { found, match in
             let name = String(match.1).unescapingHTML
             found.formUnion([plain(name), plain(name.removingPercentEncoding ?? name)])
         }
@@ -71,13 +88,20 @@ extension Draft {
         let files = message.attachments + message.embedded
         if !files.isEmpty {
             let names = files.contains { $0.contentID != nil } ? message.source.map(ForwardedHTML.pictures) ?? [] : []
-            draft.incoming = Incoming(messageID: message.id, files: files.sorted { $0.position < $1.position }, pictures: Set(files.filter { ForwardedHTML.shows($0.contentID, in: names) }.map(\.position)))
+            draft.incoming = Incoming(messageID: message.id, files: files.sorted { $0.position < $1.position }, pictures: Set(files.filter { ForwardedHTML.shows($0.contentID, type: $0.type, name: $0.name, in: names) }.map(\.position)))
         }
         return draft
     }
 
-    /// Everything it carries, for Gmail's limit.
-    var size: Int { (files + (original?.pictures ?? [])).reduce(original?.html.utf8.count ?? 0) { $0 + $1.data.count } }
+    /// Everything it carries, for Gmail's limit: the files, and the words in both their forms.
+    var size: Int {
+        // Not the finished page, which takes too long to make each time a file arrives.
+        let words = fullBody.utf8.count, design = original.map { $0.html.utf8.count + $0.header.utf8.count + body.utf8.count } ?? rich.map { $0.html.utf8.count + quoted.utf8.count } ?? 0
+        return (files + (original?.pictures ?? [])).reduce(words + design) { $0 + $1.data.count }
+    }
+
+    /// The same as `forward`, away from the screen's own work, because reading a long design can take a moment.
+    @concurrent static func prepareForward(_ message: MailMessage, subject: String) async -> Draft { forward(message, subject: subject) }
 }
 
 extension DraftFile {

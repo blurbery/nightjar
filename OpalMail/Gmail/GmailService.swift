@@ -137,6 +137,7 @@ struct GmailService: MailService {
             return try await request("messages/\(messageID)/attachments/\(id)") { try await Download.run($0, in: session, size: file.size, progress: progress) }
         }
         guard file.isAvailable, let data = Data(base64URL: file.data ?? "") else { throw MailError.fileUnavailable }
+        guard data.count >= file.size else { throw MailError.badResponse }
         return data
     }
 
@@ -166,34 +167,32 @@ struct GmailService: MailService {
     }
 
     func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) async throws -> [MessageRef] {
-        func find(_ address: String, _ label: String? = nil) async throws -> [String] {
-            let places = Set([inInbox ? GmailLabel.inbox : nil, label].compactMap(\.self)).sorted()
-            return try await messageIDs([.init(name: "q", value: "\(Self.query(from: address)) before:\(Int(date.timeIntervalSince1970))")] + places.map { .init(name: "labelIds", value: $0) })
-        }
-        let found = try await find(address), checked = found.prefix(200)
-        // Gmail's search also finds addresses that only look alike. The newest are checked one by one, and anyone
-        // else who turns up there is looked for in the rest too.
-        var others: Set<String> = [], strangers: Set<String> = []
-        for start in stride(from: 0, to: checked.count, by: 6) {
-            try await withThrowingTaskGroup(of: (String, GmailMessage?).self) { group in
-                for id in checked[start..<min(start + 6, checked.count)] {
-                    group.addTask {
-                        do { return (id, try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "From")])) }
-                        catch MailError.server(404) { return (id, nil) }
-                    }
-                }
-                for try await (id, message) in group where message.map({ Self.isFrom(address, $0) }) != true {
-                    others.insert(id)
-                    strangers.formUnion(MailContact.list(message?.header("From")).map { $0.address.lowercased() })
-                }
+        let place: [URLQueryItem] = inInbox ? [.init(name: "labelIds", value: GmailLabel.inbox)] : []
+        let found = try await messageIDs([.init(name: "q", value: "\(Self.query(from: address)) before:\(Int(date.timeIntervalSince1970))")] + place)
+        // Gmail's search also finds addresses that only look alike, so every one is checked before anything moves. Its
+        // labels come in the same answer, so they are what it had at one moment, and Undo can put exactly those back.
+        var known: [String: Set<String>] = [:]
+        try await withThrowingTaskGroup(of: (String, Set<String>?).self) { group in
+            var waiting = found.makeIterator()
+            func addNext() { if let id = waiting.next() { group.addTask { (id, try await self.labels(of: id, ifFrom: address)) } } }
+            for _ in 0..<8 { addNext() }
+            while let (id, labels) = try await group.next() {
+                known[id] = labels
+                addNext()
             }
         }
-        if found.count > checked.count { for stranger in strangers { others.formUnion(try await find(stranger)) } }
-        let ids = found.filter { !others.contains($0) }
-        guard !ids.isEmpty else { return [] }
-        var known: [String: Set<String>] = [:]
-        for label in labels.sorted() { for id in try await find(address, label) { known[id, default: []].insert(label) } }
-        return ids.map { MessageRef(id: $0, labels: known[$0] ?? []) }
+        return found.compactMap { id in
+            guard let has = known[id], has.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash, GmailLabel.draft]), !inInbox || has.contains(GmailLabel.inbox) else { return nil }
+            return MessageRef(id: id, labels: has.intersection(labels))
+        }
+    }
+
+    /// Nil if it is from someone else, or has gone.
+    private func labels(of id: String, ifFrom address: String) async throws -> Set<String>? {
+        do {
+            let message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "From"), .init(name: "fields", value: "id,labelIds,payload/headers")])
+            return Self.isFrom(address, message) ? Set(message.labelIds ?? []) : nil
+        } catch MailError.server(404) { return nil }
     }
 
     // MARK: Sender rules
@@ -213,20 +212,16 @@ struct GmailService: MailService {
             let criteria: Criteria, action: Action
         }
         let body = try JSONEncoder().encode(Filter(criteria: .init(from: rule.address), action: .init(addLabelIds: [rule.labelID], removeLabelIds: rule.skipsInbox ? [GmailLabel.inbox] : [])))
-        for tries in 0... {
-            do {
-                let data = try await filters(method: "POST", body: body)
-                if let made = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap(SenderRule.init) { return made }
-            } catch MailError.maybeSent {} catch MailError.server(400) where tries == 0 { throw MailError.ruleRefused }
-            catch MailError.server(400) { /* Perhaps because the last try did make it. */ }
-            // It may have been made, and making it again would leave two. Without knowing, it mustn't try again.
-            let now: [SenderRule]
-            do { now = try await rules() } catch { throw MailError.noAnswer }
-            if let made = now.first(where: { $0.does(rule) }) { return made }
-            guard tries < 2 else { break }
-            try await Task.sleep(for: retryDelay * (1 << tries))
+        do {
+            let data = try await filters(method: "POST", body: body)
+            if let made = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap(SenderRule.init) { return made }
+        } catch MailError.maybeSent {} catch MailError.server(400) { throw MailError.ruleRefused }
+        // It may have been made, and may take a moment to be listed. It is never asked for again here, which could leave two.
+        for tries in 0..<3 {
+            if tries > 0 { try await Task.sleep(for: retryDelay * (1 << tries)) }
+            if let made = try? await rules().first(where: { $0.does(rule) }) { return made }
         }
-        throw MailError.noAnswer
+        throw MailError.ruleUncertain
     }
 
     func deleteRule(_ id: String) async throws {
