@@ -484,12 +484,21 @@ struct HTMLBodyTests {
             let time = clock.measure { _ = HTMLBody(String(repeating: piece, count: 20_000)) }
             #expect(time < .seconds(5), "\(piece)")
         }
+        // One long run of spaces where an address should be.
+        let spaces = String(repeating: " ", count: 60_000)
+        for start in ["url(", "background", "background=", "<img src", "<img src=", "<img srcset="] {
+            let time = clock.measure { _ = HTMLBody(start + spaces + "x") }
+            #expect(time < .seconds(5), "\(start)")
+        }
     }
 
     @Test func noticesRemoteImages() {
         #expect(HTMLBody("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">").hasRemoteImages && HTMLBody("<img srcset=\"https://x.example.com/a.png 2x\">").hasRemoteImages && HTMLBody("<img width=1 src='https://x.example.com/a.png'>").hasRemoteImages && HTMLBody("<td style=\"background-image:url(https://x.example.com/a)\">").hasRemoteImages)
         #expect(HTMLBody("<img alt=\"<\" src=//x.example.com/a.png>").hasRemoteImages && HTMLBody("<img src=https://x.example.com/a.png").hasRemoteImages && HTMLBody("<style>p{background:url(//x.example.com/a)}</style>").hasRemoteImages)
         #expect(!HTMLBody("<a href='https://example.com'>Link</a><img src='cid:1'>").hasRemoteImages)
+        // A ">" in a description isn't the end of the picture.
+        #expect(HTMLBody("<img alt=\"Price > $10\" src=\"https://x.example.com/a.png\">").hasRemoteImages && HTMLBody("<source title='a > b' srcset='https://x.example.com/a.png 2x'>").hasRemoteImages)
+        #expect(!HTMLBody("<img alt=\"Price > $10\" src=\"cid:1\">").hasRemoteImages)
     }
 
     @Test func onlyUncolouredEmailsFollowDarkMode() {
