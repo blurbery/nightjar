@@ -1303,10 +1303,13 @@ struct MailStoreTests {
         let service = ControlledService((0..<5).map { thread("t\($0)-", inbox) })
         await service.page(size: 3, error: nil)
         let store = await opened(service)
+        // Gmail hears of it only after the next page, so that page is the one after these three.
+        await service.changing.close()
         store.archive(store.threads)
         #expect(store.threads.isEmpty && store.nextPage != nil)
         await store.loadMore()
-        #expect(!store.threads.isEmpty)
+        #expect(ids(store) == ["t3-", "t4-"])
+        await service.changing.open()
         await store.settle()
     }
 
