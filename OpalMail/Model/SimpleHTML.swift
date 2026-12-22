@@ -71,7 +71,7 @@ enum SimpleHTML {
                     let address = attributes.first { $0.1.lowercased() == "href" }.flatMap { $0.2 ?? $0.3 }
                     let target = address.map { String($0).unescapingHTML }
                     // A character written in a way this doesn't know would change where the link goes.
-                    if target?.firstMatch(of: /&[a-zA-Z0-9]+(?:$|[^=a-zA-Z0-9])/) != nil { return nil }
+                    if target?.firstMatch(of: /&#|&[a-zA-Z0-9]+(?:$|[^=a-zA-Z0-9])/) != nil { return nil }
                     let url = target.flatMap(URL.init)
                     links.append(["https", "http", "mailto", "tel"].contains(url?.scheme?.lowercased() ?? "") ? url : nil)
                 }
