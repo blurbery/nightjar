@@ -821,7 +821,8 @@ final class MailStore {
 
     /// Fetches conversations before they are asked for, so opening one is instant. Never marks anything read.
     func prefetch(_ ids: [String]) {
-        guard !needsSignIn, waitingChanges == 0, mailbox != .drafts else { return }
+        // Moving everything from a sender needs most of what Gmail allows.
+        guard !needsSignIn, waitingChanges == 0, mailbox != .drafts, !operations.contains(where: \.isSenderMove) else { return }
         let candidates = ids.filter { id in
             guard let thread = threads.first(where: { $0.id == id }), !thread.messages.isEmpty else { return false }
             return readings[id]?.messages.map { Set($0.map(\.id)) != Set(confirmedMessageIDs(id)) } ?? true
@@ -847,10 +848,13 @@ final class MailStore {
         }
     }
 
-    /// Gmail limits how much can be asked for each minute, and what you ask for yourself comes first.
+    /// Gmail allows 6,000 units a minute, and a whole conversation costs 120. This uses well under half, because what you
+    /// ask for yourself comes first.
+    static let mostFetchedAhead = 20
+
     private func mayFetchAhead() -> Bool {
         fetchedAhead.removeAll { $0 < .now - 60 }
-        guard !Task.isCancelled, fetchedAhead.count < 60 else { return false }
+        guard !Task.isCancelled, fetchedAhead.count < Self.mostFetchedAhead else { return false }
         fetchedAhead.append(.now)
         return true
     }
