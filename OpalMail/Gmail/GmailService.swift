@@ -9,7 +9,7 @@ struct GmailService: MailService {
     /// The first wait after Gmail asks for a pause. It doubles each time.
     var retryDelay: Duration = .seconds(1)
     private let summaries = SummaryCache()
-    /// For checking each of a sender's emails. Gmail allows 6,000 units a minute and each costs 20, so this leaves a third
+    /// For checking each of a sender's emails, or of those you sent. Gmail allows 6,000 units a minute and each costs 20, so this leaves a third
     /// for what the person does meanwhile.
     private let pace: Pace
 
@@ -208,6 +208,31 @@ struct GmailService: MailService {
             token = list.nextPageToken
         } while token != nil
         return ids
+    }
+
+    func sentEmails(pageToken: String?) async throws -> (emails: [SentEmail], next: String?) {
+        let list = try await get(MessageList.self, "messages", [.init(name: "labelIds", value: GmailLabel.sent), .init(name: "maxResults", value: "25")] + (pageToken.map { [.init(name: "pageToken", value: $0)] } ?? []))
+        let emails = try await withThrowingTaskGroup(of: SentEmail?.self) { group in
+            var waiting = (list.messages ?? []).makeIterator(), found: [SentEmail] = []
+            func addNext() { if let id = waiting.next()?.id { group.addTask { try await self.recipients(of: id) } } }
+            for _ in 0..<5 { addNext() }
+            while let email = try await group.next() {
+                if let email { found.append(email) }
+                addNext()
+            }
+            return found
+        }
+        return (emails.sorted { $0.date > $1.date }, list.nextPageToken)
+    }
+
+    /// Nil if it has gone. Asks for nothing but who it went to and when.
+    private func recipients(of id: String) async throws -> SentEmail? {
+        // Shares its allowance with moving a sender's emails, so the two together still leave room for everything else.
+        try await pace.wait()
+        do {
+            let names = ["To", "Cc", "Bcc"], message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "fields", value: "id,internalDate,payload/headers")] + names.map { .init(name: "metadataHeaders", value: $0) })
+            return SentEmail(people: names.flatMap { MailContact.list(message.header($0)) }, date: message.date)
+        } catch MailError.server(404) { return nil }
     }
 
     func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) async throws -> [MessageRef] {

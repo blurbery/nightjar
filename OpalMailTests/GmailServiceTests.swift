@@ -194,6 +194,19 @@ struct GmailServiceTests {
         #expect(gmailCalls.allSatisfy { $0.method == "GET" } && gmailCalls.first?.url.query()?.contains("from:%22sam@example.com%22") == true)
     }
 
+    @Test func whoYouWroteToComesFromSentAndAsksForNothingElse() async throws {
+        let page = try await service { call in
+            let path = call.url.path()
+            if path.hasSuffix("/messages") { return .init(body: "{\"messages\":[{\"id\":\"old\"},{\"id\":\"gone\"},{\"id\":\"new\"}],\"nextPageToken\":\"n\"}") }
+            if path.hasSuffix("/gone") { return .init(status: 404) }
+            return .init(body: "{\"id\":\"m\",\"internalDate\":\"\(path.hasSuffix("/new") ? 2000 : 1000)\",\"payload\":{\"headers\":[{\"name\":\"To\",\"value\":\"Sam <sam@example.com>, \\\"evil@example.com\\\" <leo@example.com>\"},{\"name\":\"Bcc\",\"value\":\"b@example.com\"}]}}")
+        }.sentEmails(pageToken: "p")
+        #expect(page.next == "n" && page.emails.map(\.date.timeIntervalSince1970) == [2, 1] && page.emails.first?.people.map(\.address) == ["sam@example.com", "leo@example.com", "b@example.com"])
+        let list = gmailCalls.first?.url.query() ?? "", others = gmailCalls.dropFirst().compactMap { $0.url.query() }
+        #expect(list.contains("labelIds=SENT") && list.contains("pageToken=p") && gmailCalls.allSatisfy { $0.method == "GET" })
+        #expect(others.count == 3 && others.allSatisfy { $0.contains("format=metadata") && $0.contains("metadataHeaders=Bcc") && !$0.contains("Subject") && !$0.contains("snippet") })
+    }
+
     // MARK: Sender rules
 
     @Test func onlyPlainSenderRulesAreRead() async throws {

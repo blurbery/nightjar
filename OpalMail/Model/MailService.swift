@@ -17,6 +17,8 @@ protocol MailService: Sendable {
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage
     /// The newest emails from exactly this address, up to 10, leaving out Spam, Bin and drafts.
     func recentEmails(from address: String) async throws -> [SenderEmail]
+    /// Who your latest emails went to, newest first, a page at a time.
+    func sentEmails(pageToken: String?) async throws -> (emails: [SentEmail], next: String?)
     /// Every email from exactly this address that had arrived by then, with which of `labels` each one has. Leaves out Spam, Bin and drafts.
     func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) async throws -> [MessageRef]
     /// Whether the person has to allow sender rules first.
@@ -49,6 +51,7 @@ protocol MailService: Sendable {
 
 extension MailService {
     func photo() async -> Data? { nil }
+    func sentEmails(pageToken: String?) async throws -> (emails: [SentEmail], next: String?) { ([], nil) }
     func foldedCategories() async throws -> [String: Bool] { [:] }
     var asksBeforeRules: Bool { false }
     func draft(messageID: String) async throws -> Draft? { nil }

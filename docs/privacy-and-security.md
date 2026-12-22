@@ -24,6 +24,7 @@ A third is requested only if you use sender rules:
   - `gmail.googleapis.com` for all mailbox, message, label, filter and send operations.
   - `openidconnect.googleapis.com` to fetch your profile photo URL, and `*.googleusercontent.com` over HTTPS (without your OAuth bearer token) to download the photo image. Redirects to other hosts are refused, and neither request is made if you didn't allow the permission.
 - **Sender profiles**: opening one asks Gmail for recent emails from that address, and nothing else. There is no contact lookup and no outside photo service. The list lives in memory until you close it.
+- **Address suggestions**: the first time you write an email, Opal Mail asks Gmail who your last 100 sent emails went to, and when. It asks for nothing else from them. The addresses are held in memory until the app closes or you sign out, never saved on the device, and your contacts are never read.
 - **No intermediary servers**: credentials, tokens and message contents never pass through any server operated by Opal Mail.
 - **External content you choose to open**: if you tap **Load images** in an HTML email, or set **Load images** to **Always** in Settings, WebKit fetches HTTPS images from the hosts referenced in that message. If you tap a link in an email, iOS opens it outside the app.
 

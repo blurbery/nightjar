@@ -132,6 +132,7 @@ struct ComposeView: View {
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
         .onAppear(perform: fetchFiles)
+        .onAppear(perform: store.loadAddresses)
         // The first sign that iOS may close the app.
         .onChange(of: phase) { if phase != .active { keep() } }
         .onDisappear { incoming.stop() }
@@ -368,7 +369,7 @@ struct ComposeView: View {
     private var card: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
-                AddressField(title: "To", text: $draft.to) { focus = .subject }.focused($focus, equals: .to)
+                AddressField(title: "To", text: $draft.to, known: store.addressBook) { focus = .subject }.focused($focus, equals: .to)
                 if !showsCc {
                     Button("Cc") {
                         showsCc = true
@@ -379,11 +380,11 @@ struct ComposeView: View {
             }
             Divider().padding(.leading, 14)
             if showsCc {
-                AddressField(title: "Cc", text: $draft.cc) { focus = .subject }.focused($focus, equals: .cc)
+                AddressField(title: "Cc", text: $draft.cc, known: store.addressBook) { focus = .subject }.focused($focus, equals: .cc)
                 Divider().padding(.leading, 14)
             }
             if showsBcc {
-                AddressField(title: "Bcc", text: $draft.bcc) { focus = .subject }.focused($focus, equals: .bcc)
+                AddressField(title: "Bcc", text: $draft.bcc, known: store.addressBook) { focus = .subject }.focused($focus, equals: .bcc)
                 Divider().padding(.leading, 14)
             }
             TextField("Subject", text: $draft.subject, prompt: prompt("Subject")).font(.headline).focused($focus, equals: .subject)

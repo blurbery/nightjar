@@ -167,7 +167,7 @@ When signed in to Gmail, search asks Gmail across your mailbox excluding **Spam*
 
 Tap **Write an email** to open the composer.
 
-1. Type an address in **To**. A comma, a space or Return turns it into a pill. Tap a pill, then tap it again, to remove it. An address with an orange outline isn't complete, and **Send** stays off until it is fixed. Tap **Cc** to add more people.
+1. Type an address in **To**. People you've emailed before appear underneath as you type part of their name or address. Tap one to add them. A comma, a space or Return turns it into a pill. Tap a pill, then tap it again, to remove it. An address with an orange outline isn't complete, and **Send** stays off until it is fixed. Tap **Cc** to add more people.
 2. Add a **Subject** and write your email.
 3. Tap **Send**.
 
