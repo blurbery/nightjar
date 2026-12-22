@@ -152,6 +152,8 @@ struct SimpleHTMLTests {
         #expect(plain("<div dir=\"ltr\">Hi Sam,<div><br></div><div>See you\n at  7 &amp; bring cake.</div><div>Maya</div></div>") == "Hi Sam,\n\nSee you at 7 & bring cake.\nMaya")
         #expect(plain("<p>One</p><p>Two</p>Three<br>Four") == "One\n\nTwo\n\nThree\nFour")
         #expect(plain("<ul><li>Milk</li><li>Eggs</li></ul>") == "• Milk\n• Eggs")
+        #expect(plain("<ol class=\"x\"><li>One</li><li>Two<ul><li>Dot</li></ul></li><li>Three</li></ol><ol><li>Again</li></ol>") == "1. One\n2. Two\n• Dot\n3. Three\n1. Again")
+        #expect(plain("<ol start=\"3\"><li>x</li></ol>") == nil && plain("<ol type=a><li>x</li></ol>") == nil && plain("<ol><li value=\"4\">x</li></ol>") == nil)
         #expect(plain("5 &lt; 6 <b>bold</b> text") == "5 < 6 bold text")
     }
 

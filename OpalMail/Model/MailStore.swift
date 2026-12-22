@@ -977,6 +977,9 @@ final class MailStore {
     /// Emails that came to you, leaving out your own replies in the same conversation.
     private func received(_ thread: MailThread) -> [MessageRef] { thread.messages.filter { !$0.has(GmailLabel.sent) || $0.has(GmailLabel.inbox) } }
 
+    /// Whether any of it came to you. Mail you only sent can't be sorted, marked important or reported.
+    func hasReceived(_ threads: [MailThread]) -> Bool { threads.contains { !received($0).isEmpty } }
+
     func archive(_ threads: [MailThread]) { change(threads, "archived", LabelChange(remove: [GmailLabel.inbox]), thenNext: true, to: \.messages) }
 
     func bin(_ threads: [MailThread]) {
@@ -990,12 +993,14 @@ final class MailStore {
         let out: Set = box == .spam ? [GmailLabel.spam] : [GmailLabel.trash, GmailLabel.spam]
         endSelecting()
         guard !all.isEmpty else { return }
+        let position = placeOfOpen(threads)
         let id = enqueue(.change, [
             // In one step, so a dropped connection can't leave it out of Bin but not in the inbox.
             LabelEdit(messageIDs: incoming, change: LabelChange(add: [GmailLabel.inbox], remove: out)),
             LabelEdit(messageIDs: Set(all.map(\.id)).subtracting(incoming), change: LabelChange(remove: out)),
         ].filter { !$0.messageIDs.isEmpty })
         showUndo((threads.count == 1 ? "Email " : "\(threads.count) emails ") + (box == .spam ? "marked as not spam" : "restored"), for: id)
+        openNext(at: position)
     }
 
     func setRead(_ read: Bool, _ threads: [MailThread]) {
@@ -1052,11 +1057,20 @@ final class MailStore {
             return
         }
         let count = targets.count
-        // After several at once there is no obvious next email, and opening one would mark it read.
-        let position = thenNext && count == 1 && targets[0].id == openThread?.id ? threads.firstIndex { $0.id == targets[0].id } : nil
+        let position = thenNext ? placeOfOpen(targets) : nil
         // Every one of them, even any that already look right: an earlier change that made them so could still fail.
         let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
         if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
+        openNext(at: position)
+    }
+
+    /// Where the open email is in the list, if it is the one being changed. After several at once there is no obvious
+    /// next email, and opening one would mark it read.
+    private func placeOfOpen(_ targets: [MailThread]) -> Int? {
+        targets.count == 1 && targets[0].id == openThread?.id ? threads.firstIndex { $0.id == targets[0].id } : nil
+    }
+
+    private func openNext(at position: Int?) {
         if opensNext, openThread == nil, let position, !threads.isEmpty { open(threads[min(position, threads.count - 1)]) }
     }
 
