@@ -9,6 +9,8 @@ struct ActionItems: ToolbarContent {
     /// The view they are being looked at in.
     let box: Mailbox
     let placement: ToolbarItemPlacement
+    /// Set for an open email that went to more than one person.
+    var replyAll: (() -> Void)?
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: placement) {
@@ -21,6 +23,7 @@ struct ActionItems: ToolbarContent {
             let unread = targets.contains(where: \.isUnread)
             Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
             Menu("More", systemImage: "ellipsis") {
+                if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
                 Menu("Move to", systemImage: "folder") {
                     ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { withAnimation(.snappy) { store.move(targets, to: box) } } }
                 }

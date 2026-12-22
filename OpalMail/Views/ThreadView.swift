@@ -33,15 +33,6 @@ struct ThreadView: View {
                             if reading.errorText != nil { Button("Try again") { store.loadMessages() } } else { ProgressView() }
                         }
                         .frame(minHeight: 44)
-                    } else if let last = messages.last {
-                        HStack(spacing: 8) {
-                            Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }
-                            if store.canReplyAll(to: last) {
-                                Button("Reply all", systemImage: "arrowshape.turn.up.left.2") { store.reply(to: last, all: true) }
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .fontWeight(.semibold)
                     }
                 } else if let errorText = store.reading?.errorText {
                     ContentUnavailableView { Label("Couldn't open this email", systemImage: "wifi.exclamationmark") } description: { Text(errorText) } actions: { Button("Try again") { store.loadMessages() } }
@@ -64,10 +55,12 @@ struct ThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar)
-            if !isWide, store.reading?.isOutdated == false, let last = store.reading?.messages?.last {
-                if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
-                ToolbarItem(placement: .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }
+            let newest = store.replyTarget
+            ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar,
+                        replyAll: newest.flatMap { last in store.canReplyAll(to: last) ? { store.reply(to: last, all: true) } : nil })
+            if let last = newest {
+                if isWide { ToolbarSpacer(.fixed, placement: .topBarTrailing) } else if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
+                ToolbarItem(placement: isWide ? .topBarTrailing : .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }
             }
         }
     }

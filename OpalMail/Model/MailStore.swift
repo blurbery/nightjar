@@ -856,6 +856,14 @@ final class MailStore {
 
     func compose() { draft = Draft() }
 
+    /// The newest email here that belongs to the list it was opened from. In Bin, that is the newest one in the bin,
+    /// not a later reply from someone else that is still in the inbox. Nil while a newer one is loading.
+    var replyTarget: MailMessage? {
+        guard let reading, !reading.isOutdated, let openThread else { return nil }
+        let here = Set(openThread.messages.map(\.id))
+        return reading.messages?.last { here.contains($0.id) }
+    }
+
     func reply(to message: MailMessage, all: Bool) {
         guard let openThread, reading?.isOutdated == false else { return }
         draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all)
