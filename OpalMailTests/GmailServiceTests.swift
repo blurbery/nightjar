@@ -82,6 +82,18 @@ struct GmailServiceTests {
     }
     private var gmailCalls: [FakeServer.Call] { FakeServer.calls.filter { $0.url.host() == "gmail.googleapis.com" } }
 
+    /// Fetching ahead and checking a sender's emails share one allowance, or together they could use up Gmail's.
+    @Test func backgroundWorkSharesOneAllowance() async throws {
+        let service = service(pace: .init(13, in: .milliseconds(400))) { call in
+            call.url.path().hasSuffix("/messages") ? .init(body: "{\"messages\":[{\"id\":\"a\"},{\"id\":\"b\"}]}") : .init(body: "{\"id\":\"t\"}")
+        }
+        let clock = ContinuousClock(), start = clock.now
+        for id in ["1", "2"] { _ = try await service.messagesAhead(in: id) }
+        _ = try? await service.messages(from: "sam@example.com", before: .now, inInbox: false, knowing: [])
+        // Twelve are used, so only one of the two emails can be checked before the first has passed.
+        #expect(clock.now - start >= .milliseconds(400))
+    }
+
     @Test func categoriesWithoutATabAreFound() async throws {
         let folded = try await service { call in
             let query = call.url.query(percentEncoded: false) ?? "", isPrimary = query.contains("q=category:primary")
@@ -90,9 +102,10 @@ struct GmailServiceTests {
             if query.contains("CATEGORY_UPDATES") { return list(1, 2, 3) }
             // One was moved there a moment ago, and search hasn't noticed yet.
             if query.contains("CATEGORY_SOCIAL") { return isPrimary ? list(5) : list(5, 6, 7) }
+            if query.contains("CATEGORY_FORUMS") { return isPrimary ? list(9) : list(9, 10) }
             return query.contains("CATEGORY_PROMOTIONS") && !isPrimary ? list(8) : .init()
         }.foldedCategories()
-        // Nothing in Forums, so nothing can be said about it.
+        // One of two in Forums, so nothing can be said about it.
         #expect(folded == ["CATEGORY_UPDATES": true, "CATEGORY_SOCIAL": false, "CATEGORY_PROMOTIONS": false])
     }
 

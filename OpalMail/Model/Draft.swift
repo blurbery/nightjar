@@ -19,6 +19,8 @@ struct Draft: Identifiable, Codable, Sendable {
     var original: ForwardedHTML?
     /// Its files, until they have been fetched.
     var incoming: Incoming?
+    /// How many files were still being made ready when iOS closed the app, so they have to be chosen again.
+    var lostFiles: Int?
     /// Something to check before sending.
     var warning: String?
     /// Brought back after iOS closed the app, so closing it always asks.
