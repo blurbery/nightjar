@@ -28,13 +28,11 @@ struct HTMLMessage: View {
 
 @MainActor
 enum WebEngine {
-    /// Kept in memory only, and emptied after every email. Sharing it lets a waiting web view be used at once.
-    private static let data = WKWebsiteDataStore.nonPersistent()
-
     private static var configuration: WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.websiteDataStore = data
+        // Its own, in memory only, so nothing one email's images leave behind can be read by another.
+        config.websiteDataStore = .nonPersistent()
         return config
     }
 
@@ -59,8 +57,6 @@ enum WebEngine {
         }
         return view
     }
-
-    static func forget() { data.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {} }
 }
 
 private struct WebContent: UIViewRepresentable {
@@ -91,7 +87,6 @@ private struct WebContent: UIViewRepresentable {
 
     static func dismantleUIView(_ view: MeasuringWebView, coordinator: Coordinator) {
         view.stopMeasuring()
-        WebEngine.forget()
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {

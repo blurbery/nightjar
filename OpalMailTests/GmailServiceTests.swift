@@ -6,8 +6,8 @@ import Testing
 /// Stands in for Google's servers.
 final class FakeServer: URLProtocol {
     /// `delay` holds one reply back without holding up others, as a real connection does.
-    struct Reply { var status = 200, body = "{}", error: URLError.Code?, delay: TimeInterval = 0 }
-    struct Call { let method: String, url: URL, body: String }
+    struct Reply { var status = 200, body = "{}", error: URLError.Code?, delay: TimeInterval = 0, redirect: String? }
+    struct Call { let method: String, url: URL, body: String, authorization: String? }
     /// One server per session, so requests left over from another test can't be mistaken for this one's.
     private static let state = Mutex<(servers: [String: (handler: @Sendable (Call) -> Reply, calls: [Call])], latest: String)>(([:], ""))
 
@@ -32,7 +32,7 @@ final class FakeServer: URLProtocol {
             var buffer = [UInt8](repeating: 0, count: 4096)
             while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { body.append(buffer, count: count) }
         }
-        let call = Call(method: request.httpMethod ?? "", url: request.url!, body: String(decoding: body, as: UTF8.self))
+        let call = Call(method: request.httpMethod ?? "", url: request.url!, body: String(decoding: body, as: UTF8.self), authorization: request.value(forHTTPHeaderField: "Authorization"))
         let id = request.value(forHTTPHeaderField: "X-Test-Server") ?? ""
         let handler = Self.state.withLock { state in state.servers[id]?.calls.append(call); return state.servers[id]?.handler }
         let reply = handler?(call) ?? Reply(status: 599)
@@ -44,6 +44,15 @@ final class FakeServer: URLProtocol {
 
     private func answer(_ reply: Reply) {
         if let error = reply.error { client?.urlProtocol(self, didFailWithError: URLError(error)); return }
+        if let target = reply.redirect.flatMap(URL.init) {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: nil, headerFields: ["Location": target.absoluteString])!
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -65,9 +74,10 @@ private let me = SavedSignIn(refreshToken: "saved", address: "me@example.com")
 struct GmailServiceTests {
     private let config = GoogleConfig(clientID: "123-abc.apps.googleusercontent.com")!
     private static let token = "{\"access_token\":\"fresh\",\"expires_in\":3600}"
+    private static let photoToken = "{\"access_token\":\"fresh\",\"expires_in\":3600,\"scope\":\"\(GoogleConfig.scope) \(GoogleConfig.photoScope)\"}"
 
-    private func service(_ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
-        let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: Self.token) : handler($0) }
+    private func service(token: String = Self.token, _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
+        let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: token) : handler($0) }
         return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1))
     }
     private var gmailCalls: [FakeServer.Call] { FakeServer.calls.filter { $0.url.host() == "gmail.googleapis.com" } }
@@ -79,11 +89,28 @@ struct GmailServiceTests {
 
     @Test(arguments: [("https://lh3.googleusercontent.com/a/x=s96-c", 200, true), ("https://evil.example.com/x.png", 200, false), ("http://lh3.googleusercontent.com/x", 200, false), ("https://lh3.googleusercontent.com/a/x=s96-c", 403, false)])
     func photoComesOnlyFromGoogle(picture: String, status: Int, works: Bool) async {
-        let photo = await service { call in
+        let photo = await service(token: Self.photoToken) { call in
             call.url.path().hasSuffix("/userinfo") ? .init(status: status, body: "{\"picture\":\"\(picture)\"}") : .init(body: "image")
         }.photo()
         #expect((photo == Data("image".utf8)) == works)
         #expect(FakeServer.calls.contains { $0.url.absoluteString == "https://lh3.googleusercontent.com/a/x=s192-c" } == works)
+        // The account's token goes only to Google's API.
+        #expect(FakeServer.calls.filter { $0.authorization != nil }.map { $0.url.host() } == ["openidconnect.googleapis.com"])
+    }
+
+    @Test func photoIsNotAskedForWithoutPermission() async {
+        let gmail = service { _ in .init(body: "{}") }
+        for _ in 0..<3 { #expect(await gmail.photo() == nil) }
+        #expect(FakeServer.calls.map { $0.url.path() } == ["/token"])
+    }
+
+    @Test func photoDoesNotFollowARedirect() async {
+        let photo = await service(token: Self.photoToken) { call in
+            if call.url.path().hasSuffix("/userinfo") { return .init(body: "{\"picture\":\"https://lh3.googleusercontent.com/a/x=s96-c\"}") }
+            return call.url.host() == "lh3.googleusercontent.com" ? .init(redirect: "https://evil.example.com/x.png") : .init(body: "image")
+        }.photo()
+        #expect(photo == nil)
+        #expect(!FakeServer.calls.contains { $0.url.host() == "evil.example.com" })
     }
 
     @Test func unreadMessagesAreCollectedFromEveryPage() async throws {
