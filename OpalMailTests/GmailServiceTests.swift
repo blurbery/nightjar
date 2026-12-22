@@ -440,6 +440,18 @@ struct GmailServiceTests {
         #expect(!FakeServer.calls.contains { $0.url.path().hasSuffix("/messages/send") })
     }
 
+    @Test @MainActor func aSignatureStaysWithItsAccount() async throws {
+        let saved = MemoryStorage(me), settings = AppSettings()
+        settings.usesSignature = true
+        settings.signature = "Me"
+        let session = Session(config: config, storage: saved.storage, network: google("ME@example.com"), settings: settings)
+        try await session.finish(request, code: "c")
+        #expect(settings.signatureToAdd == "Me")
+        let other = Session(config: config, storage: saved.storage, network: google("other@example.com"), settings: settings)
+        try await other.finish(request, code: "c")
+        #expect(other.store?.address == "other@example.com" && settings.signatureToAdd == nil && settings.signature.isEmpty)
+    }
+
     @Test @MainActor func anUnfinishedEmailKeepsItsAccount() async throws {
         let saved = MemoryStorage(me), session = Session(config: config, storage: saved.storage, network: google("other@example.com"))
         let store = try #require(session.store)

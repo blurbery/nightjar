@@ -31,7 +31,7 @@ Tap a conversation to open it.
 - Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM". Emails from earlier years also show the year.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
 - Tap any email's sender header to expand or collapse that message.
-- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting or using another app, and an email you mark as unread stays unread while you have it open.
+- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting, in Settings or using another app, and an email you mark as unread stays unread while you have it open. To stop emails being marked by themselves, turn off [Mark as read when opened](#settings).
 - If a message has attachments, Opal Mail lists each file's name and size beneath the message. Opening or downloading attachments is not built yet.
 
 To answer the newest email in an open conversation (in **Bin** or **Spam**, the newest one in that folder):
@@ -53,7 +53,7 @@ You can act on several conversations at once:
 
 ## Swiping
 
-Swipe a row in the list for quick actions:
+Swipe a row in the list for quick actions. You can change the first two in [Settings](#settings):
 
 - **Swipe right**: **Read** or **Unread**.
 - **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive** so a full swipe never sends mail to **Bin**.
@@ -106,6 +106,8 @@ Tap **Write an email** to open the composer.
 2. Add a **Subject** and write your email.
 3. Tap **Send**.
 
+If you have a [signature](#settings), it is already in new emails and replies, with an empty line above it to write on. Change or delete it there for that email only.
+
 A small bar sits above the keyboard:
 
 - **Format** (Aa) opens Apple's own Format panel: headings, bold, italic, underline, strikethrough, colour, font, size, lists, alignment and indents.
@@ -133,6 +135,7 @@ Remote images in HTML emails are blocked by default so senders cannot tell when 
 
 - When an email has remote images, a **Load images** button appears above it.
 - Tapping **Load images** loads HTTPS images for that message during this visit only. Closing the conversation or opening another one blocks them again.
+- To load them without asking, set **Load images** to **Always** in [Settings](#settings). Emails in **Spam** and **Bin** still wait for you to tap **Load images**.
 - Links inside emails always open outside Opal Mail.
 
 For technical details, see [Privacy and security](privacy-and-security.md).
@@ -146,11 +149,36 @@ For technical details, see [Privacy and security](privacy-and-security.md).
 
 If you lose your connection while organising mail, your changes stay on screen and a banner shows how many changes are waiting for Gmail. Opal Mail retries automatically every 15 seconds and again when you refresh.
 
+## Settings
+
+Open the menu (or sidebar) and tap **Settings**. Changes take effect at once, and folding or unfolding an iPhone Duo keeps Settings open. Tap **Close** when you're done.
+
+| Setting | Choices | To begin with |
+| --- | --- | --- |
+| **Appearance** | **Match device**, **Light**, **Dark** | **Match device** |
+| **Preview** | **None**, **1 line**, **2 lines** | **1 line** |
+| **Swipe left** | **Archive**, **Delete**, **Mark read or unread**, **Star**, **None** | **Archive** |
+| **Swipe right** | The same | **Mark read or unread** |
+| **Load images** | **Ask each time**, **Always** | **Ask each time** |
+| **Mark as read when opened** | On or off | On |
+| **After archiving or deleting** | **Next email**, **Back to the list** | **Next email** |
+| **Signature** | On or off, and your own text | Off |
+
+- **Account** shows who is signed in. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too.
+- **Appearance** covers the whole app. Emails that choose their own colours stay on white.
+- **Preview** is how much of each email the list shows under its subject. At the largest text sizes it shows one line more than you choose, unless you choose **None**.
+- **Swipe left** and **Swipe right**: swiping all the way across does what you choose. **Archive** has **Delete** beside it. If you choose **Delete**, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.
+- **Load images**: loading images can tell senders you opened their email. **Always** never applies to emails in **Spam** or **Bin**.
+- **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
+- **After archiving or deleting** is for when the list and the open email are side by side, as on an open iPhone Duo and iPad. It also applies after moving an email or reporting spam. Otherwise you always go back to the list.
+- **Signature** is plain text, added to new emails and replies above the quoted email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Signing out removes it.
+- **Privacy** says how your email is handled, and **About** shows the app's version.
+
 ## Your profile photo and signing out
 
 If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu, sidebar and compact top bar. Without it, you see your initial or a person icon.
 
-To sign out, open the menu (or sidebar) and tap **Sign out** (or **Leave sample mail** when trying sample mail).
+To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if any changes haven't reached Gmail yet, because signing out loses them. When trying sample mail, tap **Leave sample mail** there instead.
 
 ## Layouts
 
@@ -161,4 +189,4 @@ Opal Mail adapts to each device and screen width:
 - **iPhone**: a single-column list with **Profile and menu** in the top right, **Search** and **Write an email** in the bottom bar, and the category bar under the header.
 - **iPad**: the same sidebar, list and reading layout as an open iPhone Duo, with toolbar buttons along the top.
 
-On wide layouts (open iPhone Duo and iPad), archiving, deleting, moving or reporting spam on a single open conversation automatically opens the next conversation in the list.
+On wide layouts (open iPhone Duo and iPad), archiving, deleting, moving or reporting spam on a single open conversation automatically opens the next conversation in the list, unless you choose **Back to the list** in [Settings](#settings).

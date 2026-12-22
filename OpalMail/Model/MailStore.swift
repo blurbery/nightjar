@@ -70,6 +70,12 @@ final class MailStore {
     var searchText = ""
     var isSearching = false
     private(set) var toast: Toast?
+    /// Here, not in a view, so folding the Duo keeps Settings open.
+    var isShowingSettings = false {
+        // The open conversation comes back into view, with anything that arrived meanwhile.
+        didSet { if oldValue, !isShowingSettings { markShownAsRead() } }
+    }
+    let settings: AppSettings
     var draft: Draft? {
         // The open conversation comes back into view, with anything that arrived while you were writing.
         didSet { if oldValue != nil, draft == nil { markShownAsRead() } }
@@ -182,8 +188,9 @@ final class MailStore {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var sendingDrafts: Set<UUID> = []
 
-    init(service: any MailService, address: String = "", retryDelay: Duration = .seconds(15)) {
+    init(service: any MailService, address: String = "", settings: AppSettings? = nil, retryDelay: Duration = .seconds(15)) {
         self.service = service
+        self.settings = settings ?? AppSettings()
         self.address = address
         self.retryDelay = retryDelay
     }
@@ -223,6 +230,7 @@ final class MailStore {
     /// Stops everything, when signing out or changing account.
     func stop() {
         isStopped = true
+        isShowingSettings = false
         generation += 1
         [accountTask, loadTask, moreTask, countTask, readTask, runner, retry, prefetchTask, checkTask].forEach { $0?.cancel() }
         operations = []
@@ -827,13 +835,23 @@ final class MailStore {
         rebuild()
     }
 
-    /// Marks as read only emails you can see: opened out, fully loaded, and not hidden while you're writing or selecting others.
+    /// Marks as read only emails you can see: opened out, fully loaded, and not hidden while you're writing, selecting others or in Settings.
     private func markShownAsRead() {
-        guard isInFront, !isSelecting, draft == nil, let reading, let messages = reading.messages, let openThread else { return }
+        guard isInFront, !isStopped, !isSelecting, !isShowingSettings, draft == nil, let reading, let messages = reading.messages, let openThread else { return }
         let seen = Set(messages.filter { $0.unfinished == nil && reading.expanded.contains($0.id) }.map(\.id)).intersection(reading.markWhenSeen)
         let unread = openThread.messages.filter { $0.has(GmailLabel.unread) && seen.contains($0.id) }
         reading.markWhenSeen.subtract(seen)
+        // Still counted as seen, so turning the setting back on doesn't mark what you left unread.
+        guard settings.marksReadWhenOpened else { return }
         if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
+    }
+
+    /// Whether an email's images load without asking. Never for one in Spam or Bin, even inside another conversation.
+    func loadsImagesUnasked(in message: MailMessage) -> Bool {
+        guard settings.images == .always, !openScope.includesSpamAndBin else { return false }
+        // Either can be the older one, so both have to agree, and there has to be at least one.
+        let known = [confirmedLabels[message.id], message.labels].compactMap(\.self)
+        return !known.isEmpty && known.allSatisfy { $0.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash]) }
     }
 
     // MARK: Messages in passing
@@ -860,7 +878,7 @@ final class MailStore {
 
     // MARK: Writing
 
-    func compose() { draft = Draft() }
+    func compose() { draft = Draft().signed(settings.signatureToAdd) }
 
     /// The newest email here that belongs to the list it was opened from. In Bin, that is the newest one in the bin,
     /// not a later reply from someone else that is still in the inbox. Nil while a newer one is loading.
@@ -872,7 +890,7 @@ final class MailStore {
 
     func reply(to message: MailMessage, all: Bool) {
         guard let openThread, reading?.isOutdated == false else { return }
-        draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all)
+        draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all).signed(settings.signatureToAdd)
     }
 
     func canReplyAll(to message: MailMessage) -> Bool {
@@ -1057,7 +1075,7 @@ final class MailStore {
         // Every one of them, even any that already look right: an earlier change that made them so could still fail.
         let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
         if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
-        if opensNext, openThread == nil, let position, !threads.isEmpty { open(threads[min(position, threads.count - 1)]) }
+        if opensNext, settings.afterMoving == .next, openThread == nil, let position, !threads.isEmpty { open(threads[min(position, threads.count - 1)]) }
     }
 
     // MARK: Sending changes to Gmail

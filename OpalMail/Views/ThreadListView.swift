@@ -38,28 +38,31 @@ struct ThreadListView: View {
 
     var body: some View { ScrollViewReader { list in content(list) } }
 
+    /// The first one is what a full swipe does.
+    private func swipeButtons(_ actions: [SwipeAction], _ thread: MailThread) -> some View {
+        ForEach(actions, id: \.self) { action in
+            switch action {
+            case .archive: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
+            case .delete: Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } }
+            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue)
+            case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { store.toggleStar(thread) }.tint(.opalOrange)
+            case .restore: Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(.accentColor)
+            case .deleteDraft: Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
+            case .nothing: EmptyView()
+            }
+        }
+    }
+
     private func content(_ list: ScrollViewProxy) -> some View {
         List {
             ForEach(store.threads) { thread in
-                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isOpen(thread),
+                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isOpen(thread), previewLines: store.settings.previewLines,
                           onStar: { store.toggleStar(thread) }, onCheck: { store.toggleSelection(thread) })
                     .contentShape(.rect)
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
                     .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
-                    .swipeActions(edge: .trailing) {
-                        // Archive comes first, so a full swipe never puts anything in the bin.
-                        if store.scope == .drafts {
-                            Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
-                        } else if store.scope == .bin || store.scope == .spam {
-                            Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(.accentColor)
-                        } else {
-                            Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
-                        }
-                        if store.scope != .bin, store.scope != .drafts { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } } }
-                    }
-                    .swipeActions(edge: .leading) {
-                        if store.scope != .drafts { Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue) }
-                    }
+                    .swipeActions(edge: .trailing) { swipeButtons(store.settings.leftSwipe(in: store.scope), thread) }
+                    .swipeActions(edge: .leading) { swipeButtons(store.settings.rightSwipe(in: store.scope), thread) }
                     .onScrollVisibilityChange(threshold: 0.6) { if $0 { onScreen.ids.insert(thread.id) } else { onScreen.ids.remove(thread.id) } }
                     .onAppear { if thread.id == store.prefetchID { Task { await store.loadMore() } } }
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
@@ -306,6 +309,7 @@ private struct ThreadRow: View {
     let labels: [String]
     let isChecked: Bool
     let isOpen: Bool
+    let previewLines: Int
     let onStar: () -> Void
     let onCheck: () -> Void
 
@@ -327,12 +331,14 @@ private struct ThreadRow: View {
                 HStack(alignment: .top, spacing: 2) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(thread.subject).font(.subheadline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
-                        HStack(spacing: 5) {
-                            if let label = labels.first {
-                                LabelTag(name: labels.count > 1 ? "\(label) +\(labels.count - 1)" : label, isOnSelected: isChecked || isOpen)
-                                    .frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                        if previewLines > 0 || !labels.isEmpty {
+                            HStack(alignment: previewLines > 1 ? .firstTextBaseline : .center, spacing: 5) {
+                                if let label = labels.first {
+                                    LabelTag(name: labels.count > 1 ? "\(label) +\(labels.count - 1)" : label, isOnSelected: isChecked || isOpen)
+                                        .frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                                }
+                                if previewLines > 0 { Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(Color.opalGrey).lineLimit(previewLines + (textSize.isAccessibilitySize ? 1 : 0)) }
                             }
-                            Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(Color.opalGrey).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -348,7 +354,7 @@ private struct ThreadRow: View {
             .fontWeight(thread.isUnread ? .bold : .regular)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(labels.isEmpty ? "" : "Labelled \(labels.formatted()), ")\(thread.sender)\(thread.count > 1 ? ", \(thread.count) emails" : ""), \(thread.subject), \(thread.snippet), \(when)")
+        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(labels.isEmpty ? "" : "Labelled \(labels.formatted()), ")\(thread.sender)\(thread.count > 1 ? ", \(thread.count) emails" : ""), \(thread.subject), \(previewLines > 0 ? "\(thread.snippet), " : "")\(when)")
         .accessibilityAddTraits(isChecked || isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: isChecked ? "Deselect" : "Select", onCheck)
         .accessibilityAction(named: thread.isStarred ? "Remove star" : "Add star", onStar)

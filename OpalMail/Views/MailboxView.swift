@@ -14,6 +14,7 @@ struct MailboxView: View {
             if width == .regular { WideLayout(store: store, session: session) } else { CompactLayout(store: store, session: session) }
         }
         .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
+        .sheet(isPresented: Bindable(store).isShowingSettings) { SettingsView(store: store, session: session) }
         .modifier(SignInPrompt(store: store, session: session))
         .prompt(Prompt(title: "Delete this draft?", text: "It can't be brought back.", choices: [
             .init(title: "Delete", role: .destructive) { [draft = store.draftToDelete] in if let draft { store.deleteDraft(draft) } }, .init(title: "Keep", role: .cancel),
@@ -70,7 +71,7 @@ private struct CompactLayout: View {
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
-        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, session: session, onPick: close) } }
+        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, onPick: close) } }
     }
 
     private func close() { withAnimation(.snappy) { showsMenu = false } }
@@ -90,7 +91,7 @@ private struct WideLayout: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(store: store, session: session).navigationSplitViewColumnWidth(216)
+            SidebarView(store: store).navigationSplitViewColumnWidth(216)
         } detail: {
             GeometryReader { proxy in
                 HStack(spacing: 0) {
