@@ -11,8 +11,10 @@ struct Prompt {
     }
     let title: String
     var text: String?
-    /// The last one is the main choice. A cancelling one also answers the escape gesture.
+    /// The one with no role is the main choice.
     let choices: [Choice]
+    /// What the escape gesture and key do: cancel, or accept a message that has only one answer.
+    var escape: Choice? { choices.first { $0.role == .cancel } ?? (choices.count == 1 ? choices[0] : nil) }
 }
 
 extension View {
@@ -41,7 +43,7 @@ private struct PromptLayer: View {
                 .transition(.scale(0.94).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
-                .accessibilityAction(.escape) { if let cancel = prompt.choices.first(where: { $0.role == .cancel }) { choose(cancel) } }
+                .accessibilityAction(.escape) { if let escape = prompt.escape { choose(escape) } }
                 .onAppear { isRead = true }
             }
         }
@@ -79,6 +81,7 @@ private struct PromptLayer: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(choice.title == prompt.escape?.title ? .cancelAction : nil)
         }
     }
 

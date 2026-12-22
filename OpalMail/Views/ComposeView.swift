@@ -9,7 +9,9 @@ struct ComposeView: View {
     @State var draft: Draft
     @State private var isSending = false
     @State private var asksToDiscard = false
-    @State private var failure: MailFailure?
+    @State private var failure: Prompt?
+    /// The last try got no answer, so sending again could send two.
+    @State private var mayHaveSent = false
     @State private var original: String
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
@@ -26,8 +28,7 @@ struct ComposeView: View {
     /// Files still being fetched or made ready.
     @State private var preparing = 0
     @State private var editor = BodyEditor()
-    private enum Field { case to, cc, subject }
-    private struct MailFailure { let title: String, text: String, needsSignIn: Bool }
+    private enum Field { case to, cc, bcc, subject }
 
     init(store: MailStore, session: Session, draft: Draft) {
         self.store = store
@@ -75,10 +76,9 @@ struct ComposeView: View {
                 }
             }
         }
-        .prompt(closing, isPresented: $asksToDiscard)
-        .prompt(Prompt(title: failure?.title ?? "", text: failure?.text, choices: failure?.needsSignIn == true
-            ? [.init(title: "Not now", role: .cancel), .init(title: "Sign in") { Task { await session.signIn(using: browser) } }] : [.init(title: "OK")]),
-                isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } })
+        // One at a time. A problem comes first, because it may change the answer to the other.
+        .prompt(closing, isPresented: Binding { asksToDiscard && failure == nil } set: { asksToDiscard = $0 })
+        .prompt(failure ?? Prompt(title: "", choices: []), isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } })
         // The keyboard would cover the middle of the page.
         .onChange(of: asksToDiscard || failure != nil) { if asksToDiscard || failure != nil { focus = nil; editor.endEditing() } }
         // Apple's own picker runs outside the app, so it sees only what is chosen and needs no permission.
@@ -118,9 +118,9 @@ struct ComposeView: View {
         .fullScreenCover(isPresented: $scans) {
             DocumentScanner { pages in
                 scans = false
-                if pages?.isEmpty != true { add([{
-                    guard let pages, let file = DraftFile.scan(pages, name: "Scan") else { throw DraftFile.Problem.unreadable }
-                    return file
+                if pages?.count != 0 { add([{
+                    guard let pages else { throw DraftFile.Problem.unreadable }
+                    return try await DraftFile.scan(pages, name: "Scan")
                 }]) }
             }
             .ignoresSafeArea()
@@ -143,8 +143,8 @@ struct ComposeView: View {
                 } catch DraftFile.Problem.tooBig { tooBig = true } catch { failed += 1 }
                 preparing -= 1
             }
-            if tooBig { failure = MailFailure(title: "Too much for one email", text: "Gmail takes emails up to 25 MB, so not everything was added.", needsSignIn: false) }
-            else if failed > 0 { failure = MailFailure(title: failed == 1 ? "Couldn't add a file" : "Couldn't add \(failed) files", text: "If they're kept in iCloud, check that you're online, then try again.", needsSignIn: false) }
+            if tooBig { fail("Too much for one email", "Gmail takes emails up to 25 MB, so not everything was added.") }
+            else if failed > 0 { fail(failed == 1 ? "Couldn't add a file" : "Couldn't add \(failed) files", "If they're kept in iCloud, check that you're online, then try again.") }
         }
     }
 
@@ -152,7 +152,9 @@ struct ComposeView: View {
     @concurrent private static func prepare(_ make: @Sendable () async throws -> DraftFile) async throws -> DraftFile { try await make() }
 
     private func withCamera(_ isAvailable: Bool, _ action: () -> Void) {
-        if isAvailable { action() } else { failure = MailFailure(title: "No camera", text: "This needs a camera, and this device doesn't have one Opal Mail can use.", needsSignIn: false) }
+        if !isAvailable { fail("No camera", "This needs a camera, and this device doesn't have one Opal Mail can use.") }
+        else if PhotoCamera.isRefused { fail("Camera is off", "To use it here, allow the camera for Opal Mail in the Settings app.") }
+        else { action() }
     }
 
     /// Apple's scanner types into whichever field has the cursor, so the email gets it first.
@@ -225,8 +227,15 @@ struct ComposeView: View {
         return Prompt(title: isSaved ? "Save your changes?" : "Save this as a draft?", choices: choices)
     }
 
-    private func save() {
+    private func save(leavingOut isAgreed: Bool = false) {
         guard !isSending else { return }
+        let unfinished = draft.unfinishedRecipients
+        if !unfinished.isEmpty, !isAgreed {
+            failure = Prompt(title: "Check who it's for", text: "Gmail can't keep “\(unfinished.joined(separator: ", "))” in a draft, because it isn't a full email address.", choices: [
+                .init(title: "Save without it") { save(leavingOut: true) }, .init(title: "Keep writing", role: .cancel),
+            ])
+            return
+        }
         isSending = true
         Task {
             defer { isSending = false }
@@ -235,10 +244,36 @@ struct ComposeView: View {
                 dismiss()
             } catch {
                 let error = error as? MailError
-                failure = MailFailure(title: "Not saved", text: error == .maybeSent ? "The connection dropped while saving. Look in Drafts before trying again, so there aren't two." : error?.localizedDescription ?? "Something went wrong. Your email is still here.",
-                                      needsSignIn: error?.needsSignIn == true)
+                if error == .draftChanged { return changedElsewhere("Save as a new draft") { save(leavingOut: isAgreed) } }
+                fail("Not saved", error == .maybeSent ? "The connection dropped while saving. Look in Drafts before trying again, so there aren't two." : error?.localizedDescription, needsSignIn: error?.needsSignIn == true)
             }
         }
+    }
+
+    private func fail(_ title: String, _ text: String?, needsSignIn: Bool = false) {
+        failure = Prompt(title: title, text: text ?? "Something went wrong. Your email is still here.", choices: needsSignIn
+            ? [.init(title: "Not now", role: .cancel), .init(title: "Sign in") { signIn() }] : [.init(title: "OK")])
+    }
+
+    /// Only to the same account, because changing to another would lose this email.
+    private func signIn() {
+        Task {
+            await session.signIn(using: browser, as: store.address)
+            guard let problem = session.errorText else { return }
+            session.errorText = nil
+            fail("Couldn't sign in", problem)
+        }
+    }
+
+    /// Leaves the other version alone, and carries on with this one by itself.
+    private func changedElsewhere(_ title: String, _ carryOn: @escaping () -> Void) {
+        failure = Prompt(title: "This draft has changed", text: "It was changed, sent or deleted somewhere else since you opened it. What you wrote here is safe.", choices: [
+            .init(title: title) {
+                draft.savedID = nil
+                draft.savedMessageID = nil
+                carryOn()
+            }, .init(title: "Keep writing", role: .cancel),
+        ])
     }
 
     private var title: String { draft.savedID != nil ? "Draft" : draft.isReply ? "Reply" : "New email" }
@@ -264,7 +299,7 @@ struct ComposeView: View {
                 Divider().padding(.leading, 14)
             }
             if showsBcc {
-                AddressField(title: "Bcc", text: $draft.bcc) { focus = .subject }
+                AddressField(title: "Bcc", text: $draft.bcc) { focus = .subject }.focused($focus, equals: .bcc)
                 Divider().padding(.leading, 14)
             }
             TextField("Subject", text: $draft.subject, prompt: prompt("Subject")).font(.headline).focused($focus, equals: .subject)
@@ -296,6 +331,12 @@ struct ComposeView: View {
     private func send() {
         // Set before anything else happens, so a second tap can't start a second send.
         guard !isSending else { return }
+        if mayHaveSent {
+            failure = Prompt(title: "Send it again?", text: "The last try may have gone through. Look in Sent first, in Gmail or on another device, so it doesn't go twice.", choices: [
+                .init(title: "Not now", role: .cancel), .init(title: "Send again") { mayHaveSent = false; send() },
+            ])
+            return
+        }
         isSending = true
         Task {
             defer { isSending = false }
@@ -304,8 +345,9 @@ struct ComposeView: View {
                 dismiss()
             } catch {
                 let error = error as? MailError
-                failure = MailFailure(title: error == .maybeSent ? "Check Sent" : "Not sent", text: error?.localizedDescription ?? "Something went wrong. Your email is still here.",
-                                      needsSignIn: error?.needsSignIn == true)
+                if error == .draftChanged { return changedElsewhere("Send this one") { send() } }
+                mayHaveSent = error == .maybeSent
+                fail(error == .maybeSent ? "Check Sent" : "Not sent", error?.localizedDescription, needsSignIn: error?.needsSignIn == true)
             }
         }
     }

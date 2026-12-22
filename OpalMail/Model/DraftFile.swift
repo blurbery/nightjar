@@ -23,7 +23,7 @@ struct DraftFile: Identifiable, Hashable, Sendable {
         let base = (name as NSString).deletingPathExtension
         // Making a moving picture smaller would stop it moving.
         if CGImageSourceGetCount(source) > 1, CGImageSourceGetType(source) as String? == UTType.gif.identifier {
-            return DraftFile(name: base + ".gif", type: "image/gif", data: data, preview: preview)
+            return moving(source).map { DraftFile(name: base + ".gif", type: "image/gif", data: $0, preview: preview) }
         }
         guard let image = resized(source, to: 2560) else { return nil }
         let isClear = ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo), type: UTType = isClear ? .png : .jpeg
@@ -39,7 +39,11 @@ struct DraftFile: Identifiable, Hashable, Sendable {
         defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
         // Checked before reading, because a video can be bigger than the memory.
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > limit { throw Problem.tooBig }
-        guard let data = try? Data(contentsOf: url) else { throw Problem.unreadable }
+        // Not every file says how big it is, so never read more than could be sent.
+        guard let handle = try? FileHandle(forReadingFrom: url) else { throw Problem.unreadable }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: limit + 1) ?? Data() else { throw Problem.unreadable }
+        if data.count > limit { throw Problem.tooBig }
         let type = UTType(filenameExtension: url.pathExtension)
         return DraftFile(name: url.lastPathComponent, type: type?.preferredMIMEType ?? "application/octet-stream", data: data, preview: type?.conforms(to: .image) == true ? preview(data) : nil)
     }
@@ -52,6 +56,26 @@ struct DraftFile: Identifiable, Hashable, Sendable {
         CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: size,
         ] as CFDictionary)
+    }
+
+    /// The same frames at the same speed, and nothing else the file held.
+    private static func moving(_ source: CGImageSource) -> Data? {
+        let data = NSMutableData(), count = CGImageSourceGetCount(source), gif = kCGImagePropertyGIFDictionary
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, count, nil) else { return nil }
+        func details(_ properties: CFDictionary?, _ keys: [CFString]) -> CFDictionary {
+            let found = (properties as? [CFString: Any])?[gif] as? [CFString: Any] ?? [:]
+            return [gif: found.filter { keys.contains($0.key) }] as CFDictionary
+        }
+        CGImageDestinationSetProperties(destination, details(CGImageSourceCopyProperties(source, nil), [kCGImagePropertyGIFLoopCount]))
+        for index in 0..<count {
+            let isAdded = autoreleasepool {
+                guard let frame = CGImageSourceCreateImageAtIndex(source, index, nil) else { return false }
+                CGImageDestinationAddImage(destination, frame, details(CGImageSourceCopyPropertiesAtIndex(source, index, nil), [kCGImagePropertyGIFDelayTime, kCGImagePropertyGIFUnclampedDelayTime]))
+                return true
+            }
+            guard isAdded else { return nil }
+        }
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
     private static func encoded(_ image: CGImage, as type: UTType) -> Data? {

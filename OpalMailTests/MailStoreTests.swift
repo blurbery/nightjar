@@ -122,7 +122,12 @@ actor ControlledService: MailService {
         if let draftError { throw draftError }
         saved.append(draft)
     }
-    func delete(_ draft: Draft) { deleted.append(draft.savedID ?? ""); threads.removeAll { $0.messages.contains { "saved-\($0.id)" == draft.savedID } } }
+    func deleteDraft(messageID: String) -> Bool {
+        guard threads.contains(where: { $0.drafts.contains(messageID) }) else { return false }
+        deleted.append(messageID)
+        threads.removeAll { $0.drafts.contains(messageID) }
+        return true
+    }
 }
 
 @MainActor
@@ -131,7 +136,8 @@ struct MailStoreTests {
     private var unread: Set<String> { inbox.union(["UNREAD"]) }
 
     private func thread(_ id: String, _ labels: Set<String>..., at date: Date = .now) -> MailThread {
-        MailThread(id: id, sender: id, subject: id, snippet: "", date: date, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
+        MailThread(id: id, sender: id, subject: id, snippet: "", date: date, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) },
+                   drafts: labels.enumerated().filter { $1.contains("DRAFT") }.map { "\(id)\($0.offset)" })
     }
     private func opened(_ service: any MailService, _ mailbox: Mailbox = .primary) async -> MailStore {
         let store = MailStore(service: service, retryDelay: .seconds(600))
@@ -460,7 +466,7 @@ struct MailStoreTests {
         #expect(store.unread?.value == 3)
         store.markAllRead()
         await store.settle()
-        #expect(store.unread?.value == 0 && !store.threads.contains(where: \.isUnread) && !store.isMarkingAllRead)
+        #expect(store.unread?.value == 0 && !store.threads.contains(where: \.isUnread))
         store.toast?.undo?()
         await store.settle()
         #expect(store.unread?.value == 3)
@@ -1116,10 +1122,27 @@ struct MailStoreTests {
         store.deleteDraft(try find("d", store))
         await eventually { store.toast?.text == "Draft deleted" }
         await eventually { ids(store) == ["e"] }
-        #expect(await service.deleted == ["saved-d0"])
+        #expect(await service.deleted == ["d0"])
         store.toggleSelection(try find("e", store))
         #expect(!store.isSelecting)
         await store.settle()
+    }
+
+    /// The question was about the draft on screen then, not whatever has replaced it since.
+    @Test func deletingADraftSparesANewerVersion() async throws {
+        let service = ControlledService([thread("d", ["DRAFT"])])
+        let store = await opened(service, .drafts), asked = try find("d", store)
+        var newer = asked
+        newer.messages = [MessageRef(id: "new", labels: ["DRAFT"])]
+        newer.drafts = ["new"]
+        await service.setThreads([newer])
+        await store.refresh()
+        await store.settle()
+        store.deleteDraft(asked)
+        await eventually { store.toast?.text == "This draft has changed or gone" }
+        await store.settle()
+        let deleted = await service.deleted, left = await service.threads
+        #expect(deleted.isEmpty && left == [newer])
     }
 
     @Test func markingReadComesFromSelecting() async throws {
@@ -1156,6 +1179,43 @@ struct MailStoreTests {
         store.markSelectedRead()
         await store.settle()
         #expect(await service.unread(in: .primary) == left)
+    }
+
+    /// More of the list can load, or new mail arrive, between "Select all" and the next tap.
+    @Test func selectAllMeansTheListAsItWasThen() async throws {
+        let old = ["a", "b", "x", "c", "d", "e", "f"].map { thread($0, $0 == "x" ? inbox : unread, at: .now.addingTimeInterval(-60)) }, service = ControlledService(old)
+        await service.page(size: 3, error: nil)
+        let store = await opened(service)
+        store.toggleSelection(try find("a", store))
+        store.toggleSelectAll()
+        await store.loadMore()
+        await service.setThreads([thread("new", unread, at: .now.addingTimeInterval(60))] + old)
+        await store.refresh()
+        await store.settle()
+        #expect(store.threads.count > store.selection.count && store.selection == ["a", "b", "x"])
+        #expect(store.markReadTitle == "Mark all as read")
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["new0"])
+    }
+
+    @Test func aSecondViewCanBeMarkedReadBeforeTheFirstFinishes() async throws {
+        let social: Set<String> = ["INBOX", "CATEGORY_SOCIAL", "UNREAD"]
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("s", social), thread("t", social)])
+        await service.page(size: 1, error: nil)
+        let store = await opened(service)
+        await service.changing.close()
+        for (box, id) in [(Mailbox.primary, "a"), (.social, "s")] {
+            store.show(box)
+            await eventually { store.threads.contains { $0.id == id } }
+            store.toggleSelection(try find(id, store))
+            store.toggleSelectAll()
+            store.toggleSelectAll()
+            store.markSelectedRead()
+        }
+        await service.changing.open()
+        await store.settle()
+        #expect(await service.unread(in: .allMail).isEmpty)
     }
 
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {

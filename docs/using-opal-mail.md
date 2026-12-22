@@ -28,7 +28,7 @@ Each row in the list uses distinct marks so you can scan quickly:
 Tap a conversation to open it.
 
 - Opal Mail expands the newest email and any unread emails automatically.
-- Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM".
+- Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM". Emails from earlier years also show the year.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
 - Tap any email's sender header to expand or collapse that message.
 - An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting or using another app, and an email you mark as unread stays unread while you have it open.
@@ -36,7 +36,7 @@ Tap a conversation to open it.
 
 To answer the newest email in an open conversation (in **Bin** or **Spam**, the newest one in that folder):
 
-- Tap **Reply** to reply to the sender (or to the original recipients if the newest message is your own).
+- Tap **Reply** to reply to the sender, or to the address they asked for replies at if that is different. If the newest message is your own, it goes to the people you sent it to.
 - Open **More** and tap **Reply all** when there is more than one person on the email.
 
 If a newer reply arrives in the conversation while it is open, Opal Mail loads it automatically and hides **Reply** until the new email finishes loading so you do not answer the wrong message.
@@ -81,7 +81,7 @@ Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answ
 Press and hold an email to select it. **Mark as read** appears at the top. Select more, or tap **Select all**, and it becomes **Mark all as read**. The read button beside **Archive** and **Delete** has the same name and does the same thing.
 
 - After **Select all**, it also covers unread emails further down that haven't loaded yet. Otherwise it covers only the ones you selected, even if you ticked every email on screen yourself.
-- After **Select all** in a list with more to load, it only covers emails that arrived before you tapped, and an **Undo** bar shows how many were marked once Gmail finishes.
+- After **Select all** in a list with more to load, it only covers emails that arrived before you tapped **Select all**, however many more load afterwards, and an **Undo** bar shows how many were marked once Gmail finishes.
 - It doesn't appear when nothing selected is unread. The envelope button beside it can mark emails unread.
 
 ## Labels, categories and stars
@@ -111,15 +111,19 @@ A small bar sits above the keyboard:
 - **Format** (Aa) opens Apple's own Format panel: headings, bold, italic, underline, strikethrough, colour, font, size, lists, alignment and indents.
 - **Attach** (the paperclip) offers **Take photo or video**, **Photo library**, **Scan document**, **Scan text** and **Attach file**. Scanned pages become one PDF, and scanned text goes into the email.
 
-Photos are made smaller before they are sent, and lose the place they were taken and other camera details. Files you attach are sent exactly as they are. One email holds about 18 MB, because Gmail's limit is 25 MB and files grow on the way.
+Photos are made smaller before they are sent, and lose the place they were taken and other camera details. Moving GIFs keep moving and lose any hidden details. Files you attach are sent exactly as they are. One email holds about 18 MB, because Gmail's limit is 25 MB and files grow on the way.
 
-When replying, the original email appears in a block below your text and is included when sent. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top so you can check **To** and **Cc** before sending.
+When replying, the original email appears in a block below your text and is included when sent. An email that came only as a designed page, with no plain text, isn't quoted. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top so you can check **To** and **Cc** before sending.
 
 ### Drafts
 
 If you tap **Close** after writing something, you can choose **Save draft**, **Discard** or **Keep writing**. Tap a draft in **Drafts** to carry on, then send it or save your changes. Swipe left on a draft to delete it. Deleted drafts can't be brought back.
 
-A draft begun in another app can have formatting Opal Mail can't keep. It tells you so before you change it.
+A draft can only keep full email addresses. If one is unfinished, Opal Mail asks before leaving it out.
+
+If you change, send or delete a draft somewhere else while it is open here, Opal Mail doesn't replace the other version. You can save or send yours as a separate email.
+
+A draft begun in another app can have formatting Opal Mail can't keep. It tells you so before you change it. If it can't read the words at all, it leaves the draft alone and asks you to open it in Gmail.
 
 If your connection drops while sending, Opal Mail does not retry automatically and warns you to check **Sent** so the email is not sent twice.
 

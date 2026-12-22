@@ -39,16 +39,16 @@ flowchart LR
 - Every label change is reduced per message via `LabelEdit.edits(for:_:)` to only the labels that actually change (`effective(on:)`).
 - While an operation is still in `operations`, tapping **Undo** marks it `isCancelled = true` and rebuilds immediately. When the runner finishes or exits that operation, any chunks already sent (or left uncertain) are reversed by inserting an `.undo` operation at the front of the queue (`first: true`) so newer user actions queued behind it still win.
 - For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses.
-- **Mark all as read**, after **Select all** in a list with more to load, records the tap timestamp (`pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after the tap stays unread and partial progress can still be undone.
+- **Mark all as read**, after **Select all** in a list with more to load, uses the time **Select all** was tapped (`selectedAllAt`, then `pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after that stays unread and partial progress can still be undone.
 
 ### Serial queue, retries and uncertainty
 
 - `runner` processes `operations` strictly one at a time in order, splitting each step into batches of at most 1,000 messages (`messages/batchModify`).
 - Inside [GmailService.swift](../OpalMail/Gmail/GmailService.swift), repeatable requests retry automatically on HTTP 429, 403 `rateLimitExceeded` and 5xx (up to 5 waits, honouring `Retry-After` up to 60 seconds or exponential backoff with jitter), up to 2 waits on mid-connection network failures, and once on HTTP 401 after refreshing the access token.
-- Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice.
+- Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice. A 401 or a rate limit is still retried, because Gmail refused those before sending anything.
 - If a label change still fails with a transient error (offline, lost answer, expired sign-in), `MailStore` stops the runner, updates `waitingChanges` and schedules a retry every 15 seconds (and also resumes on refresh or foreground check).
 - When a request fails with `mayHaveWorked` (5xx or `.noAnswer`), the exact chunk and computed `edits` are saved in `operation.uncertain`. On retry or undo, the store uses those saved edits even if a reload already reflects the change on Gmail's side.
-- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying but **Undo** still reverses the change.
+- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it, offers no **Undo**, and the list is loaded again to show what really happened.
 - A clear client refusal (4xx other than 403/429, or `.badResponse`) or 4 consecutive server errors drops that single operation and reports the error so one bad change cannot block the queue forever.
 
 ### Moved mail and saved views
@@ -69,10 +69,11 @@ flowchart LR
 ## Writing
 
 - `Draft` ([Draft.swift](../OpalMail/Model/Draft.swift)) holds the email. `body` is always the plain words, and `rich` is a `RichText` only when there is formatting. `encoded` builds the finished email: plain text alone, or plain text and HTML together, with files beside them.
-- `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently.
+- `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently. If there are no plain words either, opening it throws `draftUnreadable`.
 - `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
-- `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, once only.
-- Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Replacing one is safe to repeat. `draft(messageID:)` opens a draft only if every piece of it arrived.
+- `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, under the same rules for trying again as any other email.
+- Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Gmail gives a draft a new message each time it is saved, so `savedMessageID` is checked before every replacement (including each retry) and before sending. A different one throws `draftChanged`, and the write page offers to carry on as a separate email. `deleteDraft(messageID:)` deletes only a draft that still holds that message. `draft(messageID:)` opens a draft only if every piece of it arrived.
+- A conversation's drafts are in `MailThread.drafts`, not `messages`, because Gmail refuses label changes on them.
 - `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.
 
 ## HTML safety and rendering
