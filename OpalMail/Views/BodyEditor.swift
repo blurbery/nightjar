@@ -2,8 +2,10 @@ import SwiftUI
 
 /// Looks after the text being written, and connects it to Apple's Format panel.
 @MainActor @Observable
-final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewController.Delegate {
+final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewController.Delegate, UIAdaptivePresentationControllerDelegate {
     private(set) var isFocused = false
+    /// While Apple's panel is open, in place of the keyboard.
+    private(set) var isFormatting = false
     @ObservationIgnored fileprivate var changed: (RichText) -> Void = { _ in }
     @ObservationIgnored fileprivate(set) weak var view: UITextView?
     /// What the next typed letters should look like. The text view forgets this when the keyboard goes.
@@ -78,7 +80,9 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
             sheet.detents = [low]
             sheet.largestUndimmedDetentIdentifier = low.identifier
         }
+        isFormatting = true
         view.resignFirstResponder()
+        panel.presentationController?.delegate = self
         top.present(panel, animated: true)
     }
 
@@ -120,7 +124,19 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         panel.formattingDescriptor = descriptor
     }
 
-    func textFormattingDidFinish(_ panel: UITextFormattingViewController) { panel.dismiss(animated: true) { [weak self] in self?.focus() } }
+    func textFormattingDidFinish(_ panel: UITextFormattingViewController) {
+        isFormatting = false
+        panel.dismiss(animated: true) { [weak self] in self?.focus() }
+    }
+
+    /// Swiped away, rather than closed.
+    func presentationControllerWillDismiss(_ controller: UIPresentationController) {
+        controller.presentedViewController.transitionCoordinator?.notifyWhenInteractionChanges { [weak self] context in if !context.isCancelled { self?.isFormatting = false } }
+    }
+    func presentationControllerDidDismiss(_ controller: UIPresentationController) {
+        isFormatting = false
+        focus()
+    }
 
     private func setTrait(_ trait: UIFontDescriptor.SymbolicTraits, _ isOn: Bool) {
         refont { font in

@@ -60,7 +60,8 @@ struct ComposeView: View {
                 .padding(.leading, 12)
                 .padding(.trailing, dockEdge == nil ? 12 : 4)
             }
-            .safeAreaInset(edge: .bottom, alignment: .trailing) { tools }
+            .safeAreaInset(edge: .bottom, alignment: .trailing) { if !editor.isFormatting { tools.transition(.opacity) } }
+            .animation(.snappy(duration: 0.2), value: editor.isFormatting)
             .background(Color.opalSheet)
             .navigationTitle(dockEdge == nil ? title : "")
             .scrollDismissesKeyboard(.interactively)
