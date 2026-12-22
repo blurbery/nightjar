@@ -748,7 +748,7 @@ final class MailStore {
         let sorted = recentlySorted(for: box)
         return found.subtracting(sorted).union(sorted.filter { id in
             let labels = confirmedLabels[id] ?? []
-            return labels.contains(GmailLabel.unread) && box.contains(MessageRef(id: id, labels: labels), folded: folded)
+            return (found.contains(id) || labels.contains(GmailLabel.unread)) && box.contains(MessageRef(id: id, labels: labels), folded: folded)
         })
     }
 
