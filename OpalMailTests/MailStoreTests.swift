@@ -1046,6 +1046,21 @@ struct MailStoreTests {
         #expect(await service.labels(of: "a1") == inbox)
     }
 
+    @Test(arguments: [(Mailbox.bin, "alice@example.com"), (.primary, "bob@example.com")])
+    func replyAnswersTheEmailInTheListYouOpened(from box: Mailbox, to address: String) async throws {
+        let service = ControlledService([thread("a", binned, inbox)])
+        await service.setMessages([
+            MailMessage(id: "a0", from: MailContact(name: "Alice", address: "alice@example.com"), date: .now - 60, labels: binned),
+            MailMessage(id: "a1", from: MailContact(name: "Bob", address: "bob@example.com"), date: .now, labels: inbox),
+        ], in: "a")
+        let store = await opened(service, box)
+        store.open(try find("a", store))
+        #expect(store.replyTarget == nil)
+        await store.settle()
+        store.reply(to: try #require(store.replyTarget), all: false)
+        #expect(store.draft?.to == address)
+    }
+
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
         let service = ControlledService([thread("a", inbox, inbox, ["SENT"])])
         let store = await opened(service)

@@ -55,7 +55,7 @@ struct ThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            let newest = store.reading?.isOutdated == false ? store.reading?.messages?.last : nil
+            let newest = store.replyTarget
             ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar,
                         replyAll: newest.flatMap { last in store.canReplyAll(to: last) ? { store.reply(to: last, all: true) } : nil })
             if let last = newest {
