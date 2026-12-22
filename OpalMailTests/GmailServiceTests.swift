@@ -188,15 +188,90 @@ struct GmailServiceTests {
     @Test func sendingASavedDraftUsesItUp() async throws {
         let gmail = service { _ in .init() }
         try await gmail.send(Draft(to: "a@example.com", body: "x", savedID: "d"))
-        try await gmail.delete(Draft(savedID: "d"))
-        #expect(gmailCalls.map { "\($0.method) \($0.url.path())" } == ["POST /gmail/v1/users/me/drafts/send", "DELETE /gmail/v1/users/me/drafts/d"])
+        #expect(gmailCalls.map { "\($0.method) \($0.url.path())" } == ["POST /gmail/v1/users/me/drafts/send"])
         #expect(gmailCalls.first?.body.contains("\"id\":\"d\"") == true)
+    }
+
+    /// A draft as Gmail gives it, with the same words as plain text, HTML or both.
+    private func saved(text: String? = nil, html: String? = nil, headers: [String: String] = [:]) throws -> Draft {
+        let parts = [("text/plain", text), ("text/html", html)].compactMap { type, body in body.map { "{\"mimeType\":\"\(type)\",\"body\":{\"size\":\($0.utf8.count),\"data\":\"\(Data($0.utf8).base64URL)\"}}" } }
+        let list = headers.map { "{\"name\":\"\($0)\",\"value\":\"\($1)\"}" }
+        let message = "{\"id\":\"m\",\"payload\":{\"mimeType\":\"multipart/alternative\",\"headers\":[\(list.joined(separator: ","))],\"parts\":[\(parts.joined(separator: ","))]}}"
+        return try Draft(try JSONDecoder().decode(GmailMessage.self, from: Data(message.utf8)), savedID: "d", files: [], fetched: [:])
     }
 
     @Test(arguments: [("<div dir=\"ltr\">Hi<div>There</div></div>", false), ("<p>Hi <b>there</b></p>", false), ("<div style=\"position:fixed\">Hi</div>", true), ("<table><tr><td>Hi</td></tr></table>", true)])
     func formattingThatWouldBeLostIsMentioned(html: String, warns: Bool) throws {
-        let message = try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/html\",\"body\":{\"data\":\"\(Data(html.utf8).base64URL)\"}}}".utf8))
-        #expect((Draft(message, savedID: "d", files: [], fetched: [:]).warning != nil) == warns)
+        let draft = try saved(text: "Hi", html: html)
+        #expect((draft.warning != nil) == warns && draft.body.hasPrefix("Hi"))
+        // Someone who couldn't be read doesn't hide it, or lose formatting that could be kept.
+        let both = try saved(text: "Hi", html: html, headers: ["To": "someone"])
+        #expect(both.warning?.contains("Some people") == true && both.warning?.contains("formatting") == warns && both.rich == draft.rich)
+    }
+
+    /// Saving one of these would replace the words with nothing.
+    @Test func aDraftWhoseWordsCannotBeReadIsNotOpened() throws {
+        let table = "<table><tr><td>Important</td></tr></table>"
+        #expect(throws: MailError.draftUnreadable) { try saved(html: table) }
+        #expect(throws: MailError.draftUnreadable) { try saved(text: " \r\n", html: table) }
+        #expect(try saved(text: "", html: "<div>Only here</div>").body == "Only here")
+        #expect(try saved(html: "<div><br></div>").body.isEmpty && saved().body.isEmpty)
+        for payload in ["", ",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"size\":5}}", ",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"size\":5,\"data\":\"!\"}}"] {
+            let message = try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"m\"\(payload)}".utf8))
+            #expect(throws: MailError.badResponse) { try Draft(message, savedID: "d", files: [], fetched: [:]) }
+        }
+    }
+
+    @Test func aDraftKeepsWhoItIsFrom() throws {
+        #expect(try saved(text: "x", headers: ["From": "Side Work <work@example.com>"]).encoded.hasPrefix("From: \"Side Work\" <work@example.com>\r\n"))
+        #expect(try saved(text: "x", headers: ["From": "Caf\u{e9} <work@example.com>"]).encoded.hasPrefix("From: =?utf-8?B?Q2Fmw6k=?= <work@example.com>\r\n"))
+        #expect(!Draft(to: "a@example.com").encoded.contains("From:"))
+    }
+
+    /// Lists and opens drafts from what Gmail really sends, where a draft isn't among a conversation's emails.
+    @Test @MainActor func gmailDraftsOpenAndDelete() async throws {
+        let text = Data("Hello".utf8).base64URL
+        let store = MailStore(service: service { call in
+            let path = call.url.path()
+            if path.hasSuffix("/threads") { return .init(body: "{\"threads\":[{\"id\":\"t\",\"historyId\":\"1\"}]}") }
+            if path.hasSuffix("/threads/t") { return .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"a\",\"labelIds\":[\"INBOX\"]},{\"id\":\"m\",\"labelIds\":[\"DRAFT\"]}]}") }
+            if path.hasSuffix("/drafts") { return .init(body: "{\"drafts\":[{\"id\":\"d\",\"message\":{\"id\":\"m\"}}]}") }
+            if path.hasSuffix("/drafts/d"), call.method == "GET" { return .init(body: "{\"id\":\"d\",\"message\":{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"data\":\"\(text)\"}}}}") }
+            return .init()
+        }, address: "me@example.com")
+        store.show(.drafts)
+        await store.settle()
+        let row = try #require(store.threads.first)
+        store.open(row)
+        await eventually { store.draft != nil }
+        #expect(store.draft?.body == "Hello" && store.draft?.savedID == "d" && store.draft?.savedMessageID == "m")
+        store.draft = nil
+        store.deleteDraft(row)
+        await eventually { store.toast?.text == "Draft deleted" }
+        #expect(gmailCalls.contains { $0.method == "DELETE" && $0.url.path().hasSuffix("/drafts/d") })
+        await store.settle()
+    }
+
+    @Test(arguments: ["{\"id\":\"d\",\"message\":{\"id\":\"newer\"}}", nil])
+    func aDraftChangedElsewhereIsNeverReplaced(now: String?) async throws {
+        let gmail = service { call in call.method == "GET" ? now.map { .init(body: $0) } ?? .init(status: 404) : .init() }
+        var draft = Draft(to: "a@example.com", body: "x", savedID: "d")
+        draft.savedMessageID = "m"
+        await #expect(throws: MailError.draftChanged) { try await gmail.save(draft) }
+        await #expect(throws: MailError.draftChanged) { try await gmail.send(draft) }
+        #expect(gmailCalls.allSatisfy { $0.method == "GET" } && gmailCalls.count == 2)
+    }
+
+    /// The first try may be what changed it, or someone else may have. Either way it mustn't be replaced again.
+    @Test func savingLooksAgainBeforeTryingAgain() async throws {
+        let gmail = service { call in
+            if call.method == "PUT" { return .init(status: 503) }
+            return .init(body: "{\"id\":\"d\",\"message\":{\"id\":\"\(FakeServer.calls.contains { $0.method == "PUT" } ? "newer" : "m")\"}}")
+        }
+        var draft = Draft(body: "x", savedID: "d")
+        draft.savedMessageID = "m"
+        await #expect(throws: MailError.maybeSent) { try await gmail.save(draft) }
+        #expect(gmailCalls.map(\.method) == ["GET", "PUT", "GET"])
     }
 
     @Test func photoIsNotAskedForWithoutPermission() async {
@@ -363,6 +438,14 @@ struct GmailServiceTests {
         // The first account's email can no longer be sent by anyone.
         await #expect(throws: MailError.signInExpired) { try await old.send(Draft(to: "a@example.com")) }
         #expect(!FakeServer.calls.contains { $0.url.path().hasSuffix("/messages/send") })
+    }
+
+    @Test @MainActor func anUnfinishedEmailKeepsItsAccount() async throws {
+        let saved = MemoryStorage(me), session = Session(config: config, storage: saved.storage, network: google("other@example.com"))
+        let store = try #require(session.store)
+        store.draft = Draft(to: "a@example.com", body: "Long")
+        await #expect(throws: MailError.otherAccount("me@example.com")) { try await session.finish(request, code: "c", as: "me@example.com") }
+        #expect(session.store === store && store.draft?.body == "Long" && saved.saved == me)
     }
 
     @Test @MainActor func unknownAccountChangesNothing() async throws {

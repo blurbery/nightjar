@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Looks after the text being written, and connects it to Apple's Format panel.
 @MainActor @Observable
-final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewController.Delegate, UIAdaptivePresentationControllerDelegate {
+final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewController.Delegate, UITextPasteDelegate, UIAdaptivePresentationControllerDelegate {
     private(set) var isFocused = false
     /// While Apple's panel is open, in place of the keyboard.
     private(set) var isFormatting = false {
@@ -21,7 +21,10 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
 
     /// How much bigger or smaller than usual text is, from the person's text size.
     static var scale: Double { UIFontMetrics(forTextStyle: .body).scaledValue(for: RichText.bodySize) / RichText.bodySize }
-    static let plain: [NSAttributedString.Key: Any] = [.font: font(RichText.Style()), .foregroundColor: UIColor.label, .paragraphStyle: NSParagraphStyle.default]
+    /// Kept for the whole email. If the person changes their text size while writing, what is here already must not
+    /// be read back as bigger or smaller than it is.
+    @ObservationIgnored let scale = BodyEditor.scale
+    static var plain: [NSAttributedString.Key: Any] { [.font: font(RichText.Style(), scale: scale), .foregroundColor: UIColor.label, .paragraphStyle: NSParagraphStyle.default] }
 
     func attach(_ view: UITextView) { self.view = view }
     func focus() { view?.becomeFirstResponder() }
@@ -37,7 +40,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
     func textViewDidEndEditing(_ view: UITextView) { isFocused = false }
     func textViewDidChange(_ view: UITextView) {
         view.setNeedsDisplay()
-        changed(RichText(view.attributedText, scale: Self.scale))
+        changed(RichText(view.attributedText, scale: scale))
         showCursor()
     }
     func textViewDidChangeSelection(_ view: UITextView) { panel?.formattingDescriptor = descriptor }
@@ -60,6 +63,35 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         DispatchQueue.main.async { scroll.scrollRectToVisible(view.convert(view.caretRect(for: end), to: scroll).insetBy(dx: 0, dy: -12), animated: false) }
     }
 
+    // MARK: Pasting
+
+    func textPasteConfigurationSupporting(_ view: any UITextPasteConfigurationSupporting, combineItemAttributedStrings items: [NSAttributedString], for range: UITextRange) -> NSAttributedString {
+        let all = NSMutableAttributedString()
+        for item in items { all.append(item) }
+        return Self.sendable(all)
+    }
+
+    /// Shows what will really be sent: no pictures within the text, and a link's address beside its words.
+    static func sendable(_ pasted: NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        pasted.enumerateAttributes(in: NSRange(location: 0, length: pasted.length)) { look, range, _ in
+            if look[.attachment] != nil { return }
+            let part = NSMutableAttributedString(attributedString: pasted.attributedSubstring(from: range))
+            if let link = (look[.link] as? URL)?.absoluteString ?? look[.link] as? String {
+                part.removeAttribute(.link, range: NSRange(location: 0, length: part.length))
+                let address = link.hasPrefix("mailto:") ? String(link.dropFirst(7)) : link, words = part.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Links are often shown without their beginning or last slash.
+                if !words.isEmpty, !address.trimmingCharacters(in: ["/"]).hasSuffix(words.trimmingCharacters(in: ["/"])) {
+                    var plain = look
+                    plain[.link] = nil
+                    part.append(NSAttributedString(string: " (\(address))", attributes: plain))
+                }
+            }
+            result.append(part)
+        }
+        return result
+    }
+
     // MARK: Format panel
 
     func showFormat() {
@@ -73,7 +105,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
             .group([.component(.fontPicker, size.regular), .component(.fontPointSize, size.regular), .component(.listStyles, size.mini)]),
             .group([.component(.textAlignmentAndJustification, size.regular), .component(.textIndentation, size.regular)]),
         ])
-        configuration.formattingStyles = Heading.allCases.map { .init(styleKey: $0.rawValue, title: $0.title, attributes: [.font: Self.font($0.style)]) }
+        configuration.formattingStyles = Heading.allCases.map { .init(styleKey: $0.rawValue, title: $0.title, attributes: [.font: Self.font($0.style, scale: scale)]) }
         let panel = UITextFormattingViewController(configuration: configuration)
         panel.delegate = self
         panel.formattingDescriptor = descriptor
@@ -90,6 +122,8 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         }
         isFormatting = true
         view.becomeFirstResponder()
+        // From here the text view remembers, unless it couldn't take the cursor.
+        if view.isFirstResponder { nextLook = nil }
         panel.presentationController?.delegate = self
         top.present(panel, animated: true)
     }
@@ -104,7 +138,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         guard let view else { return nil }
         var found = view.selectedRange.length > 0 ? UITextFormattingViewController.FormattingDescriptor(string: view.attributedText, range: view.selectedRange)
             : .init(attributes: nextLook ?? view.typingAttributes)
-        if let font = found.fonts.first { found.formattingStyleKey = Heading.allCases.first { Self.font($0.style).pointSize == font.pointSize }?.rawValue }
+        if let font = found.fonts.first { found.formattingStyleKey = Heading.allCases.first { Self.font($0.style, scale: scale).pointSize == font.pointSize }?.rawValue }
         return found
     }
 
@@ -126,7 +160,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         case .formattingStyle(let key):
             guard let heading = Heading(rawValue: key), let view else { return }
             // A heading is a whole line.
-            change(in: (view.text as NSString).paragraphRange(for: view.selectedRange)) { $0[.font] = Self.font(heading.style) }
+            change(in: (view.text as NSString).paragraphRange(for: view.selectedRange)) { $0[.font] = Self.font(heading.style, scale: scale) }
         default: break
         }
         panel.formattingDescriptor = descriptor
@@ -152,7 +186,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
             return font.fontDescriptor.withSymbolicTraits(isOn ? traits.union(trait) : traits.subtracting(trait)).map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
         }
     }
-    private func refont(_ work: (UIFont) -> UIFont) { recolour { $0[.font] = work($0[.font] as? UIFont ?? Self.font(RichText.Style())) } }
+    private func refont(_ work: (UIFont) -> UIFont) { recolour { $0[.font] = work($0[.font] as? UIFont ?? Self.font(RichText.Style(), scale: scale)) } }
     private func recolour(_ work: (inout [NSAttributedString.Key: Any]) -> Void) { if let view { change(in: view.selectedRange, work) } }
     private func restyle(_ work: (NSMutableParagraphStyle) -> Void) {
         guard let view else { return }
@@ -179,8 +213,8 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         var next = nextLook ?? view.typingAttributes
         work(&next)
         view.typingAttributes = next
-        if !view.isFirstResponder { nextLook = next }
-        changed(RichText(view.attributedText, scale: Self.scale))
+        nextLook = view.isFirstResponder ? nil : next
+        changed(RichText(view.attributedText, scale: scale))
     }
 
     private func set(_ text: NSAttributedString, _ selection: NSRange) {
@@ -189,7 +223,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         view.undoManager?.registerUndo(withTarget: self) { editor in
             MainActor.assumeIsolated {
                 editor.set(old, oldSelection)
-                if let view = editor.view { editor.changed(RichText(view.attributedText, scale: Self.scale)) }
+                if let view = editor.view { editor.changed(RichText(view.attributedText, scale: editor.scale)) }
             }
         }
         view.attributedText = text
@@ -197,7 +231,7 @@ final class BodyEditor: NSObject, UITextViewDelegate, UITextFormattingViewContro
         view.invalidateIntrinsicContentSize()
     }
 
-    fileprivate static func font(_ style: RichText.Style) -> UIFont {
+    fileprivate static func font(_ style: RichText.Style, scale: Double) -> UIFont {
         let size = style.size * scale
         let base = style.font.map { UIFontDescriptor(fontAttributes: [.family: $0]) } ?? UIFont.systemFont(ofSize: size).fontDescriptor
         let traits: UIFontDescriptor.SymbolicTraits = [style.isBold ? .traitBold : [], style.isItalic ? .traitItalic : []]
@@ -215,12 +249,13 @@ struct BodyField: UIViewRepresentable {
     func makeUIView(context: Context) -> BodyView {
         let view = BodyView()
         view.delegate = editor
+        view.pasteDelegate = editor
         view.isScrollEnabled = false
         view.allowsEditingTextAttributes = true
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
-        view.attributedText = start.attributed(scale: BodyEditor.scale)
+        view.attributedText = start.attributed(scale: editor.scale)
         view.typingAttributes = view.attributedText.length > 0 ? view.typingAttributes : BodyEditor.plain
         view.prompt.text = prompt
         view.accessibilityLabel = prompt
@@ -320,7 +355,7 @@ extension RichText {
             Self.paragraphStyle(style, list: .some(paragraph.list), indentBy: paragraph.indent)
             let runs = index < paragraphs.count - 1 ? paragraph.runs + [Run(text: "\n", style: paragraph.runs.last?.style ?? Style())] : paragraph.runs
             for run in runs {
-                var look: [NSAttributedString.Key: Any] = [.font: BodyEditor.font(run.style), .paragraphStyle: style, .foregroundColor: run.style.color.map { UIColor(red: CGFloat($0 >> 16) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) } ?? UIColor.label]
+                var look: [NSAttributedString.Key: Any] = [.font: BodyEditor.font(run.style, scale: scale), .paragraphStyle: style, .foregroundColor: run.style.color.map { UIColor(red: CGFloat($0 >> 16) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) } ?? UIColor.label]
                 if run.style.isUnderlined { look[.underlineStyle] = NSUnderlineStyle.single.rawValue }
                 if run.style.isStruck { look[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
                 result.append(NSAttributedString(string: run.text, attributes: look))

@@ -122,7 +122,12 @@ actor ControlledService: MailService {
         if let draftError { throw draftError }
         saved.append(draft)
     }
-    func delete(_ draft: Draft) { deleted.append(draft.savedID ?? ""); threads.removeAll { $0.messages.contains { "saved-\($0.id)" == draft.savedID } } }
+    func deleteDraft(messageID: String) -> Bool {
+        guard threads.contains(where: { $0.drafts.contains(messageID) }) else { return false }
+        deleted.append(messageID)
+        threads.removeAll { $0.drafts.contains(messageID) }
+        return true
+    }
 }
 
 @MainActor
@@ -131,7 +136,8 @@ struct MailStoreTests {
     private var unread: Set<String> { inbox.union(["UNREAD"]) }
 
     private func thread(_ id: String, _ labels: Set<String>..., at date: Date = .now) -> MailThread {
-        MailThread(id: id, sender: id, subject: id, snippet: "", date: date, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
+        MailThread(id: id, sender: id, subject: id, snippet: "", date: date, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) },
+                   drafts: labels.enumerated().filter { $1.contains("DRAFT") }.map { "\(id)\($0.offset)" })
     }
     private func opened(_ service: any MailService, _ mailbox: Mailbox = .primary) async -> MailStore {
         let store = MailStore(service: service, retryDelay: .seconds(600))
@@ -1116,10 +1122,27 @@ struct MailStoreTests {
         store.deleteDraft(try find("d", store))
         await eventually { store.toast?.text == "Draft deleted" }
         await eventually { ids(store) == ["e"] }
-        #expect(await service.deleted == ["saved-d0"])
+        #expect(await service.deleted == ["d0"])
         store.toggleSelection(try find("e", store))
         #expect(!store.isSelecting)
         await store.settle()
+    }
+
+    /// The question was about the draft on screen then, not whatever has replaced it since.
+    @Test func deletingADraftSparesANewerVersion() async throws {
+        let service = ControlledService([thread("d", ["DRAFT"])])
+        let store = await opened(service, .drafts), asked = try find("d", store)
+        var newer = asked
+        newer.messages = [MessageRef(id: "new", labels: ["DRAFT"])]
+        newer.drafts = ["new"]
+        await service.setThreads([newer])
+        await store.refresh()
+        await store.settle()
+        store.deleteDraft(asked)
+        await eventually { store.toast?.text == "This draft has changed or gone" }
+        await store.settle()
+        let deleted = await service.deleted, left = await service.threads
+        #expect(deleted.isEmpty && left == [newer])
     }
 
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {

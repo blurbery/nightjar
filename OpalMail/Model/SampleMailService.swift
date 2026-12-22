@@ -81,12 +81,12 @@ actor SampleMailService: MailService {
 
     /// Nothing leaves the device: the email just appears in the sample Sent folder.
     func send(_ draft: Draft) {
-        delete(draft)
+        remove(draft.savedID)
         add(draft, id: draft.id.uuidString, as: GmailLabel.sent)
     }
 
     func save(_ draft: Draft) {
-        delete(draft)
+        remove(draft.savedID)
         var saved = draft
         let id = draft.savedID ?? draft.id.uuidString
         saved.savedID = id
@@ -98,8 +98,13 @@ actor SampleMailService: MailService {
 
     func draft(messageID: String) -> Draft? { drafts[messageID] }
 
-    func delete(_ draft: Draft) {
-        guard let id = draft.savedID else { return }
+    func deleteDraft(messageID: String) -> Bool {
+        defer { remove(messageID) }
+        return drafts[messageID] != nil
+    }
+
+    private func remove(_ id: String?) {
+        guard let id else { return }
         drafts[id] = nil
         threads.removeAll { $0.id == id }
     }
@@ -107,6 +112,6 @@ actor SampleMailService: MailService {
     private func add(_ draft: Draft, id: String, as label: String) {
         bodies[id] = draft.fullBody
         threads.insert(MailThread(id: id, sender: "To: \(draft.to)", subject: draft.subject.isEmpty ? MailThread.noSubject : draft.subject, snippet: draft.body, date: .now,
-                                  messages: [MessageRef(id: id, labels: [label])]), at: 0)
+                                  messages: [MessageRef(id: id, labels: [label])], drafts: label == GmailLabel.draft ? [id] : []), at: 0)
     }
 }

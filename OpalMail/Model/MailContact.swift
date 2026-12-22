@@ -42,6 +42,7 @@ struct MailContact: Hashable, Sendable {
                 inQuotes.toggle()
                 hasQuotes = true
             } else if inQuotes {
+                if address != nil { isComplete = false }
                 text.append(character)
             } else if inAngle {
                 if character == ">" { inAngle = false } else { address?.append(character) }
@@ -54,7 +55,10 @@ struct MailContact: Hashable, Sendable {
                     address = ""
                 case ",", ";": finish()
                 case ":": text = ""; hasQuotes = false // The name of a group, such as "Team: a@example.com;"
-                default: text.append(character)
+                default:
+                    // Words after an address, such as "Al <al@example.com> bo@example.com", may be someone else.
+                    if address != nil, !character.isWhitespace { isComplete = false }
+                    text.append(character)
                 }
             }
         }

@@ -111,7 +111,7 @@ A small bar sits above the keyboard:
 - **Format** (Aa) opens Apple's own Format panel: headings, bold, italic, underline, strikethrough, colour, font, size, lists, alignment and indents.
 - **Attach** (the paperclip) offers **Take photo or video**, **Photo library**, **Scan document**, **Scan text** and **Attach file**. Scanned pages become one PDF, and scanned text goes into the email.
 
-Photos are made smaller before they are sent, and lose the place they were taken and other camera details. Files you attach are sent exactly as they are. One email holds about 18 MB, because Gmail's limit is 25 MB and files grow on the way.
+Photos are made smaller before they are sent, and lose the place they were taken and other camera details. Moving GIFs keep moving and lose any hidden details. Files you attach are sent exactly as they are. One email holds about 18 MB, because Gmail's limit is 25 MB and files grow on the way.
 
 When replying, the original email appears in a block below your text and is included when sent. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top so you can check **To** and **Cc** before sending.
 
@@ -119,7 +119,11 @@ When replying, the original email appears in a block below your text and is incl
 
 If you tap **Close** after writing something, you can choose **Save draft**, **Discard** or **Keep writing**. Tap a draft in **Drafts** to carry on, then send it or save your changes. Swipe left on a draft to delete it. Deleted drafts can't be brought back.
 
-A draft begun in another app can have formatting Opal Mail can't keep. It tells you so before you change it.
+A draft can only keep full email addresses. If one is unfinished, Opal Mail asks before leaving it out.
+
+If you change, send or delete a draft somewhere else while it is open here, Opal Mail doesn't replace the other version. You can save or send yours as a separate email.
+
+A draft begun in another app can have formatting Opal Mail can't keep. It tells you so before you change it. If it can't read the words at all, it leaves the draft alone and asks you to open it in Gmail.
 
 If your connection drops while sending, Opal Mail does not retry automatically and warns you to check **Sent** so the email is not sent twice.
 

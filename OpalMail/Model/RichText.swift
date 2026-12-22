@@ -84,10 +84,10 @@ struct RichText: Hashable, Sendable {
         }.joined()
     }
 
-    /// Runs of spaces would become one, so all but the last are made to stay.
+    /// Runs of spaces would become one, so all but the last are made to stay. At the end, every one is.
     private static func escaped(_ text: String) -> String {
-        text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;").replacing("\t", with: "    ")
-            .replacing(/\ {2,}|^\ |\ $/) { String(repeating: "&nbsp;", count: max(1, $0.0.count - 1)) + ($0.0.count > 1 ? " " : "") }
+        let text = text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;").replacing("\t", with: "    "), end = text.endIndex
+        return text.replacing(/\ {2,}|^\ |\ $/) { $0.0.count == 1 || $0.0.endIndex == end ? String(repeating: "&nbsp;", count: $0.0.count) : String(repeating: "&nbsp;", count: $0.0.count - 1) + " " }
     }
 
     /// Reads back formatting this can keep. Returns nil if there is anything else, so nothing is lost without saying so.
@@ -108,7 +108,8 @@ struct RichText: Hashable, Sendable {
             hasText = false
         }
         func add(_ text: Substring) {
-            var words = String(text.replacing(/[ \t\r\n]+/, with: " ")).unescapingHTML
+            // Spaces that were made to stay are told apart from ordinary ones until the paragraph is finished.
+            var words = String(text.replacing(/[ \t\r\n]+/, with: " ").replacing("&nbsp;", with: "\u{a0}")).unescapingHTML
             if !hasText || current.runs.last?.text.hasSuffix(" ") == true { words = String(words.drop { $0 == " " }) }
             guard !words.isEmpty else { return }
             hasText = true

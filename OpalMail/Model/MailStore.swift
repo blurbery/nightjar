@@ -881,9 +881,9 @@ final class MailStore {
 
     // MARK: Drafts
 
-    /// Opens a saved draft to carry on writing.
+    /// Opens a saved draft to carry on writing. A conversation can hold more than one, and the list shows the newest.
     private func openDraft(_ thread: MailThread) {
-        guard openingDraft == nil, draft == nil, let id = draftMessage(thread) else { return }
+        guard openingDraft == nil, draft == nil, let id = thread.drafts.last else { return }
         openingDraft = thread.id
         Task { [service] in
             defer { openingDraft = nil }
@@ -898,9 +898,6 @@ final class MailStore {
         }
     }
 
-    /// A conversation can hold more than one. The list shows the newest.
-    private func draftMessage(_ thread: MailThread) -> String? { base.first { $0.thread.id == thread.id }?.thread.messages.last { $0.has(GmailLabel.draft) }?.id }
-
     func save(_ draft: Draft) async throws {
         guard !isStopped else { throw MailError.signInExpired }
         do { try await service.save(draft) } catch {
@@ -913,11 +910,11 @@ final class MailStore {
 
     /// Asks first, because a deleted draft can't be brought back.
     func deleteDraft(_ thread: MailThread) {
-        guard let id = draftMessage(thread) else { return }
+        guard let id = thread.drafts.last else { return }
         Task { [service] in
             do {
-                if let found = try await service.draft(messageID: id) { try await service.delete(found) }
-                show(Toast(text: "Draft deleted"))
+                // Only the one that was asked about, never a newer version of it.
+                show(Toast(text: try await service.deleteDraft(messageID: id) ? "Draft deleted" : "This draft has changed or gone"))
             } catch { report(error) }
             await refresh()
         }

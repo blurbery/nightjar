@@ -107,31 +107,54 @@ struct GmailService: MailService {
     }
 
     func send(_ draft: Draft) async throws {
+        try await checkUnchanged(draft)
         _ = try await post(draft, to: draft.savedID == nil ? "messages/send" : "drafts/send", method: "POST", isRepeatable: false)
     }
 
     /// Replacing a saved draft twice leaves one draft, but making a new one twice would leave two.
     func save(_ draft: Draft) async throws {
-        if let id = draft.savedID { _ = try await post(draft, to: "drafts/\(id)", method: "PUT", isRepeatable: true) }
-        else { _ = try await post(draft, to: "drafts", method: "POST", isRepeatable: false) }
+        guard let id = draft.savedID else { return _ = try await post(draft, to: "drafts", method: "POST", isRepeatable: false) }
+        for tries in 0... {
+            // Every time, because it could be edited somewhere else between one try and the next.
+            do { try await checkUnchanged(draft) } catch MailError.draftChanged where tries > 0 { throw MailError.maybeSent }
+            do { return _ = try await post(draft, to: "drafts/\(id)", method: "PUT", isRepeatable: false) }
+            catch MailError.maybeSent where tries < 2 { try await Task.sleep(for: retryDelay * (1 << tries)) }
+        }
     }
 
-    func delete(_ draft: Draft) async throws {
-        guard let id = draft.savedID else { return }
+    /// Gmail replaces, sends or deletes whatever a draft holds now. It gets a new message each time it is saved, so a
+    /// different one means someone's newer words would be lost.
+    private func checkUnchanged(_ draft: Draft) async throws {
+        guard let id = draft.savedID, let opened = draft.savedMessageID else { return }
+        do {
+            guard try await get(SavedDraft.self, "drafts/\(id)", [.init(name: "format", value: "minimal")]).message?.id == opened else { throw MailError.draftChanged }
+        } catch MailError.server(404) { throw MailError.draftChanged }
+    }
+
+    func deleteDraft(messageID: String) async throws -> Bool {
+        guard let id = try await savedDraft(messageID) else { return false }
         do { _ = try await request("drafts/\(id)", method: "DELETE") }
         catch MailError.server(404), MailError.refusedAfterTrying(404) {}
+        return true
     }
 
-    func draft(messageID: String) async throws -> Draft? {
-        struct Item: Decodable { let id: String, message: GmailMessage? }
-        struct List: Decodable { let drafts: [Item]?, nextPageToken: String? }
+    private struct SavedDraft: Decodable { let id: String?, message: GmailMessage? }
+
+    /// Gmail's ID for the draft that holds this message now, if any does.
+    private func savedDraft(_ messageID: String) async throws -> String? {
+        struct List: Decodable { let drafts: [SavedDraft]?, nextPageToken: String? }
         var token: String?, found: String?
         repeat {
             let list = try await get(List.self, "drafts", [.init(name: "maxResults", value: "500")] + (token.map { [.init(name: "pageToken", value: $0)] } ?? []))
             found = list.drafts?.first { $0.message?.id == messageID }?.id
             token = list.nextPageToken
         } while found == nil && token != nil
-        guard let found, let message = try await get(Item.self, "drafts/\(found)", [.init(name: "format", value: "full")]).message else { return nil }
+        return found
+    }
+
+    func draft(messageID: String) async throws -> Draft? {
+        guard let found = try await savedDraft(messageID),
+              let message = try await get(SavedDraft.self, "drafts/\(found)", [.init(name: "format", value: "full")]).message, message.id == messageID else { return nil }
         func body(_ id: String) async throws -> Data {
             guard let data = try await get(AttachmentBody.self, "messages/\(message.id)/attachments/\(id)").data.flatMap(Data.init(base64URL:)) else { throw MailError.badResponse }
             return data
@@ -139,7 +162,7 @@ struct GmailService: MailService {
         // All of it or nothing: saving a draft with a piece missing would lose that piece.
         var fetched: [String: Data] = [:], files: [DraftFile] = []
         for id in message.payload?.missingBodyIDs ?? [] { fetched[id] = try await body(id) }
-        for part in message.payload?.files ?? [] {
+        for part in message.payload?.filesOfDraft ?? [] {
             let data: Data
             if let id = part.body?.attachmentId { data = try await body(id) }
             else if let inline = part.body?.data.flatMap(Data.init(base64URL:)) { data = inline }
@@ -147,7 +170,7 @@ struct GmailService: MailService {
             let name = (part.filename ?? "").isEmpty ? "Attachment" : part.filename ?? ""
             files.append(DraftFile(name: name, type: part.mimeType ?? "application/octet-stream", data: data, preview: DraftFile.preview(data)))
         }
-        return Draft(message, savedID: found, files: files, fetched: fetched)
+        return try Draft(message, savedID: found, files: files, fetched: fetched)
     }
 
     /// Hands Gmail a written email, to send or to keep.

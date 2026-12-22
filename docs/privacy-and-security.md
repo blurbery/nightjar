@@ -29,7 +29,7 @@ When you sign in, Opal Mail requests two Google scopes:
 
 - **Photo library**: Apple's picker runs outside the app, so Opal Mail sees only the photos you choose and never asks for access to the rest.
 - **Camera and microphone**: asked for only when you take a photo or video, or scan. A video's temporary file is deleted once it is added.
-- **Location**: photos from the library or camera are made again without their location and other camera details. Files added with **Attach file**, and videos, are sent as they are, so they can still include a location.
+- **Location**: photos from the library or camera, moving GIFs included, are made again without their location and other hidden details. Files added with **Attach file**, and videos, are sent as they are, so they can still include a location.
 
 ## How HTML emails, links and replies are protected
 
