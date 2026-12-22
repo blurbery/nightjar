@@ -107,7 +107,16 @@ struct GmailService: MailService {
     }
 
     func send(_ draft: Draft) async throws {
-        struct Message: Encodable { let raw: String, threadId: String? }
+        struct Message: Encodable { var raw: String?, threadId: String? }
+        if !draft.files.isEmpty {
+            // Sent as it is, not wrapped in JSON, which would make it a third bigger again.
+            let edge = "opal-\(UUID().uuidString)"
+            var body = Data("--\(edge)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
+            body += try JSONEncoder().encode(Message(threadId: draft.threadID))
+            body += Data("\r\n--\(edge)\r\nContent-Type: message/rfc822\r\n\r\n\(draft.encoded)\r\n--\(edge)--\r\n".utf8)
+            _ = try await request("messages/send", method: "POST", query: [.init(name: "uploadType", value: "multipart")], body: body, isRepeatable: false, upload: "multipart/related; boundary=\(edge)")
+            return
+        }
         let body = try JSONEncoder().encode(Message(raw: Data(draft.encoded.utf8).base64URL, threadId: draft.threadID))
         _ = try await request("messages/send", method: "POST", body: body, isRepeatable: false)
     }
@@ -168,8 +177,9 @@ struct GmailService: MailService {
         return parts.url!
     }
 
-    /// `isRepeatable` is false for sending, where trying twice could send two emails.
-    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true) async throws -> Data {
+    /// `isRepeatable` is false for sending, where trying twice could send two emails. `upload` is the kind of a body
+    /// that goes to Gmail's separate address for files.
+    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true, upload: String? = nil) async throws -> Data {
         var token = try await auth.accessToken()
         var retriedSignIn = false, waits = 0
         /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
@@ -184,11 +194,13 @@ struct GmailService: MailService {
         }
         while true {
             try Task.checkCancellation()
-            var request = URLRequest(url: Self.url(path, query))
+            var url = Self.url(path, query)
+            if upload != nil { url = URL(string: url.absoluteString.replacing("/gmail/v1/", with: "/upload/gmail/v1/", maxReplacements: 1))! }
+            var request = URLRequest(url: url)
             request.httpMethod = method
             request.httpBody = body
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+            if body != nil { request.setValue(upload ?? "application/json", forHTTPHeaderField: "Content-Type") }
             let data: Data, response: URLResponse
             do { (data, response) = try await session.data(for: request) }
             catch let error as URLError where error.neverConnected { throw failure(.offline) }

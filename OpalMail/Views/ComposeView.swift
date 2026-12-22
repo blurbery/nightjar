@@ -1,5 +1,7 @@
 import AuthenticationServices
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ComposeView: View {
     let store: MailStore
@@ -15,6 +17,11 @@ struct ComposeView: View {
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @State private var showsCc: Bool
     @State private var showsWholeQuote = false
+    @State private var picksPhotos = false
+    @State private var picksFiles = false
+    @State private var picked: [PhotosPickerItem] = []
+    /// Images still being fetched or made ready.
+    @State private var preparing = 0
     private enum Field { case to, cc, subject, body }
     private struct MailFailure { let title: String, text: String, needsSignIn: Bool }
 
@@ -38,6 +45,7 @@ struct ComposeView: View {
                     card
                     TextField(bodyPrompt, text: $draft.body, prompt: prompt(bodyPrompt), axis: .vertical)
                         .lineLimit((draft.isReply ? 3 : 8)...).focused($focus, equals: .body).padding(14)
+                    if !draft.files.isEmpty || preparing > 0 { images }
                     if !draft.quoted.isEmpty { quote }
                 }
                 .padding(.vertical, 16)
@@ -53,7 +61,15 @@ struct ComposeView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { if hasChanges { asksToDiscard = true } else { dismiss() } }.disabled(isSending) }
                 ToolbarItem(placement: .topBarPinnedTrailing) {
                     Button("Send", systemImage: isSending ? "ellipsis" : "paperplane.fill") { send() }
-                        .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending)
+                        .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending || preparing > 0)
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Add images", systemImage: "photo.badge.plus") {
+                        Button("Photo library", systemImage: "photo.on.rectangle") { picksPhotos = true }
+                        Button("Files", systemImage: "folder") { picksFiles = true }
+                    }
+                    .disabled(isSending)
                 }
             }
         }
@@ -63,12 +79,71 @@ struct ComposeView: View {
                 isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } })
         // The keyboard would cover the middle of the page.
         .onChange(of: asksToDiscard || failure != nil) { if asksToDiscard || failure != nil { focus = nil } }
+        // Apple's own picker runs outside the app, so it sees only what is chosen and needs no permission.
+        .photosPicker(isPresented: $picksPhotos, selection: $picked, maxSelectionCount: 20, matching: .images)
+        .onChange(of: picked) {
+            guard !picked.isEmpty else { return }
+            let first = draft.files.count + preparing + 1
+            add(picked.enumerated().map { index, item in ("Photo \(first + index)", { try? await item.loadTransferable(type: Data.self) }) })
+            picked = []
+        }
+        .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            add((try? result.get())?.map { url in (url.lastPathComponent, {
+                let isOpen = url.startAccessingSecurityScopedResource()
+                defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }) } ?? [])
+        }
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
         .onAppear { focus = draft.isReply && !draft.to.isEmpty ? .body : .to }
     }
 
-    private var hasChanges: Bool { draft.to + draft.cc + draft.subject + draft.body != original }
+    /// Adds images in the order they were chosen, once each is ready.
+    private func add(_ items: [(name: String, load: @Sendable () async -> Data?)]) {
+        guard !items.isEmpty else { return }
+        preparing += items.count
+        Task {
+            var failed = 0, tooBig = false
+            for item in items {
+                let file = await Self.prepare(item.name, item.load)
+                preparing -= 1
+                guard let file else { failed += 1; continue }
+                if draft.files.reduce(file.data.count, { $0 + $1.data.count }) > DraftFile.limit { tooBig = true } else { draft.files.append(file) }
+            }
+            if tooBig { failure = MailFailure(title: "Too much for one email", text: "Gmail takes emails up to 25 MB, so some images weren't added.", needsSignIn: false) }
+            else if failed > 0 { failure = MailFailure(title: failed == 1 ? "Couldn't add an image" : "Couldn't add \(failed) images", text: "Check that you're online if they're kept in iCloud, then try again.", needsSignIn: false) }
+        }
+    }
+
+    @concurrent private static func prepare(_ name: String, _ load: @Sendable () async -> Data?) async -> DraftFile? {
+        guard let data = await load() else { return nil }
+        return DraftFile.image(data, name: name)
+    }
+
+    private var images: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(draft.files) { file in
+                    Group { if let image = file.preview.flatMap(UIImage.init) { Image(uiImage: image).resizable().scaledToFill() } else { Color.opalRaised } }
+                        .frame(width: 92, height: 92).clipShape(.rect(cornerRadius: 14))
+                        .overlay(alignment: .topTrailing) {
+                            Button { withAnimation(.snappy) { draft.files.removeAll { $0.id == file.id } } } label: {
+                                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: .circle).frame(width: 44, height: 44, alignment: .topTrailing).padding(5).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain).accessibilityLabel("Remove \(file.name)")
+                        }
+                        .accessibilityElement(children: .contain).accessibilityLabel(file.name)
+                }
+                if preparing > 0 { ProgressView().frame(width: 92, height: 92).background(Color.opalCard, in: .rect(cornerRadius: 14)).accessibilityLabel("Adding images") }
+            }
+            .padding(.horizontal, 14)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.bottom, 14)
+    }
+
+    private var hasChanges: Bool { !draft.files.isEmpty || preparing > 0 || draft.to + draft.cc + draft.subject + draft.body != original }
 
     private var title: String { draft.isReply ? "Reply" : "New email" }
     private var bodyPrompt: String { draft.isReply ? "Write your reply" : "Write your email" }

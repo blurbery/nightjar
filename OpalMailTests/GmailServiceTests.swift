@@ -139,6 +139,18 @@ struct GmailServiceTests {
         #expect(page.threads.map(\.id) == ["t"])
     }
 
+    @Test func anEmailWithImagesIsUploadedOnce() async throws {
+        let gmail = service { _ in .init(status: 503) }
+        var draft = Draft(to: "a@example.com", subject: "Hi", body: "Look")
+        draft.threadID = "t"
+        draft.files = [DraftFile(name: "a.jpg", type: "image/jpeg", data: Data([1, 2, 3]))]
+        await #expect(throws: MailError.maybeSent) { try await gmail.send(draft) }
+        #expect(gmailCalls.count == 1)
+        let call = try #require(gmailCalls.first)
+        #expect(call.url.absoluteString == "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart")
+        #expect(call.body.contains("{\"threadId\":\"t\"}") && call.body.contains("Content-Type: message/rfc822\r\n\r\nTo: a@example.com"))
+    }
+
     @Test func photoIsNotAskedForWithoutPermission() async {
         let gmail = service { _ in .init(body: "{}") }
         for _ in 0..<3 { #expect(await gmail.photo() == nil) }

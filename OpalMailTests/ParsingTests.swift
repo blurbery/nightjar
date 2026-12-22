@@ -1,5 +1,7 @@
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import OpalMail
 
 struct ContactTests {
@@ -183,6 +185,49 @@ struct AddressEntryTests {
     func addressesFinishAsYouType(typed: String, done: [String], rest: String) {
         let result = AddressEntry.split(typed)
         #expect(result.done == done && result.rest == rest)
+    }
+}
+
+struct DraftFileTests {
+    /// A photo as a camera makes it, with where it was taken.
+    private func photo(_ width: Int, _ height: Int, clear: Bool = false) throws -> Data {
+        let info = clear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info.rawValue))
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: clear ? 0.5 : 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let data = NSMutableData(), type = clear ? UTType.png : .jpeg
+        let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 33.8, kCGImagePropertyGPSLatitudeRef: "S"]] as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+    private func properties(_ data: Data) throws -> [CFString: Any] {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
+
+    @Test func photosLoseTheirLocationAndExtraSize() throws {
+        let original = try photo(4000, 3000)
+        #expect(try properties(original)[kCGImagePropertyGPSDictionary] != nil)
+        let file = try #require(DraftFile.image(original, name: "IMG_1.HEIC")), found = try properties(file.data)
+        #expect(file.name == "IMG_1.jpg" && file.type == "image/jpeg" && file.preview != nil)
+        #expect(found[kCGImagePropertyGPSDictionary] == nil)
+        #expect(found[kCGImagePropertyPixelWidth] as? Int == 2560)
+        #expect(DraftFile.image(try photo(40, 30, clear: true), name: "logo.png")?.type == "image/png")
+        #expect(DraftFile.image(Data("not an image".utf8), name: "x.jpg") == nil)
+    }
+
+    @Test func imagesTravelBesideTheText() throws {
+        var draft = Draft(to: "a@example.com", subject: "Hi", body: "Look")
+        draft.files = [DraftFile(name: "caf\u{e9} \"1\"\r\nX: y.jpg", type: "image/jpeg", data: Data([1, 2, 3]))]
+        let text = draft.encoded, edge = "opal-\(draft.id.uuidString)"
+        let parts = text.components(separatedBy: "\r\n--\(edge)")
+        #expect(parts.count == 4 && parts[3] == "--\r\n")
+        #expect(parts[0].contains("Content-Type: multipart/mixed; boundary=\"\(edge)\""))
+        #expect(parts[1].hasSuffix("\r\n\r\n" + Data("Look".utf8).base64EncodedString()))
+        #expect(parts[2].hasSuffix("\r\n\r\nAQID"))
+        #expect(parts[2].contains("filename=\"caf_ _1_ X: y.jpg\"; filename*=UTF-8''caf%C3%A9%20%221%22%20X%3A%20y.jpg\r\n"))
+        #expect(!parts[2].contains("\r\nX: y"))
     }
 }
 

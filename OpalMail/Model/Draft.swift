@@ -7,6 +7,7 @@ struct Draft: Identifiable, Sendable {
     var cc = ""
     var subject = ""
     var body = ""
+    var files: [DraftFile] = []
     /// The email being answered, added below the reply when it is sent.
     var quoted = ""
     /// Something to check before sending.
@@ -31,9 +32,24 @@ struct Draft: Identifiable, Sendable {
         lines.append("Subject: \(Self.header(subject))")
         if let inReplyTo { lines.append("In-Reply-To: \(Self.oneLine(inReplyTo))") }
         if let references { lines.append("References: \(Self.oneLine(references))") }
-        lines += ["MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "",
-                  Data(fullBody.utf8).base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])]
-        return lines.joined(separator: "\r\n")
+        lines.append("MIME-Version: 1.0")
+        let text = ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", Self.base64(Data(fullBody.utf8))]
+        guard !files.isEmpty else { return (lines + text).joined(separator: "\r\n") }
+        let edge = "opal-\(id.uuidString)"
+        lines += ["Content-Type: multipart/mixed; boundary=\"\(edge)\"", "", "--\(edge)"] + text
+        for file in files {
+            lines += ["--\(edge)", "Content-Type: \(file.type)", "Content-Disposition: attachment; \(Self.fileName(file.name))", "Content-Transfer-Encoding: base64", "", Self.base64(file.data)]
+        }
+        return (lines + ["--\(edge)--", ""]).joined(separator: "\r\n")
+    }
+
+    private static func base64(_ data: Data) -> String { data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed]) }
+
+    /// The name twice: simply for older apps, and in full for any language.
+    private static func fileName(_ name: String) -> String {
+        let name = oneLine(name), simple = String(name.map { $0.isASCII && !"\"\\".contains($0) ? $0 : "_" })
+        let full = name.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")) ?? simple
+        return "filename=\"\(simple)\"" + (simple == name ? "" : "; filename*=UTF-8''\(full)")
     }
 
     /// Line breaks in a header could smuggle in extra headers.
