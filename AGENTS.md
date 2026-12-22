@@ -15,6 +15,25 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
 - `project.yml` generates the Xcode project: run `xcodegen generate` after
   adding or moving files.
 
+## No regressions
+
+A pull request must not break anything that works. A fix can cause the next bug,
+so it gets the same checks as a feature. Before calling any change done:
+
+1. Read the whole diff, then everything that calls or relies on what changed.
+2. Try to break it: offline, a lost or refused answer, a slow reply arriving
+   late, tapping twice, undo, switching views or folding midway, empty and very
+   long lists. Fix what you find and check again.
+3. Every bug fix has a test that fails without the fix. Run it against the old
+   code to be sure. If a test isn't possible, say why in the pull request.
+4. Run the whole test suite on the final commit, not only the new tests. Never
+   delete, skip or loosen a test to make it pass.
+5. Try the change in the app, along with the features next to it. Check the
+   closed and open Duo, light and dark, if people can see it.
+6. After a review, check the fixes as carefully as the first version, and run
+   steps 1 to 5 again.
+7. Say plainly what wasn't checked. Don't merge with a failing check.
+
 ## Private notes
 
 The owner's main checkout has a `private/BRIEF.md` that Git ignores, with the
@@ -28,6 +47,11 @@ checkout (`git worktree list`). Never copy it into a tracked file.
 - Flag any way an email could be lost, hidden, sent twice, or changed in Gmail without the person asking. Undo must
   reverse only what really changed, and lists must show a change at once without a refresh.
 - Loading or prefetching must never mark an email read.
+
+### Regressions
+
+- Flag anything that worked before and would now behave differently without the pull request saying so, any bug fix
+  without a test that fails on the old code, and any test that was removed or loosened.
 
 ### Privacy and security
 
