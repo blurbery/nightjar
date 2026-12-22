@@ -54,24 +54,21 @@ struct AttachmentNameTests {
     ])
     func webContentIsNeverShown(name: String, type: String) {
         let file = MailAttachment(name: name, size: 1, type: type)
-        #expect(file.opening == .webContent && file.media == nil && !file.canShow(Data("x".utf8)))
+        #expect(file.opening == .webContent && file.media == nil)
     }
 
-    @Test(arguments: [("a.zip", "application/zip"), ("a.eml", "message/rfc822"), ("a.vcf", "text/x-vcard"), ("a.ics", "text/calendar"), ("a.pdf", "application/zip"), ("a.zip", "application/pdf"), ("a", "application/octet-stream"), ("a.exe", "application/octet-stream")])
+    @Test(arguments: [("a.zip", "application/zip"), ("a.eml", "message/rfc822"), ("a.vcf", "text/x-vcard"), ("a.ics", "text/calendar"), ("a.pdf", "application/zip"), ("a.zip", "application/pdf"), ("a", "application/octet-stream"), ("a.exe", "application/octet-stream"),
+                      ("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), ("a.xlsx", "application/octet-stream"), ("a.xls", "application/vnd.ms-excel"), ("a.pages", "application/octet-stream"), ("a.pdf", "application/msword"),
+                      ("a.jpg", "application/pdf"), ("a.pdf", "image/jpeg"), ("a.txt", "image/png")])
     func otherKindsAreOnlySaved(name: String, type: String) { #expect(MailAttachment(name: name, size: 1, type: type).opening == .unsupported) }
 
-    @Test(arguments: [("a.pdf", "application/pdf"), ("a.jpg", "image/jpeg"), ("a.HEIC", "application/octet-stream"), ("a.txt", "text/plain"), ("a.csv", "text/csv"), ("a.csv", "application/vnd.ms-excel"), ("a.mov", "video/quicktime"), ("a.mp3", "audio/mpeg"),
-                      ("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), ("a.xlsx", "application/octet-stream"), ("a", "application/pdf"), ("a.pdf", "application/x-download"), ("a.json", "application/json")])
+    @Test(arguments: [("a.pdf", "application/pdf"), ("a.jpg", "image/jpeg"), ("a.HEIC", "application/octet-stream"), ("a.txt", "text/plain"), ("a.csv", "text/csv"), ("a.csv", "application/vnd.ms-excel"), ("a.mov", "video/quicktime"), ("a.mp3", "audio/mpeg"), ("a.jpg", "image/png"), ("a.rtf", "text/rtf"),
+                      ("a", "application/pdf"), ("a.pdf", "application/x-download"), ("a.json", "application/json")])
     func ordinaryKindsAreShown(name: String, type: String) { #expect(MailAttachment(name: name, size: 1, type: type).opening == .here) }
-
-    @Test func aWebPageNamedAsASpreadsheetIsNotShown() {
-        let file = MailAttachment(name: "a.xls", size: 1, type: "application/vnd.ms-excel")
-        #expect(!file.canShow(Data("<html><img src=https://example.com/x>".utf8)) && file.canShow(Data([0xD0, 0xCF, 0x11, 0xE0, 1])) && file.canShow(Data("PK\u{3}\u{4}".utf8)))
-    }
 
     @Test func onlyPicturesAndVideosGoToPhotos() {
         #expect(MailAttachment(name: "a.jpg", size: 1, type: "image/jpeg").media == .photo && MailAttachment(name: "a.mp4", size: 1, type: "video/mp4").media == .video)
-        #expect(MailAttachment(name: "a.pdf", size: 1, type: "application/pdf").media == nil && MailAttachment(name: "a.jpg", size: 1, type: "application/pdf").media == .photo)
+        #expect(MailAttachment(name: "a.pdf", size: 1, type: "application/pdf").media == nil && MailAttachment(name: "a.jpg", size: 1, type: "application/pdf").media == nil)
         #expect(MailAttachment(name: "a.svg", size: 1, type: "image/svg+xml").media == nil)
     }
 
@@ -99,7 +96,8 @@ struct FileDecoderTests {
         }
     }
 
-    @Test(arguments: ["{\"size\":3,\"data\":\"AQID", "{\"size\":3}", "{}", "", "<html>", "{\"data\":\"A Q\"}", "{\"data\":\"AQIDB\"}", "{\"data\":null,\"size\":2}"])
+    @Test(arguments: ["{\"size\":3,\"data\":\"AQID", "{\"size\":3}", "{}", "", "<html>", "{\"data\":\"A Q\"}", "{\"data\":\"AQIDB\"}", "{\"data\":null,\"size\":2}",
+                      "{\"size\":3,\"data\":\"AQ==\"}", "{\"data\":\"AQ\",\"size\": 3}", "{\"data\":\"AQ==ID\"}", "{\"data\":\"AQ\\nID\"}"])
     func anythingLessThanTheWholeFileIsAnError(text: String) { #expect(throws: MailError.badResponse) { try decode(text, by: 4) } }
 
     @Test(arguments: ["{\"size\":0}", "{\"size\":0,\"data\":\"\"}", "{\"data\":\"\"}"])
@@ -236,10 +234,27 @@ struct ReceivedFilesTests {
         let (store, _, message, shelf) = try await opened()
         let same = [photo, MailAttachment(name: "a.jpg", size: 3, type: "image/jpeg", position: 5, attachmentID: "d"), page, MailAttachment(name: "x", size: 0, type: "message/rfc822", position: 6)]
         store.use(same, of: message, for: .files)
+        // The attached email isn't left out without saying so.
+        #expect(store.received.shown == nil && store.received.prompt?.title == "1 file can't be saved")
+        store.received.prompt?.choices.last?.action()
         await store.received.settle()
         #expect(store.received.shown?.urls.map(\.lastPathComponent) == ["a.jpg", "a 2.jpg", "a.html"])
         store.received.close(saved: true)
         #expect(store.toast?.text == "Saved to Files" && files(on: shelf).isEmpty)
+        store.stop()
+    }
+
+    @Test func askingForAFileThatCannotOpenStopsTheLastOne() async throws {
+        let (store, service, message, shelf) = try await opened()
+        await service.downloading.close()
+        store.use([photo], of: message, for: .open)
+        await service.downloading.waitForArrival()
+        store.use([page], of: message, for: .open)
+        #expect(store.received.prompt?.title == "Can't be opened here" && store.received.progress.isEmpty)
+        await service.downloading.open()
+        await store.received.settle()
+        await store.settle()
+        #expect(store.received.shown == nil && files(on: shelf).isEmpty)
         store.stop()
     }
 

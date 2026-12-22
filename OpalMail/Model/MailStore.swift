@@ -26,6 +26,8 @@ final class Reading {
     /// Emails to mark read once you've seen them: those unread when you opened the conversation, or that came
     /// in since. One you mark unread yourself is taken out, so it stays unread.
     @ObservationIgnored fileprivate var markWhenSeen: Set<String> = []
+    /// Whether "Mark as read when opened" was on when it was opened. Turning it on later is for what you open next.
+    @ObservationIgnored fileprivate var marksRead = true
     @ObservationIgnored fileprivate var fetching: Set<String> = []
     /// How tall each email was at each width, so it doesn't jump when it comes back.
     @ObservationIgnored var heights: [String: CGFloat] = [:]
@@ -69,6 +71,8 @@ final class MailStore {
     private(set) var selection: Set<String> = []
     /// Changes held back until Gmail can be reached again.
     private(set) var waitingChanges = 0
+    /// Every change Gmail hasn't confirmed, including those being sent right now. Signing out could lose any of them.
+    private(set) var unconfirmedChanges = 0
     var needsSignIn = false
     var searchText = ""
     var isSearching = false
@@ -180,7 +184,9 @@ final class MailStore {
     @ObservationIgnored private var baseCounts: [Mailbox: (count: UnreadCount, asOf: Int)] = [:]
     /// Every message's labels as Gmail last confirmed them, in any view.
     @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
-    @ObservationIgnored private var operations: [Operation] = []
+    @ObservationIgnored private var operations: [Operation] = [] {
+        didSet { if unconfirmedChanges != operations.count { unconfirmedChanges = operations.count } }
+    }
     /// Changes Gmail has confirmed, kept for a while because a reply requested earlier won't include them.
     @ObservationIgnored private var confirmed: [Confirmed] = []
     @ObservationIgnored private var confirmedCount = 0
@@ -670,6 +676,7 @@ final class MailStore {
         }
         reading = saved ?? Reading(threadID: thread.id)
         reading?.keptUnread = []
+        reading?.marksRead = settings.marksReadWhenOpened
         reading?.markWhenSeen = Set(thread.messages.filter { $0.has(GmailLabel.unread) }.map(\.id))
         readings[key] = reading
         recentReadings.removeAll { $0 == key }
@@ -875,7 +882,7 @@ final class MailStore {
         let unread = openThread.messages.filter { $0.has(GmailLabel.unread) && seen.contains($0.id) }
         reading.markWhenSeen.subtract(seen)
         // Still counted as seen, so turning the setting back on doesn't mark what you left unread.
-        guard settings.marksReadWhenOpened else { return }
+        guard reading.marksRead, settings.marksReadWhenOpened else { return }
         if !unread.isEmpty { enqueue(.change, [LabelEdit(messageIDs: Set(unread.map(\.id)), change: LabelChange(remove: [GmailLabel.unread]))]) }
     }
 

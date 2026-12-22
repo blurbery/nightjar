@@ -68,9 +68,9 @@ flowchart LR
 
 ## Attachments
 
-- `MailAttachment` ([MailAttachment.swift](../OpalMail/Model/MailAttachment.swift)) describes a file without its contents. It decides on `safeName`, on whether Quick Look may show it (`opening`, from its declared type and its ending, then `canShow(_:)` once the contents are known) and on whether it belongs in Photos (`media`).
+- `MailAttachment` ([MailAttachment.swift](../OpalMail/Model/MailAttachment.swift)) describes a file without its contents. It decides on `safeName`, on whether Quick Look may show it (`opening`, from its declared type and its ending) and on whether it belongs in Photos (`media`).
 - Gmail's attachment IDs change between fetches. `GmailService.attachment` uses the one it has, and if Gmail refuses it, loads the message again and finds the same file by `position`, name, type and size. It does that once.
-- `Download` and `FileDecoder` ([Download.swift](../OpalMail/Gmail/Download.swift)) decode Gmail's answer as it arrives, so a 25 MB file is held once and not as text as well. An answer that stops short is an error, never a shorter file. The usual rules for retrying and signing in again apply.
+- `Download` and `FileDecoder` ([Download.swift](../OpalMail/Gmail/Download.swift)) decode Gmail's answer as it arrives, so a 25 MB file is held once and not as text as well. An answer that stops short, or holds less than the size it gives, is an error, never a shorter file. The usual rules for retrying and signing in again apply.
 - `ReceivedFiles` ([ReceivedFiles.swift](../OpalMail/Model/ReceivedFiles.swift)) belongs to `MailStore`, so folding doesn't interrupt it. It runs one request at a time, and `cancel()` is called when the email is left or something else covers it.
 - `FileShelf` ([FileShelf.swift](../OpalMail/Model/FileShelf.swift)) is the only code that writes received files to disk. Each request has its own folder inside one that is cleared at launch, at sign-out and whenever a file is finished with.
 - `FilePresenter` ([FilePresenter.swift](../OpalMail/Views/FilePresenter.swift)) shows Quick Look, the export picker or the share sheet from outside the layouts, and reports when each has really gone.

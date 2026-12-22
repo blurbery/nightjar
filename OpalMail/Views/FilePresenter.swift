@@ -57,7 +57,7 @@ struct FilePresenter: UIViewControllerRepresentable {
                 let sheet = UIActivityViewController(activityItems: new.urls, applicationActivities: nil)
                 sheet.completionWithItemsHandler = { [weak self, weak sheet] activity, isDone, _, _ in
                     // Backing out of one app can return to the list of them.
-                    if !isDone, activity != nil, let sheet, sheet.presentingViewController != nil, !sheet.isBeingDismissed { return }
+                    if !isDone, activity != nil, let sheet, sheet.presentingViewController != nil, !sheet.isBeingDismissed { self?.waitForEnd(of: sheet, new.id); return }
                     self?.close(false)
                 }
                 // Where there is room it is a popover, which has to point at something.
@@ -65,6 +65,14 @@ struct FilePresenter: UIViewControllerRepresentable {
                 sheet.popoverPresentationController?.sourceRect = view.window.map { CGRect(x: $0.bounds.midX, y: $0.bounds.midY, width: 0, height: 0) } ?? .zero
                 sheet.popoverPresentationController?.permittedArrowDirections = []
                 return sheet
+            }
+        }
+
+        /// Swiping the list of apps away after backing out of one isn't always reported, and the file has to go.
+        private func waitForEnd(of sheet: UIViewController, _ id: UUID) {
+            Task { [weak self, weak sheet] in
+                while sheet?.presentingViewController != nil { try? await Task.sleep(for: .milliseconds(500)) }
+                if let self, shown?.id == id { close(false) }
             }
         }
 
