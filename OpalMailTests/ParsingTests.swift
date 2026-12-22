@@ -417,7 +417,7 @@ struct DateTests {
         #expect(try shown(0).hasPrefix("Today, "))
         #expect(try shown(1).hasPrefix(now.addingTimeInterval(-86_400).formatted(.dateTime.weekday(.abbreviated)) + ", "))
         #expect(try !shown(30).contains("2026") && shown(30).contains(", "))
-        #expect(try shown(400).contains("2025"))
+        #expect(try shown(400).contains("2025") && shown(400).hasSuffix(now.formatted(date: .omitted, time: .shortened)))
     }
 }
 
