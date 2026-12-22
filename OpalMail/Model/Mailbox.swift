@@ -1,0 +1,89 @@
+import Foundation
+
+enum Mailbox: Hashable, Sendable {
+    case primary, social, promotions, updates, starred, important
+    case inbox, forums, snoozed, sent, drafts, allMail, spam, bin
+    case label(UserLabel)
+
+    static let main: [Mailbox] = [.primary, .social, .promotions, .updates, .starred, .important]
+    static let folders: [Mailbox] = [.inbox, .forums, .snoozed, .sent, .drafts, .allMail, .spam, .bin]
+    static let movable: [Mailbox] = [.primary, .social, .promotions, .updates, .forums]
+
+    var title: String {
+        switch self {
+        case .primary: "Primary"
+        case .social: "Social"
+        case .promotions: "Promotions"
+        case .updates: "Updates"
+        case .starred: "Starred"
+        case .important: "Important"
+        case .inbox: "Whole inbox"
+        case .forums: "Forums"
+        case .snoozed: "Snoozed"
+        case .sent: "Sent"
+        case .drafts: "Drafts"
+        case .allMail: "All mail"
+        case .spam: "Spam"
+        case .bin: "Bin"
+        case .label(let label): label.name
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .primary: "tray"
+        case .social: "person.2"
+        case .promotions: "tag"
+        case .updates: "info.circle"
+        case .starred: "star"
+        case .important: "chevron.right.2"
+        case .inbox: "tray.2"
+        case .forums: "bubble.left.and.bubble.right"
+        case .snoozed: "clock"
+        case .sent: "paperplane"
+        case .drafts: "doc"
+        case .allMail: "archivebox"
+        case .spam: "exclamationmark.triangle"
+        case .bin: "trash"
+        case .label: "circle.fill"
+        }
+    }
+
+    /// The category label that places mail in this view, if it is a category.
+    var category: String? {
+        switch self {
+        case .primary: "CATEGORY_PERSONAL"
+        case .social: "CATEGORY_SOCIAL"
+        case .promotions: "CATEGORY_PROMOTIONS"
+        case .updates: "CATEGORY_UPDATES"
+        case .forums: "CATEGORY_FORUMS"
+        default: nil
+        }
+    }
+
+    /// Labels a message must have to appear here.
+    var labelIDs: [String] {
+        if let category { return [GmailLabel.inbox, category] }
+        switch self {
+        case .starred: return [GmailLabel.starred]
+        case .important: return [GmailLabel.inbox, GmailLabel.important]
+        case .inbox: return [GmailLabel.inbox]
+        case .sent: return [GmailLabel.sent]
+        case .drafts: return [GmailLabel.draft]
+        case .spam: return [GmailLabel.spam]
+        case .bin: return [GmailLabel.trash]
+        case .label(let label): return [label.id]
+        default: return []
+        }
+    }
+
+    var query: String? { self == .snoozed ? "in:snoozed" : nil }
+    var includesSpamAndBin: Bool { self == .spam || self == .bin }
+
+    func contains(_ thread: MailThread) -> Bool {
+        thread.messages.contains { message in
+            guard Set(labelIDs).isSubset(of: message.labels) else { return false }
+            return includesSpamAndBin || message.labels.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash])
+        }
+    }
+}

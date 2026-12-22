@@ -1,0 +1,74 @@
+import AuthenticationServices
+import SwiftUI
+
+@main
+struct OpalMailApp: App {
+    @State private var session = Session()
+
+    var body: some Scene {
+        WindowGroup {
+            if let store = session.store {
+                MailboxView(store: store, session: session)
+                    .id(ObjectIdentifier(store))
+            } else {
+                WelcomeView(session: session)
+            }
+        }
+    }
+}
+
+/// Who is signed in, if anyone.
+@MainActor @Observable
+final class Session {
+    private(set) var store: MailStore?
+    private(set) var isSample = false
+    private(set) var isSigningIn = false
+    var errorText: String?
+    @ObservationIgnored private var auth: GoogleAuth?
+
+    init() {
+        if ProcessInfo.processInfo.arguments.contains("-sampleMail") { openSample() }
+        else if let config = GoogleConfig.bundled, GoogleAuth.hasSavedSignIn { open(GoogleAuth(config: config)) }
+    }
+
+    func openSample() {
+        isSample = true
+        store = MailStore(service: SampleMailService())
+    }
+
+    private func open(_ auth: GoogleAuth) {
+        self.auth = auth
+        isSample = false
+        store = MailStore(service: GmailService(auth: auth))
+    }
+
+    func signIn(using browser: WebAuthenticationSession) async {
+        guard let config = GoogleConfig.bundled else {
+            errorText = "This build has no Google client ID yet. The README explains how to add one."
+            return
+        }
+        isSigningIn = true
+        defer { isSigningIn = false }
+        do {
+            let request = SignInRequest(config: config)
+            let callback = try await browser.authenticate(using: request.url, callback: .customScheme(config.redirectScheme), additionalHeaderFields: [:])
+            guard let code = request.code(from: callback) else {
+                errorText = "Google didn't finish the sign-in. Please try again."
+                return
+            }
+            let auth = GoogleAuth(config: config)
+            try await auth.finish(request, code: code)
+            open(auth)
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            return
+        } catch { errorText = error.localizedDescription }
+    }
+
+    func signOut() async {
+        let auth = auth
+        store = nil
+        self.auth = nil
+        if !isSample { await auth?.signOut() }
+        isSample = false
+    }
+}

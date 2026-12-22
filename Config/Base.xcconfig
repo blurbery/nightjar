@@ -1,0 +1,4 @@
+// Shared defaults. Your own values go in Local.xcconfig, which Git ignores.
+OPAL_GOOGLE_CLIENT_ID =
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

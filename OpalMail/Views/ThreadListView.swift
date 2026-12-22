@@ -1,0 +1,253 @@
+import SwiftUI
+
+struct ThreadListView: View {
+    let store: MailStore
+    let isWide: Bool
+    let openMenu: () -> Void
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @State private var searchText = ""
+    @State private var isSearching = false
+
+    /// Beside a dock the system already leaves a gap, so the page takes less of its own there to stay centred.
+    private var hasDock: Bool { !isWide && dockEdge != nil }
+    private var margin: CGFloat { hasDock ? 22 : 16 }
+    private var dockGap: CGFloat { hasDock ? 11 : 0 }
+
+    var body: some View {
+        List {
+            ForEach(store.threads) { thread in
+                ThreadRow(thread: thread, isChecked: store.selection.contains(thread.id), isOpen: isWide && !store.isSelecting && store.openThread?.id == thread.id,
+                          onStar: { store.toggleStar(thread) }, onCheck: { store.toggleSelection(thread) })
+                    .contentShape(.rect)
+                    .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
+                    .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
+                    .swipeActions(edge: .trailing) {
+                        Button("Bin", systemImage: "trash", role: .destructive) { store.bin([thread]) }
+                        Button("Archive", systemImage: "archivebox") { store.archive([thread]) }.tint(.accentColor)
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue)
+                    }
+                    .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in 49 }
+                    .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+                    .task { await store.loadMore(after: thread) }
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { await store.refresh() }
+        .overlay { ListStatus(store: store) }
+        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, searchText: $searchText, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil)) }
+        .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }
+        .navigationTitle(store.mailbox.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
+            if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil {
+                ToolbarItem(placement: .topBarLeading) { Text(store.mailbox.title).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+            if store.isSelecting && !isWide {
+                ToolbarItem(placement: .topBarTrailing) { Button("Stop selecting", systemImage: "xmark") { store.endSelecting() } }
+            }
+            if !isWide {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { Button("Profile and menu", systemImage: "person.crop.circle", action: openMenu) }
+                if store.isSelecting {
+                    if dockEdge != nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                    ActionItems(store: store, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)
+                } else {
+                    ToolbarItem(placement: .bottomBar) { Button("Search", systemImage: "magnifyingglass") { isSearching = true } }
+                    if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
+                    ComposeItem(store: store, placement: .bottomBar)
+                }
+            }
+        }
+        .modifier(SearchField(text: $searchText, isPresented: $isSearching, isOn: !isWide && isSearching))
+        .onSubmit(of: .search) { store.search(searchText) }
+        .onChange(of: searchText) { if searchText.isEmpty { store.search("") } }
+        .onChange(of: store.mailbox) { searchText = ""; isSearching = false }
+    }
+}
+
+/// The system search field, summoned by the search button on a closed Duo or iPhone.
+private struct SearchField: ViewModifier {
+    @Binding var text: String
+    @Binding var isPresented: Bool
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn { content.searchable(text: $text, isPresented: $isPresented, prompt: "Search all mail") } else { content }
+    }
+}
+
+private struct ListHeader: View {
+    let store: MailStore
+    @Binding var searchText: String
+    let margins: EdgeInsets
+    let isWide: Bool
+    let showsTitle: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if store.isSelecting {
+                HStack {
+                    Button(store.allSelected ? "Deselect all" : "Select all", systemImage: "checklist") { store.toggleSelectAll() }.fontWeight(.semibold)
+                    Spacer()
+                    if isWide { Button("Stop selecting", systemImage: "xmark") { store.endSelecting() }.labelStyle(.iconOnly).frame(width: 44, height: 44) }
+                }
+                .frame(minHeight: 40)
+            } else if isWide {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Search all mail", text: $searchText).submitLabel(.search).autocorrectionDisabled().onSubmit { store.search(searchText) }
+                    if !searchText.isEmpty { Button("Clear search", systemImage: "xmark.circle.fill") { searchText = "" }.labelStyle(.iconOnly).foregroundStyle(.secondary) }
+                }
+                .padding(.horizontal, 13)
+                .frame(minHeight: 42)
+                .background(.fill.tertiary, in: .capsule)
+            }
+            if showsTitle { Text(title).font(.title.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
+            if !store.isSelecting && store.activeSearch == nil {
+                HStack {
+                    Text(unreadText).foregroundStyle(.secondary)
+                    Spacer()
+                    if let unread = store.unread, unread.value > 0 {
+                        Button { Task { await store.markAllRead() } } label: {
+                            if store.isMarkingAllRead { ProgressView() } else { Label("Mark all read", systemImage: "envelope.open").labelIconToTitleSpacing(5) }
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(store.isMarkingAllRead)
+                    }
+                }
+                .font(.subheadline)
+                .frame(minHeight: 36)
+                if !isWide { CategoryBar(store: store) }
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(margins)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: String {
+        if store.isSelecting { return "\(store.selection.count) selected" }
+        return store.activeSearch.map { "“\($0)”" } ?? store.mailbox.title
+    }
+
+    private var unreadText: String {
+        guard let unread = store.unread else { return " " }
+        return unread.value == 0 ? "All read" : "\(unread.text) unread"
+    }
+}
+
+private struct CategoryBar: View {
+    let store: MailStore
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 7) {
+                ForEach(Mailbox.main, id: \.self) { box in
+                    let isCurrent = store.mailbox == box
+                    Button { store.show(box) } label: {
+                        HStack(spacing: 5) {
+                            Text(box.title)
+                            if !isCurrent, let count = store.counts[box], count.value > 0 { Text(count.text).fontWeight(.bold).foregroundStyle(.tint) }
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(isCurrent ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, 13)
+                        .frame(height: 34)
+                        .background(isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(.fill.tertiary), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .clipShape(.rect(cornerRadius: 17))
+    }
+}
+
+private struct ListStatus: View {
+    let store: MailStore
+
+    var body: some View {
+        if store.threads.isEmpty {
+            if store.isLoading { ProgressView() }
+            else if let error = store.errorText {
+                ContentUnavailableView { Label("Couldn't load your email", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try again") { Task { await store.refresh() } } }
+            }
+            else if let search = store.activeSearch { ContentUnavailableView.search(text: search) }
+            else { ContentUnavailableView("Nothing here", systemImage: "checkmark.circle", description: Text("You're all caught up in \(store.mailbox.title).")) }
+        }
+    }
+}
+
+struct ToastView: View {
+    @Bindable var store: MailStore
+
+    var body: some View {
+        if let toast = store.toast {
+            HStack(spacing: 6) {
+                Text(toast.text).font(.subheadline)
+                if let undo = toast.undo { Button("Undo") { undo(); store.toast = nil }.fontWeight(.bold).tint(.opalOrange).frame(minWidth: 52, minHeight: 44) }
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, toast.undo == nil ? 18 : 8)
+            .frame(minHeight: 46)
+            .glassEffect()
+            .padding(.horizontal, 12)
+            .task(id: toast.id) {
+                AccessibilityNotification.Announcement(toast.text).post()
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled, store.toast?.id == toast.id { store.toast = nil }
+            }
+        }
+    }
+}
+
+private struct ThreadRow: View {
+    let thread: MailThread
+    let isChecked: Bool
+    let isOpen: Bool
+    let onStar: () -> Void
+    let onCheck: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Avatar(name: thread.sender, isChecked: isChecked).onTapGesture(perform: onCheck).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    if thread.isImportant { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8)).foregroundStyle(Color.opalOrange) }
+                    Text(thread.sender).lineLimit(1)
+                }
+                Text(thread.subject).font(.subheadline).lineLimit(1)
+                Text(thread.snippet).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .fontWeight(thread.isUnread ? .bold : .regular)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(when).font(.footnote).fontWeight(thread.isUnread ? .bold : .regular).foregroundStyle(thread.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.fill" : "star", action: onStar)
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary))
+                    .frame(width: 44, height: 36, alignment: .trailing).contentShape(.rect)
+            }
+        }
+        .listRowBackground(isChecked || isOpen ? Color.accentColor.opacity(0.14) : Color.clear)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(thread.isUnread ? "Unread, " : "")\(thread.isImportant ? "Important, " : "")\(thread.isStarred ? "Starred, " : "")\(thread.sender), \(thread.subject), \(thread.snippet), \(when)")
+        .accessibilityAddTraits(isChecked ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(named: isChecked ? "Deselect" : "Select", onCheck)
+        .accessibilityAction(named: thread.isStarred ? "Remove star" : "Add star", onStar)
+    }
+
+    private var when: String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(thread.date) { return thread.date.formatted(date: .omitted, time: .shortened) }
+        if thread.date > .now.addingTimeInterval(-6 * 86_400) { return thread.date.formatted(.dateTime.weekday(.abbreviated)) }
+        if calendar.isDate(thread.date, equalTo: .now, toGranularity: .year) { return thread.date.formatted(.dateTime.day().month(.abbreviated)) }
+        return thread.date.formatted(date: .numeric, time: .omitted)
+    }
+}
