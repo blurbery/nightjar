@@ -31,6 +31,10 @@ struct DraftFile: Identifiable, Hashable, Sendable {
         return DraftFile(name: base + (isClear ? ".png" : ".jpg"), type: isClear ? "image/png" : "image/jpeg", data: result, preview: preview)
     }
 
+    static func preview(_ data: Data) -> Data? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { resized($0, to: 240) }.flatMap { encoded($0, as: .jpeg) }
+    }
+
     private static func resized(_ source: CGImageSource, to size: Int) -> CGImage? {
         CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: size,

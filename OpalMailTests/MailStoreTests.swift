@@ -110,6 +110,19 @@ actor ControlledService: MailService {
         if lostAnswers.contains(number) { throw MailError.noAnswer }
     }
     func send(_ draft: Draft) async throws { sent += 1; await sending.pass() }
+    private(set) var saved: [Draft] = [], deleted: [String] = []
+    private var draftError: MailError?
+    func failDrafts(_ error: MailError?) { draftError = error }
+    func draft(messageID: String) throws -> Draft? {
+        if let draftError { throw draftError }
+        guard threads.flatMap(\.messages).contains(where: { $0.id == messageID }) else { return nil }
+        return Draft(to: "a@example.com", body: messageID, savedID: "saved-\(messageID)")
+    }
+    func save(_ draft: Draft) throws {
+        if let draftError { throw draftError }
+        saved.append(draft)
+    }
+    func delete(_ draft: Draft) { deleted.append(draft.savedID ?? ""); threads.removeAll { $0.messages.contains { "saved-\($0.id)" == draft.savedID } } }
 }
 
 @MainActor
@@ -1062,11 +1075,51 @@ struct MailStoreTests {
         #expect(store.draft?.to == address)
     }
 
-    @Test func aDraftHasNothingToReplyTo() async throws {
-        let store = await opened(ControlledService([thread("d", ["DRAFT"])]), .drafts)
-        store.open(try find("d", store))
+    @Test func tappingADraftCarriesOnWritingTheNewestOne() async throws {
+        let service = ControlledService([thread("a", inbox, ["DRAFT"], ["DRAFT"])])
+        let store = await opened(service, .drafts)
+        store.open(try find("a", store))
+        #expect(store.openingDraft == "a")
+        await eventually { store.draft != nil }
+        #expect(store.draft?.savedID == "saved-a2" && store.openingDraft == nil)
+        // It is for writing, not reading, so there is nothing to reply to or mark.
+        #expect(store.reading == nil && store.replyTarget == nil)
         await store.settle()
-        #expect(store.reading?.messages != nil && store.replyTarget == nil)
+        #expect(await service.changes == 0)
+    }
+
+    @Test func aDraftThatHasGoneSaysSo() async throws {
+        let service = ControlledService([thread("d", ["DRAFT"])])
+        let store = await opened(service, .drafts), draft = try find("d", store)
+        await service.setThreads([])
+        store.open(draft)
+        await eventually { store.toast != nil }
+        await store.settle()
+        #expect(store.draft == nil && store.threads.isEmpty && store.toast?.text == "This draft has changed or gone")
+    }
+
+    @Test func aDraftThatCannotBeSavedSaysWhy() async throws {
+        let service = ControlledService([])
+        let store = await opened(service)
+        await service.failDrafts(.offline)
+        await #expect(throws: MailError.offline) { try await store.save(Draft(body: "x")) }
+        #expect(store.toast?.text != "Draft saved")
+        await service.failDrafts(nil)
+        try await store.save(Draft(body: "x"))
+        #expect(store.toast?.text == "Draft saved")
+        #expect(await service.saved.map(\.body) == ["x"])
+    }
+
+    @Test func deletingADraftRemovesOnlyThatOne() async throws {
+        let service = ControlledService([thread("d", ["DRAFT"]), thread("e", ["DRAFT"])])
+        let store = await opened(service, .drafts)
+        store.deleteDraft(try find("d", store))
+        await eventually { store.toast?.text == "Draft deleted" }
+        await eventually { ids(store) == ["e"] }
+        #expect(await service.deleted == ["saved-d0"])
+        store.toggleSelection(try find("e", store))
+        #expect(!store.isSelecting)
+        await store.settle()
     }
 
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
@@ -1101,8 +1154,11 @@ struct MailStoreTests {
         let row = try find("a", store)
         store.bin([row])
         store.open(row)
+        await eventually { store.draft != nil }
         await store.settle()
-        #expect(store.reading?.messages?.map(\.id) == ["d"])
+        // The draft opens for writing. The emails around it aren't opened, marked read or put in the bin.
+        #expect(store.draft?.savedID == "saved-a0" && store.reading == nil)
+        #expect(await service.labels(of: "a0") == unread.union(["DRAFT"]))
         #expect(await service.changes == 0)
     }
 

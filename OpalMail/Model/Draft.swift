@@ -5,6 +5,8 @@ struct Draft: Identifiable, Sendable {
     let id = UUID()
     var to = ""
     var cc = ""
+    /// Only from a draft begun in another app, so nobody on it is dropped or shown to the others.
+    var bcc = ""
     var subject = ""
     var body = ""
     var files: [DraftFile] = []
@@ -14,12 +16,14 @@ struct Draft: Identifiable, Sendable {
     var warning: String?
     /// Set when replying, so Gmail keeps the conversation together.
     var threadID: String?
+    /// Set once it is saved in Gmail's Drafts.
+    var savedID: String?
     var inReplyTo: String?
     var references: String?
 
     var fullBody: String { quoted.isEmpty ? body : "\(body)\n\n\(quoted)" }
     var isReply: Bool { threadID != nil }
-    var isValid: Bool { !recipients(to).isEmpty && (recipients(to) + recipients(cc)).allSatisfy(MailContact.isAddress) }
+    var isValid: Bool { !recipients(to).isEmpty && (recipients(to) + recipients(cc) + recipients(bcc)).allSatisfy(MailContact.isAddress) }
 
     func recipients(_ field: String) -> [String] {
         field.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -27,8 +31,9 @@ struct Draft: Identifiable, Sendable {
 
     /// The finished email in the standard internet format. Gmail adds the sender and date.
     var encoded: String {
-        var lines = ["To: \(recipients(to).joined(separator: ", "))"]
+        var lines = recipients(to).isEmpty ? [] : ["To: \(recipients(to).joined(separator: ", "))"]
         if !recipients(cc).isEmpty { lines.append("Cc: \(recipients(cc).joined(separator: ", "))") }
+        if !recipients(bcc).isEmpty { lines.append("Bcc: \(recipients(bcc).joined(separator: ", "))") }
         lines.append("Subject: \(Self.header(subject))")
         if let inReplyTo { lines.append("In-Reply-To: \(Self.oneLine(inReplyTo))") }
         if let references { lines.append("References: \(Self.oneLine(references))") }
@@ -103,4 +108,26 @@ struct Draft: Identifiable, Sendable {
         }
         return draft
     }
+}
+
+extension Draft {
+    /// A draft saved earlier, here or in another app.
+    init(_ message: GmailMessage, savedID: String, files: [DraftFile], fetched: [String: Data]) {
+        let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), bcc = MailContact.parse(message.header("Bcc"))
+        let content = message.payload?.content(fetched: fetched)
+        self.init(to: Self.list(to.contacts), cc: Self.list(cc.contacts), bcc: Self.list(bcc.contacts), subject: message.header("Subject") ?? "")
+        let text = content?.text ?? content?.html.flatMap(SimpleHTML.text).map { String($0.characters) } ?? ""
+        body = text.replacing("\r\n", with: "\n").trimmingCharacters(in: .newlines)
+        self.files = files
+        self.savedID = savedID
+        inReplyTo = message.header("In-Reply-To")
+        references = message.header("References")
+        if inReplyTo != nil { threadID = message.threadId }
+        if !to.isComplete || !cc.isComplete || !bcc.isComplete { warning = "Some people on this draft couldn't be read. Check who it is going to." }
+        else if content?.html?.firstMatch(of: /<(?!\/?(?:html|head|body|div|br|p|span)\b)[a-z\/]|\bstyle\s*=/.ignoresCase()) != nil {
+            warning = "This draft has formatting that Opal Mail can't keep. Sending or saving it here makes it plain text."
+        }
+    }
+
+    private static func list(_ people: [MailContact]) -> String { people.map(\.address).joined(separator: ", ") }
 }

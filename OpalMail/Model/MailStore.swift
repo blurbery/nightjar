@@ -77,6 +77,10 @@ final class MailStore {
     }
     /// Emails on screen now, whose contents are worth having ready.
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    /// The saved draft being fetched.
+    private(set) var openingDraft: String?
+    /// Waiting for you to confirm.
+    var draftToDelete: MailThread?
     @ObservationIgnored private var fetchedAhead: [Date] = []
     @ObservationIgnored private var checkTask: Task<Void, Never>?
     /// Whether the app is on screen. Nothing is marked read while it isn't.
@@ -620,6 +624,7 @@ final class MailStore {
     // MARK: Reading
 
     func open(_ thread: MailThread) {
+        if scope == .drafts { return openDraft(thread) }
         guard reading?.threadID != thread.id else { return }
         openBase = base.first { $0.thread.id == thread.id } ?? Entry(thread: thread)
         openScope = scope
@@ -874,6 +879,50 @@ final class MailStore {
         return people.to.count + people.others.count > 1
     }
 
+    // MARK: Drafts
+
+    /// Opens a saved draft to carry on writing.
+    private func openDraft(_ thread: MailThread) {
+        guard openingDraft == nil, draft == nil, let id = draftMessage(thread) else { return }
+        openingDraft = thread.id
+        Task { [service] in
+            defer { openingDraft = nil }
+            do {
+                let found = try await service.draft(messageID: id)
+                guard !isStopped, draft == nil, mailbox == .drafts else { return }
+                if let found { draft = found } else {
+                    show(Toast(text: "This draft has changed or gone"))
+                    await refresh()
+                }
+            } catch { report(error) }
+        }
+    }
+
+    /// A conversation can hold more than one. The list shows the newest.
+    private func draftMessage(_ thread: MailThread) -> String? { base.first { $0.thread.id == thread.id }?.thread.messages.last { $0.has(GmailLabel.draft) }?.id }
+
+    func save(_ draft: Draft) async throws {
+        guard !isStopped else { throw MailError.signInExpired }
+        do { try await service.save(draft) } catch {
+            if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
+            throw error
+        }
+        show(Toast(text: "Draft saved"))
+        Task { await refresh() }
+    }
+
+    /// Asks first, because a deleted draft can't be brought back.
+    func deleteDraft(_ thread: MailThread) {
+        guard let id = draftMessage(thread) else { return }
+        Task { [service] in
+            do {
+                if let found = try await service.draft(messageID: id) { try await service.delete(found) }
+                show(Toast(text: "Draft deleted"))
+            } catch { report(error) }
+            await refresh()
+        }
+    }
+
     /// Sends an email once. A second request for the same draft is ignored while the first is running.
     func send(_ draft: Draft) async throws {
         guard !isStopped else { throw MailError.signInExpired }
@@ -891,6 +940,8 @@ final class MailStore {
     // MARK: Selecting
 
     func toggleSelection(_ thread: MailThread) {
+        // Gmail doesn't allow changes to several drafts at once.
+        guard scope != .drafts else { return }
         if selection.remove(thread.id) == nil { selection.insert(thread.id) }
         isSelecting = !selection.isEmpty
     }

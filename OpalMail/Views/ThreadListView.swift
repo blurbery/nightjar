@@ -48,15 +48,17 @@ struct ThreadListView: View {
                     .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
                     .swipeActions(edge: .trailing) {
                         // Archive comes first, so a full swipe never puts anything in the bin.
-                        if store.scope == .bin || store.scope == .spam {
+                        if store.scope == .drafts {
+                            Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
+                        } else if store.scope == .bin || store.scope == .spam {
                             Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(.accentColor)
                         } else {
                             Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
                         }
-                        if store.scope != .bin { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } } }
+                        if store.scope != .bin, store.scope != .drafts { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } } }
                     }
                     .swipeActions(edge: .leading) {
-                        Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue)
+                        if store.scope != .drafts { Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue) }
                     }
                     .onScrollVisibilityChange(threshold: 0.6) { if $0 { onScreen.ids.insert(thread.id) } else { onScreen.ids.remove(thread.id) } }
                     .onAppear { if thread.id == store.prefetchID { Task { await store.loadMore() } } }
@@ -96,6 +98,7 @@ struct ThreadListView: View {
         }
         .sensoryFeedback(.selection, trigger: store.isSelecting) { !$0 && $1 }
         .refreshable { await store.refresh() }
+        .overlay { if store.openingDraft != nil { ProgressView().controlSize(.large).accessibilityLabel("Opening draft") } }
         .overlay { ListStatus(store: store, session: session) }
         .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
         .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }

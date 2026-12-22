@@ -16,6 +16,7 @@ struct ComposeView: View {
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @State private var showsCc: Bool
+    private let showsBcc: Bool
     @State private var showsWholeQuote = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
@@ -29,8 +30,9 @@ struct ComposeView: View {
         self.store = store
         self.session = session
         _draft = State(initialValue: draft)
+        showsBcc = !draft.bcc.isEmpty
         _showsCc = State(initialValue: !draft.cc.isEmpty)
-        _original = State(initialValue: draft.to + draft.cc + draft.subject + draft.body)
+        _original = State(initialValue: Self.content(draft))
     }
 
     var body: some View {
@@ -73,7 +75,7 @@ struct ComposeView: View {
                 }
             }
         }
-        .prompt(Prompt(title: "Discard this email?", choices: [.init(title: "Discard", role: .destructive) { dismiss() }, .init(title: "Keep writing", role: .cancel)]), isPresented: $asksToDiscard)
+        .prompt(closing, isPresented: $asksToDiscard)
         .prompt(Prompt(title: failure?.title ?? "", text: failure?.text, choices: failure?.needsSignIn == true
             ? [.init(title: "Not now", role: .cancel), .init(title: "Sign in") { Task { await session.signIn(using: browser) } }] : [.init(title: "OK")]),
                 isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } })
@@ -125,7 +127,10 @@ struct ComposeView: View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
                 ForEach(draft.files) { file in
-                    Group { if let image = file.preview.flatMap(UIImage.init) { Image(uiImage: image).resizable().scaledToFill() } else { Color.opalRaised } }
+                    Group {
+                        if let image = file.preview.flatMap(UIImage.init) { Image(uiImage: image).resizable().scaledToFill() }
+                        else { Label(file.name, systemImage: "doc").labelStyle(.titleAndIcon).font(.caption).lineLimit(3).padding(8).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.opalRaised) }
+                    }
                         .frame(width: 92, height: 92).clipShape(.rect(cornerRadius: 14))
                         .overlay(alignment: .topTrailing) {
                             Button { withAnimation(.snappy) { draft.files.removeAll { $0.id == file.id } } } label: {
@@ -143,9 +148,36 @@ struct ComposeView: View {
         .padding(.bottom, 14)
     }
 
-    private var hasChanges: Bool { !draft.files.isEmpty || preparing > 0 || draft.to + draft.cc + draft.subject + draft.body != original }
+    private var hasChanges: Bool { preparing > 0 || Self.content(draft) != original }
+    private static func content(_ draft: Draft) -> String {
+        ([draft.to, draft.cc, draft.bcc, draft.subject, draft.body] + draft.files.map(\.id.uuidString)).joined(separator: "\u{0}")
+    }
 
-    private var title: String { draft.isReply ? "Reply" : "New email" }
+    private var closing: Prompt {
+        let isSaved = draft.savedID != nil
+        var choices = [Prompt.Choice(title: isSaved ? "Discard changes" : "Discard", role: .destructive) { dismiss() }, .init(title: "Keep writing", role: .cancel)]
+        // Not until every image is ready, or the draft would be saved without some.
+        if preparing == 0 { choices.insert(.init(title: isSaved ? "Save changes" : "Save draft") { save() }, at: 0) }
+        return Prompt(title: isSaved ? "Save your changes?" : "Save this as a draft?", choices: choices)
+    }
+
+    private func save() {
+        guard !isSending else { return }
+        isSending = true
+        Task {
+            defer { isSending = false }
+            do {
+                try await store.save(draft)
+                dismiss()
+            } catch {
+                let error = error as? MailError
+                failure = MailFailure(title: "Not saved", text: error == .maybeSent ? "The connection dropped while saving. Look in Drafts before trying again, so there aren't two." : error?.localizedDescription ?? "Something went wrong. Your email is still here.",
+                                      needsSignIn: error?.needsSignIn == true)
+            }
+        }
+    }
+
+    private var title: String { draft.savedID != nil ? "Draft" : draft.isReply ? "Reply" : "New email" }
     private var bodyPrompt: String { draft.isReply ? "Write your reply" : "Write your email" }
     private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(Color.opalGrey) }
 
@@ -165,6 +197,10 @@ struct ComposeView: View {
             Divider().padding(.leading, 14)
             if showsCc {
                 AddressField(title: "Cc", text: $draft.cc) { focus = .subject }.focused($focus, equals: .cc)
+                Divider().padding(.leading, 14)
+            }
+            if showsBcc {
+                AddressField(title: "Bcc", text: $draft.bcc) { focus = .subject }
                 Divider().padding(.leading, 14)
             }
             TextField("Subject", text: $draft.subject, prompt: prompt("Subject")).font(.headline).focused($focus, equals: .subject)

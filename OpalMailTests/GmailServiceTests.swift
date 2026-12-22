@@ -151,6 +151,54 @@ struct GmailServiceTests {
         #expect(call.body.contains("{\"threadId\":\"t\"}") && call.body.contains("Content-Type: message/rfc822\r\n\r\nTo: a@example.com"))
     }
 
+    @Test func aSavedDraftComesBackWhole() async throws {
+        let text = Data("One\r\nTwo\r\n".utf8).base64URL
+        let draft = try #require(try await service { call in
+            let path = call.url.path(), query = call.url.query() ?? ""
+            if path.hasSuffix("/drafts") { return .init(body: query.contains("pageToken=2") ? "{\"drafts\":[{\"id\":\"d2\",\"message\":{\"id\":\"m2\"}}]}" : "{\"drafts\":[{\"id\":\"d1\",\"message\":{\"id\":\"m1\"}}],\"nextPageToken\":\"2\"}") }
+            if path.hasSuffix("/attachments/file") { return .init(body: "{\"data\":\"AQID\"}") }
+            return .init(body: """
+            {"id":"d2","message":{"id":"m2","threadId":"t","payload":{"mimeType":"multipart/mixed","headers":[{"name":"To","value":"Sam <sam@example.com>"},{"name":"Bcc","value":"b@example.com"},
+            {"name":"Subject","value":"Re: Hi"},{"name":"In-Reply-To","value":"<1@example.com>"}],"parts":[{"mimeType":"text/plain","body":{"data":"\(text)"}},
+            {"mimeType":"image/jpeg","filename":"a.jpg","body":{"attachmentId":"file","size":3}}]}}}
+            """)
+        }.draft(messageID: "m2"))
+        #expect(draft.savedID == "d2" && draft.to == "sam@example.com" && draft.bcc == "b@example.com" && draft.subject == "Re: Hi" && draft.body == "One\nTwo")
+        #expect(draft.threadID == "t" && draft.inReplyTo == "<1@example.com>" && draft.warning == nil)
+        #expect(draft.files.map(\.name) == ["a.jpg"] && draft.files.first?.data == Data([1, 2, 3]))
+        #expect(draft.encoded.contains("\r\nBcc: b@example.com\r\n"))
+    }
+
+    @Test func aDraftWithAPieceMissingIsNotOpened() async throws {
+        let gmail = service { call in
+            if call.url.path().hasSuffix("/drafts") { return .init(body: "{\"drafts\":[{\"id\":\"d\",\"message\":{\"id\":\"m\"}}]}") }
+            if call.url.path().contains("/attachments/") { return .init(status: 400) }
+            return .init(body: "{\"id\":\"d\",\"message\":{\"id\":\"m\",\"payload\":{\"mimeType\":\"image/png\",\"filename\":\"a.png\",\"body\":{\"attachmentId\":\"x\"}}}}")
+        }
+        await #expect(throws: MailError.server(400)) { try await gmail.draft(messageID: "m") }
+    }
+
+    @Test(arguments: [(nil, "POST /gmail/v1/users/me/drafts", 1), ("d", "PUT /gmail/v1/users/me/drafts/d", 3)] as [(String?, String, Int)])
+    func savingNeverLeavesTwoDrafts(id: String?, request: String, tries: Int) async throws {
+        let gmail = service { _ in .init(error: .networkConnectionLost) }
+        await #expect(throws: MailError.self) { try await gmail.save(Draft(body: "x", savedID: id)) }
+        #expect(gmailCalls.map { "\($0.method) \($0.url.path())" } == Array(repeating: request, count: tries))
+    }
+
+    @Test func sendingASavedDraftUsesItUp() async throws {
+        let gmail = service { _ in .init() }
+        try await gmail.send(Draft(to: "a@example.com", body: "x", savedID: "d"))
+        try await gmail.delete(Draft(savedID: "d"))
+        #expect(gmailCalls.map { "\($0.method) \($0.url.path())" } == ["POST /gmail/v1/users/me/drafts/send", "DELETE /gmail/v1/users/me/drafts/d"])
+        #expect(gmailCalls.first?.body.contains("\"id\":\"d\"") == true)
+    }
+
+    @Test(arguments: [("<div dir=\"ltr\">Hi<div>There</div></div>", false), ("<p>Hi <b>there</b></p>", true), ("<div style=\"color:red\">Hi</div>", true)])
+    func formattingThatWouldBeLostIsMentioned(html: String, warns: Bool) throws {
+        let message = try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"m\",\"payload\":{\"mimeType\":\"text/html\",\"body\":{\"data\":\"\(Data(html.utf8).base64URL)\"}}}".utf8))
+        #expect((Draft(message, savedID: "d", files: [], fetched: [:]).warning != nil) == warns)
+    }
+
     @Test func photoIsNotAskedForWithoutPermission() async {
         let gmail = service { _ in .init(body: "{}") }
         for _ in 0..<3 { #expect(await gmail.photo() == nil) }

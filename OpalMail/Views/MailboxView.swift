@@ -15,6 +15,9 @@ struct MailboxView: View {
         }
         .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
         .modifier(SignInPrompt(store: store, session: session))
+        .prompt(Prompt(title: "Delete this draft?", text: "It can't be brought back.", choices: [
+            .init(title: "Delete", role: .destructive) { [draft = store.draftToDelete] in if let draft { store.deleteDraft(draft) } }, .init(title: "Keep", role: .cancel),
+        ]), isPresented: Binding { store.draftToDelete != nil } set: { if !$0 { store.draftToDelete = nil } })
         .task {
             guard !hasStarted else { return }
             hasStarted = true

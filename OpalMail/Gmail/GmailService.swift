@@ -107,18 +107,61 @@ struct GmailService: MailService {
     }
 
     func send(_ draft: Draft) async throws {
-        struct Message: Encodable { var raw: String?, threadId: String? }
-        if !draft.files.isEmpty {
-            // Sent as it is, not wrapped in JSON, which would make it a third bigger again.
-            let edge = "opal-\(UUID().uuidString)"
-            var body = Data("--\(edge)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
-            body += try JSONEncoder().encode(Message(threadId: draft.threadID))
-            body += Data("\r\n--\(edge)\r\nContent-Type: message/rfc822\r\n\r\n\(draft.encoded)\r\n--\(edge)--\r\n".utf8)
-            _ = try await request("messages/send", method: "POST", query: [.init(name: "uploadType", value: "multipart")], body: body, isRepeatable: false, upload: "multipart/related; boundary=\(edge)")
-            return
+        _ = try await post(draft, to: draft.savedID == nil ? "messages/send" : "drafts/send", method: "POST", isRepeatable: false)
+    }
+
+    /// Replacing a saved draft twice leaves one draft, but making a new one twice would leave two.
+    func save(_ draft: Draft) async throws {
+        if let id = draft.savedID { _ = try await post(draft, to: "drafts/\(id)", method: "PUT", isRepeatable: true) }
+        else { _ = try await post(draft, to: "drafts", method: "POST", isRepeatable: false) }
+    }
+
+    func delete(_ draft: Draft) async throws {
+        guard let id = draft.savedID else { return }
+        do { _ = try await request("drafts/\(id)", method: "DELETE") }
+        catch MailError.server(404), MailError.refusedAfterTrying(404) {}
+    }
+
+    func draft(messageID: String) async throws -> Draft? {
+        struct Item: Decodable { let id: String, message: GmailMessage? }
+        struct List: Decodable { let drafts: [Item]?, nextPageToken: String? }
+        var token: String?, found: String?
+        repeat {
+            let list = try await get(List.self, "drafts", [.init(name: "maxResults", value: "500")] + (token.map { [.init(name: "pageToken", value: $0)] } ?? []))
+            found = list.drafts?.first { $0.message?.id == messageID }?.id
+            token = list.nextPageToken
+        } while found == nil && token != nil
+        guard let found, let message = try await get(Item.self, "drafts/\(found)", [.init(name: "format", value: "full")]).message else { return nil }
+        func body(_ id: String) async throws -> Data {
+            guard let data = try await get(AttachmentBody.self, "messages/\(message.id)/attachments/\(id)").data.flatMap(Data.init(base64URL:)) else { throw MailError.badResponse }
+            return data
         }
-        let body = try JSONEncoder().encode(Message(raw: Data(draft.encoded.utf8).base64URL, threadId: draft.threadID))
-        _ = try await request("messages/send", method: "POST", body: body, isRepeatable: false)
+        // All of it or nothing: saving a draft with a piece missing would lose that piece.
+        var fetched: [String: Data] = [:], files: [DraftFile] = []
+        for id in message.payload?.missingBodyIDs ?? [] { fetched[id] = try await body(id) }
+        for part in message.payload?.files ?? [] {
+            let data: Data
+            if let id = part.body?.attachmentId { data = try await body(id) }
+            else if let inline = part.body?.data.flatMap(Data.init(base64URL:)) { data = inline }
+            else { throw MailError.badResponse }
+            let name = (part.filename ?? "").isEmpty ? "Attachment" : part.filename ?? ""
+            files.append(DraftFile(name: name, type: part.mimeType ?? "application/octet-stream", data: data, preview: DraftFile.preview(data)))
+        }
+        return Draft(message, savedID: found, files: files, fetched: fetched)
+    }
+
+    /// Hands Gmail a written email, to send or to keep.
+    private func post(_ draft: Draft, to path: String, method: String, isRepeatable: Bool) async throws -> Data {
+        struct Message: Encodable { var raw: String?, threadId: String? }
+        struct Saved: Encodable { let id: String?, message: Message }
+        let raw = draft.files.isEmpty ? Data(draft.encoded.utf8).base64URL : nil, message = Message(raw: raw, threadId: draft.threadID)
+        let details = try path.hasPrefix("drafts") ? JSONEncoder().encode(Saved(id: draft.savedID, message: message)) : JSONEncoder().encode(message)
+        guard raw == nil else { return try await request(path, method: method, body: details, isRepeatable: isRepeatable) }
+        // Sent as it is, not wrapped in JSON, which would make it a third bigger again.
+        let edge = "opal-\(UUID().uuidString)"
+        let body = Data("--\(edge)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8) + details
+            + Data("\r\n--\(edge)\r\nContent-Type: message/rfc822\r\n\r\n\(draft.encoded)\r\n--\(edge)--\r\n".utf8)
+        return try await request(path, method: method, query: [.init(name: "uploadType", value: "multipart")], body: body, isRepeatable: isRepeatable, upload: "multipart/related; boundary=\(edge)")
     }
 
     static func filter(_ mailbox: Mailbox, unread: Bool = false) -> [URLQueryItem] {

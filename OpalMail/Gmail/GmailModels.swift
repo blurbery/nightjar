@@ -12,6 +12,7 @@ struct GmailMessage: Decodable, Hashable, Sendable {
     let snippet: String?
     let internalDate: String?
     let payload: GmailPart?
+    var threadId: String?
 
     var isDraft: Bool { labelIds?.contains(GmailLabel.draft) == true }
     func header(_ name: String) -> String? { payload?.header(name) }
@@ -52,6 +53,8 @@ struct GmailPart: Decodable, Hashable, Sendable {
 
     /// Long bodies that Gmail stores separately and must be asked for.
     var missingBodyIDs: [String] { all.filter { $0.isBody && ($0.body?.data ?? "").isEmpty }.compactMap { $0.body?.attachmentId } }
+
+    var files: [GmailPart] { all.filter(\.isFile) }
 
     var attachments: [MailAttachment] {
         all.filter(\.isFile).map { part in

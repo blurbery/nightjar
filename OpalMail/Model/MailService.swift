@@ -19,11 +19,20 @@ protocol MailService: Sendable {
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String]
     /// Changes at most 1,000 messages in one request. Safe to repeat.
     func modify(messageIDs: [String], change: LabelChange) async throws
+    /// Sends an email, and removes its saved draft if it has one.
     func send(_ draft: Draft) async throws
+    /// The saved draft with this message, ready to carry on writing. Nil if it has gone or changed since.
+    func draft(messageID: String) async throws -> Draft?
+    func save(_ draft: Draft) async throws
+    /// For good. Drafts don't go to Bin.
+    func delete(_ draft: Draft) async throws
 }
 
 extension MailService {
     func photo() async -> Data? { nil }
+    func draft(messageID: String) async throws -> Draft? { nil }
+    func save(_ draft: Draft) async throws {}
+    func delete(_ draft: Draft) async throws {}
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage { try await threads(in: mailbox, pageToken: pageToken) }
     func finish(_ message: MailMessage) async throws -> MailMessage { message }
 }
