@@ -19,7 +19,7 @@ struct WelcomeView: View {
 
     private var content: some View {
         VStack(spacing: 14) {
-            Image(.logo).resizable().frame(width: 108, height: 108).clipShape(.rect(cornerRadius: 25)).accessibilityHidden(true)
+            Image(.logo).resizable().scaledToFit().frame(width: 132, height: 132).accessibilityHidden(true)
             Text("Opal Mail").font(.largeTitle.bold())
             Text("Your Gmail, made for the way you hold your phone.").foregroundStyle(.secondary).padding(.bottom, 26)
             Button { Task { await session.signIn(using: browser) } } label: {
