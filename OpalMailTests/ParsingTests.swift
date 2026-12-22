@@ -74,9 +74,11 @@ struct DraftTests {
 
     @Test func whoItWasSentToInAFewWords() {
         func contact(_ name: String) -> MailContact { MailContact(name: name, address: "\(name.lowercased())@example.com") }
-        func summary(to: [String], cc: [String] = []) -> String? { MailMessage(id: "m", from: contact("Maya"), to: to.map(contact), cc: cc.map(contact), date: .now).sentTo("ME@example.com") }
+        func summary(to: [String], cc: [String] = [], isComplete: Bool = true) -> String? { MailMessage(id: "m", from: contact("Maya"), to: to.map(contact), cc: cc.map(contact), date: .now, hasUnreadableRecipients: !isComplete).sentTo("ME@example.com") }
         #expect(summary(to: ["Me"]) == "To you" && summary(to: ["Sam", "Me"]) == "To you and 1 other" && summary(to: ["Sam"], cc: ["Leo", "Me"]) == "To you and 2 others")
         #expect(summary(to: ["Sam"]) == "To Sam" && summary(to: ["Sam", "Leo"], cc: ["Nina"]) == "To Sam and 2 others" && summary(to: []) == nil)
+        // Someone else is on it too, but there is no telling how many.
+        #expect(summary(to: ["Me"], isComplete: false) == "To you and others" && summary(to: ["Sam", "Leo"], isComplete: false) == "To Sam and others" && summary(to: [], isComplete: false)?.contains("can't be read") == true)
     }
 
     @Test func replyEdgeCases() {
@@ -491,12 +493,21 @@ struct HTMLBodyTests {
             let time = clock.measure { _ = HTMLBody(String(repeating: piece, count: 20_000)) }
             #expect(time < .seconds(5), "\(piece)")
         }
+        // One long run of spaces where an address should be.
+        let spaces = String(repeating: " ", count: 60_000)
+        for start in ["url(", "background", "background=", "<img src", "<img src=", "<img srcset="] {
+            let time = clock.measure { _ = HTMLBody(start + spaces + "x") }
+            #expect(time < .seconds(5), "\(start)")
+        }
     }
 
     @Test func noticesRemoteImages() {
         #expect(HTMLBody("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">").hasRemoteImages && HTMLBody("<img srcset=\"https://x.example.com/a.png 2x\">").hasRemoteImages && HTMLBody("<img width=1 src='https://x.example.com/a.png'>").hasRemoteImages && HTMLBody("<td style=\"background-image:url(https://x.example.com/a)\">").hasRemoteImages)
         #expect(HTMLBody("<img alt=\"<\" src=//x.example.com/a.png>").hasRemoteImages && HTMLBody("<img src=https://x.example.com/a.png").hasRemoteImages && HTMLBody("<style>p{background:url(//x.example.com/a)}</style>").hasRemoteImages)
         #expect(!HTMLBody("<a href='https://example.com'>Link</a><img src='cid:1'>").hasRemoteImages)
+        // A ">" in a description isn't the end of the picture.
+        #expect(HTMLBody("<img alt=\"Price > $10\" src=\"https://x.example.com/a.png\">").hasRemoteImages && HTMLBody("<source title='a > b' srcset='https://x.example.com/a.png 2x'>").hasRemoteImages)
+        #expect(!HTMLBody("<img alt=\"Price > $10\" src=\"cid:1\">").hasRemoteImages)
     }
 
     @Test func onlyUncolouredEmailsFollowDarkMode() {

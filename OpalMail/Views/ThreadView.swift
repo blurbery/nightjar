@@ -166,6 +166,7 @@ private struct MessageView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    if message.hasUnreadableRecipients { Text("Opal Mail couldn't read some of the addresses. Open this email in Gmail to see everyone.").fixedSize(horizontal: false, vertical: true) }
                 }
             }
             .font(.footnote).foregroundStyle(Color.opalGrey)
