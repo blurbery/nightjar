@@ -25,6 +25,12 @@ When you sign in, Opal Mail requests two Google scopes:
 - **Web view isolation**: HTML emails use `WKWebsiteDataStore.nonPersistent()`, which writes nothing to disk and is separate for each email, so nothing one email's images leave behind can be read by another.
 - **Signing out**: tapping **Sign out** deletes the Keychain entry first (so sign-out works even when offline), clears the active store and cancels running requests, then sends a revocation request to `oauth2.googleapis.com/revoke`.
 
+## Photos, camera and files you send
+
+- **Photo library**: Apple's picker runs outside the app, so Opal Mail sees only the photos you choose and never asks for access to the rest.
+- **Camera and microphone**: asked for only when you take a photo or video, or scan. A video's temporary file is deleted once it is added.
+- **Location**: photos from the library or camera are made again without their location and other camera details. Files added with **Attach file**, and videos, are sent as they are, so they can still include a location.
+
 ## How HTML emails, links and replies are protected
 
 - **Remote images blocked by default**: HTML emails load with a `Content-Security-Policy` of `default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'` and `x-dns-prefetch-control: off`. Tracking pixels and remote assets do not load unless you tap **Load images**, which enables `https:` image loading for that single message and resets as soon as you leave the conversation.

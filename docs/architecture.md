@@ -66,6 +66,15 @@ flowchart LR
 - **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection or the composer. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
 - **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
 
+## Writing
+
+- `Draft` ([Draft.swift](../OpalMail/Model/Draft.swift)) holds the email. `body` is always the plain words, and `rich` is a `RichText` only when there is formatting. `encoded` builds the finished email: plain text alone, or plain text and HTML together, with files beside them.
+- `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently.
+- `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
+- `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, once only.
+- Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Replacing one is safe to repeat. `draft(messageID:)` opens a draft only if every piece of it arrived.
+- `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.
+
 ## HTML safety and rendering
 
 Emails follow a two-path renderer:
@@ -80,6 +89,10 @@ Emails follow a two-path renderer:
 - `SignInRequest` ([GoogleAuth.swift](../OpalMail/Gmail/GoogleAuth.swift)) builds an OAuth 2.0 Authorization Code URL with PKCE (SHA-256 `code_challenge`) and random `state`, using the reversed client ID as a custom redirect scheme with `ASWebAuthenticationSession` (`WebAuthenticationSession`).
 - `Session.finish` ([OpalMailApp.swift](../OpalMail/App/OpalMailApp.swift)) validates the new token and fetches the account's Gmail address using an isolated `GoogleAuth.candidate` before touching the Keychain or replacing the active `MailStore`. If the user re-authenticated the same account, `store.signedInAgain(using:)` keeps the current navigation and draft; if it is a different account, the old store is stopped and replaced. A monotonic `attempt` counter ensures signing out during sign-in always wins.
 - `GoogleAuth` is an `actor` that coalesces concurrent refreshes into a single `refreshing` task, refreshes tokens when fewer than 60 seconds remain, persists `SavedSignIn` (`refreshToken` and `address`) in Keychain under service `io.github.blurbery.opalmail.google` with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, and on sign-out deletes the Keychain item before revoking the refresh token with Google.
+
+## Colours
+
+[Style.swift](../OpalMail/Views/Style.swift) names every tone, each with a light and a dark value: `opalBase` for the list and the open email, `opalSide` for the sidebar and menu, `opalRaised` for fields, `opalSelected` for the open or ticked row, and `opalGrey` for quieter words. Use these instead of system greys. Text needs a contrast of at least 4.5:1, so `opalOrange` is for marks only and `opalOrangeText` is for words.
 
 ## Layouts
 
