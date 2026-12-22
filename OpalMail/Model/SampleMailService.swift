@@ -39,6 +39,8 @@ actor SampleMailService: MailService {
             if row.3.contains("u") { labels.insert(GmailLabel.unread) }
             if row.3.contains("i") { labels.insert(GmailLabel.important) }
             if row.3.contains("s") { labels.insert(GmailLabel.starred) }
+            if row.0 == "Harbour Lettings" { labels.insert("L_home") }
+            if row.0 == "Rail Tickets" { labels.formUnion(["L_travel", "L_home"]) }
             let id = "sample-\(index)"
             bodies[id] = row.4
             return MailThread(id: id, sender: row.0, subject: row.1, snippet: row.4.replacing("\n\n", with: " "),

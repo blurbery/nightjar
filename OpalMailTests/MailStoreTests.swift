@@ -365,6 +365,12 @@ struct MailStoreTests {
         }
     }
 
+    @Test func labelsAreNamedInOrder() async throws {
+        let store = await opened(SampleMailService(), .updates)
+        let ticket = try #require(store.threads.first { $0.sender == "Rail Tickets" }), parcel = try #require(store.threads.first { $0.sender == "Parcelway" })
+        #expect(store.labelNames(on: ticket) == ["Home", "Travel"] && store.labelNames(on: parcel).isEmpty)
+    }
+
     @Test func movingChangesCategory() async {
         let store = await opened(SampleMailService())
         store.move([store.threads[0]], to: .social)
