@@ -50,8 +50,21 @@ struct GmailService: MailService {
     }
 
     func labels() async throws -> [UserLabel] {
-        (try await get(LabelList.self, "labels").labels ?? []).filter { $0.type == "user" }.map { UserLabel(id: $0.id, name: $0.name) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        UserLabel.sorted((try await get(LabelList.self, "labels").labels ?? []).filter { $0.type == "user" }.map { UserLabel(id: $0.id, name: $0.name) })
+    }
+
+    func createLabel(_ name: String) async throws -> UserLabel { try await label("labels", method: "POST", name: name) }
+    func renameLabel(_ id: String, to name: String) async throws -> UserLabel { try await label("labels/\(id)", method: "PATCH", name: name) }
+
+    private func label(_ path: String, method: String, name: String) async throws -> UserLabel {
+        do {
+            let data = try await request(path, method: method, body: JSONEncoder().encode(["name": name]))
+            guard let item = try? JSONDecoder().decode(LabelList.Item.self, from: data) else { throw MailError.badResponse }
+            return UserLabel(id: item.id, name: item.name)
+        // After a lost answer, a name already in use is probably this very label, so that isn't called a clash here.
+        } catch MailError.server(409) { throw LabelProblem.taken(name) }
+        catch MailError.server(400), MailError.refusedAfterTrying(400) { throw LabelProblem.refused }
+        catch MailError.server(404), MailError.refusedAfterTrying(404) { throw LabelProblem.gone }
     }
 
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage {
@@ -65,6 +78,31 @@ struct GmailService: MailService {
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage {
         try await page([.init(name: "q", value: text)], pageToken: pageToken)
     }
+
+    func recentEmails(from address: String) async throws -> [SenderEmail] {
+        struct List: Decodable { struct Item: Decodable { let id: String, threadId: String }; let messages: [Item]? }
+        var waiting = (try await get(List.self, "messages", [.init(name: "q", value: Self.query(from: address)), .init(name: "maxResults", value: "30")]).messages ?? [])[...]
+        var threads: [String: GmailThread] = [:], emails: [SenderEmail] = []
+        while emails.count < 10, !waiting.isEmpty {
+            let some = waiting.prefix(10), missing = Set(some.map(\.threadId)).subtracting(threads.keys)
+            waiting = waiting.dropFirst(some.count)
+            try await withThrowingTaskGroup(of: GmailThread?.self) { group in
+                for id in missing { group.addTask { do { return try await metadata(id) } catch MailError.server(404) { return nil } } }
+                for try await thread in group { if let thread { threads[thread.id] = thread } }
+            }
+            for item in some {
+                // Gmail's search also finds addresses that only look alike, so the sender is checked here.
+                guard let found = threads[item.threadId], let thread = MailThread(found), let message = found.messages?.first(where: { $0.id == item.id }), Self.isFrom(address, message),
+                      Set(message.labelIds ?? []).isDisjoint(with: [GmailLabel.spam, GmailLabel.trash, GmailLabel.draft]) else { continue }
+                emails.append(SenderEmail(id: item.id, subject: message.header("Subject").flatMap { $0.isEmpty ? nil : $0 } ?? MailThread.noSubject, date: message.date, thread: thread))
+            }
+        }
+        return Array(emails.prefix(10))
+    }
+
+    /// Gmail leaves out Spam and Bin by itself. The address can't hold a quote mark, because `MailContact.isAddress` doesn't allow one.
+    private static func query(from address: String) -> String { "from:\"\(address)\" -in:drafts -in:chats" }
+    private static func isFrom(_ address: String, _ message: GmailMessage) -> Bool { MailContact.list(message.header("From")).contains { $0.isAt(address) } }
 
     func messages(in threadID: String) async throws -> [MailMessage] {
         (try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? []).map { MailMessage($0) }
@@ -108,18 +146,96 @@ struct GmailService: MailService {
     }
 
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String] {
-        var ids: [String] = [], token: String?
         // Gmail's search takes whole seconds. Rounding down can miss an email from the last moment before the tap,
         // which is better than marking one read that came just after it.
         let query = [mailbox.query, "before:\(Int(date.timeIntervalSince1970))"].compactMap { $0 }.joined(separator: " ")
+        return try await messageIDs(Self.filter(mailbox, unread: true).filter { $0.name != "q" } + [.init(name: "q", value: query)])
+    }
+
+    /// Every message that matches, from every page, newest first.
+    private func messageIDs(_ filter: [URLQueryItem]) async throws -> [String] {
+        var ids: [String] = [], token: String?
         repeat {
-            var items = Self.filter(mailbox, unread: true).filter { $0.name != "q" } + [.init(name: "q", value: query), .init(name: "maxResults", value: "500")]
+            var items = filter + [.init(name: "maxResults", value: "500")]
             if let token { items.append(.init(name: "pageToken", value: token)) }
             let list = try await get(MessageList.self, "messages", items)
             ids += list.messages?.map(\.id) ?? []
             token = list.nextPageToken
         } while token != nil
         return ids
+    }
+
+    func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) async throws -> [MessageRef] {
+        func find(_ address: String, _ label: String? = nil) async throws -> [String] {
+            let places = Set([inInbox ? GmailLabel.inbox : nil, label].compactMap(\.self)).sorted()
+            return try await messageIDs([.init(name: "q", value: "\(Self.query(from: address)) before:\(Int(date.timeIntervalSince1970))")] + places.map { .init(name: "labelIds", value: $0) })
+        }
+        let found = try await find(address), checked = found.prefix(200)
+        // Gmail's search also finds addresses that only look alike. The newest are checked one by one, and anyone
+        // else who turns up there is looked for in the rest too.
+        var others: Set<String> = [], strangers: Set<String> = []
+        for start in stride(from: 0, to: checked.count, by: 6) {
+            try await withThrowingTaskGroup(of: (String, GmailMessage?).self) { group in
+                for id in checked[start..<min(start + 6, checked.count)] {
+                    group.addTask {
+                        do { return (id, try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "From")])) }
+                        catch MailError.server(404) { return (id, nil) }
+                    }
+                }
+                for try await (id, message) in group where message.map({ Self.isFrom(address, $0) }) != true {
+                    others.insert(id)
+                    strangers.formUnion(MailContact.list(message?.header("From")).map { $0.address.lowercased() })
+                }
+            }
+        }
+        if found.count > checked.count { for stranger in strangers { others.formUnion(try await find(stranger)) } }
+        let ids = found.filter { !others.contains($0) }
+        guard !ids.isEmpty else { return [] }
+        var known: [String: Set<String>] = [:]
+        for label in labels.sorted() { for id in try await find(address, label) { known[id, default: []].insert(label) } }
+        return ids.map { MessageRef(id: $0, labels: known[$0] ?? []) }
+    }
+
+    // MARK: Sender rules
+
+    var asksBeforeRules: Bool { true }
+
+    func rules() async throws -> [SenderRule] {
+        let data = try await filters()
+        guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw MailError.badResponse }
+        return (reply["filter"] as? [[String: Any]] ?? []).compactMap(SenderRule.init)
+    }
+
+    func createRule(_ rule: SenderRule) async throws -> SenderRule {
+        struct Filter: Encodable {
+            struct Criteria: Encodable { let from: String }
+            struct Action: Encodable { let addLabelIds: [String], removeLabelIds: [String] }
+            let criteria: Criteria, action: Action
+        }
+        let body = try JSONEncoder().encode(Filter(criteria: .init(from: rule.address), action: .init(addLabelIds: [rule.labelID], removeLabelIds: rule.skipsInbox ? [GmailLabel.inbox] : [])))
+        for tries in 0... {
+            do {
+                let data = try await filters(method: "POST", body: body)
+                if let made = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap(SenderRule.init) { return made }
+            } catch MailError.maybeSent {} catch MailError.server(400) where tries == 0 { throw MailError.ruleRefused }
+            catch MailError.server(400) { /* Perhaps because the last try did make it. */ }
+            // It may have been made, and making it again would leave two. Without knowing, it mustn't try again.
+            let now: [SenderRule]
+            do { now = try await rules() } catch { throw MailError.noAnswer }
+            if let made = now.first(where: { $0.does(rule) }) { return made }
+            guard tries < 2 else { break }
+            try await Task.sleep(for: retryDelay * (1 << tries))
+        }
+        throw MailError.noAnswer
+    }
+
+    func deleteRule(_ id: String) async throws {
+        do { _ = try await filters("/\(id)", method: "DELETE") } catch MailError.server(404), MailError.refusedAfterTrying(404) {}
+    }
+
+    private func filters(_ path: String = "", method: String = "GET", body: Data? = nil) async throws -> Data {
+        // Without this permission only rules stop working, so it isn't the same as needing to sign in again.
+        do { return try await request("settings/filters\(path)", method: method, body: body, isRepeatable: method != "POST") } catch MailError.missingPermission { throw MailError.rulesNotAllowed }
     }
 
     func modify(messageIDs: [String], change: LabelChange) async throws {
@@ -241,12 +357,16 @@ struct GmailService: MailService {
 
     private func summary(_ item: ThreadList.Item) async throws -> MailThread? {
         if let saved = await summaries.thread(item.id, historyID: item.historyId) { return saved }
-        let headers = ["From", "To", "Subject", "Date"].map { URLQueryItem(name: "metadataHeaders", value: $0) }
         do {
-            guard let thread = MailThread(try await get(GmailThread.self, "threads/\(item.id)", [.init(name: "format", value: "metadata")] + headers)) else { return nil }
+            guard let thread = MailThread(try await metadata(item.id)) else { return nil }
             await summaries.save(thread, historyID: item.historyId)
             return thread
         } catch MailError.server(404) { return nil }
+    }
+
+    /// A conversation without its contents.
+    private func metadata(_ id: String) async throws -> GmailThread {
+        try await get(GmailThread.self, "threads/\(id)", [.init(name: "format", value: "metadata")] + ["From", "To", "Subject", "Date"].map { .init(name: "metadataHeaders", value: $0) })
     }
 
     private func get<T: Decodable>(_ type: T.Type, _ path: String, _ query: [URLQueryItem] = []) async throws -> T {

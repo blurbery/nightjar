@@ -8,6 +8,9 @@ struct MailContact: Hashable, Sendable {
         text.wholeMatch(of: /[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/) != nil
     }
 
+    /// Capital letters don't make an address different.
+    func isAt(_ address: String) -> Bool { !address.isEmpty && self.address.caseInsensitiveCompare(address) == .orderedSame }
+
     static let unknown = MailContact(name: "(Unknown sender)", address: "")
 
     /// Reads a `To`, `Cc`, `From` or `Reply-To` header.

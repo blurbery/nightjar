@@ -11,7 +11,8 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Undo send**: sending an email cannot be undone once tapped.
 - **Snooze and mute**: you can view Gmail's **Snoozed** folder, but you cannot snooze or mute a conversation from Opal Mail.
 - **Bcc and links**: you can't add **Bcc** to a new email, though one already on a draft is kept. Formatting can't include links or pictures within the text. Quoted or forwarded text cannot be edited before sending.
-- **Removing or managing labels**: **More > Label as** can add an existing Gmail label, but cannot remove a label or create, rename or delete labels.
+- **Deleting labels**: you can make and rename labels, but not delete them or change their colours. Deleting one can't be undone, so do that in Gmail.
+- **Other rules**: a rule can only be for one sender, and only send their email to one place. For anything else, such as rules by subject, use Gmail's filters.
 - **Multiple accounts**: only one Google account can be signed in at a time.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
 - **Permanent deletion**: there is no "Delete forever" or "Empty Bin" action. By design, Opal Mail uses the `gmail.modify` scope instead of full account access, so Gmail removes items in **Bin** and **Spam** automatically after 30 days.
@@ -22,8 +23,12 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Attachments**: a file is downloaded again each time you open or save it, because no copy is kept. One download runs at a time, and asking for another file stops the first. ZIP files, contacts, calendar files, web pages and attached emails can be saved but not opened.
 - **iOS version**: requires iOS 27.1 or later.
 - **Unread badge cap**: unread counts request up to 99 messages per view, so larger totals appear as `99+`.
+- **Nested labels**: a label inside another is listed by its full name, such as "Work/Clients", not folded under it. Renaming one with others inside changes them one at a time, so if the connection drops partway, rename it again to finish.
+- **Sender rules**: Gmail decides which new emails a rule applies to, and its matching is looser than Opal Mail's. A very similar address could match too. Changing a rule doesn't take an earlier label off emails you already have. If Undo can't reach Gmail to take back the rule, it says so and doesn't try again by itself, though moved emails still go back.
+- **Moving a sender's emails**: the newest 200 are checked one by one for the exact address, and anyone else found among them is left out of the rest too. Beyond those, Opal Mail relies on Gmail's search. Emails you sent from another address of your own count as someone else's until a sent one shows in **Recent emails**.
 - **Search scope**: Gmail search excludes **Spam** and **Bin**.
 - **Replying in a conversation**: **Reply** and **Reply all** answer the newest message that belongs to the list you opened, not an earlier one. In **Bin**, that is the newest message in the bin.
+- **Sender's circle**: it shows an initial on a colour. Opal Mail doesn't look up contacts or photos of other people.
 - **No suggestions**: there is no contact autocomplete. A pasted name with an address keeps only the address.
 - **7-day sign-in expiry in Google Testing mode**: personal Google Cloud projects left in **Testing** require signing in again every 7 days. See [Set up Google sign-in](set-up-google.md).
 - **Wide HTML emails**: emails with fixed-width tables wider than the screen are reflowed where possible and zoomed down (to a minimum of 25%) if they still overflow.

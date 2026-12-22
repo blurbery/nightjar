@@ -8,7 +8,7 @@ Your mail is grouped into main views, folders and your own Gmail labels.
 
 - **Main views**: **Primary**, **Social**, **Promotions**, **Updates**, **Starred** and **Important**. On iPhone and a closed iPhone Duo, these appear as a scrollable bar under the title. On an open iPhone Duo and iPad, they sit at the top of the sidebar.
 - **Folders**: **Sent**, **Drafts**, **Spam**, **Bin**, **All mail**, **Whole inbox**, **Snoozed** and **Forums**. Open them from the menu or sidebar.
-- **Labels**: any custom labels you created in Gmail appear in alphabetical order below Folders.
+- **Labels**: your own labels appear in alphabetical order below Folders. Tap **New label** (the plus beside **Labels**) to make one. Press and hold a label and tap **Rename label…** to rename it. See [Labels, categories and stars](#labels-categories-and-stars).
 
 The main views show their unread message count (up to `99+`) in the menu, sidebar, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it.
 
@@ -30,8 +30,8 @@ Tap a conversation to open it.
 - Opal Mail expands the newest email and any unread emails automatically.
 - Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM". Emails from earlier years also show the year.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
-- Tap any email's sender header to expand or collapse that message.
-- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting, in Settings or using another app, and an email you mark as unread stays unread while you have it open. To stop emails being marked by themselves, turn off [Mark as read when opened](#settings).
+- Tap the line with the sender's name to expand or collapse that message. Tap the sender's circle to open [their profile](#a-senders-profile).
+- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting, in Settings, on a sender's profile or using another app, and an email you mark as unread stays unread while you have it open. To stop emails being marked by themselves, turn off [Mark as read when opened](#settings).
 - If a message has attachments, Opal Mail lists them beneath the message. See [Attachments](#attachments).
 
 To answer the newest email in an open conversation (in **Bin** or **Spam**, the newest one in that folder):
@@ -61,6 +61,36 @@ Some files can only be saved or shared, not opened:
 
 Opening or saving a file never marks an email as read or changes it. Closing the email, opening another, changing view, selecting emails, writing or signing out stops a download. Folding or unfolding an iPhone Duo doesn't.
 
+## A sender's profile
+
+In an open email, tap the sender's circle. For the open email or one selected email you can also open **More** and tap **View sender**, which shows whoever sent the newest email you received in it. In the list, tapping a circle still selects the email.
+
+- The full address is under the name. Check it if something seems odd, because anyone can write any name. Tap it to copy it.
+- **New email** opens the write page with their address filled in.
+- **Recent emails** shows up to 10 of the latest from that address, wherever they are except **Spam** and **Bin**. A blue dot means unread. Looking at them here doesn't mark them read. Tap one to close the profile and open its conversation.
+
+### Moving a sender's emails
+
+The profile has two separate ways to sort someone's emails. Neither is shown for your own address.
+
+**Always send to…** makes a rule for new emails. Gmail keeps it, so it works even when Opal Mail is closed.
+
+1. Tap **Always send to…**. The first time, Opal Mail explains why Google will ask you to sign in again. Tap **Continue** and allow it, or **Not now** to leave things as they are. If you say no, everything else still works.
+2. Leave **Move existing emails too** on to move the emails you already have as well, or turn it off.
+3. Tap a category or label, or **New label…**. If existing emails will move too, Opal Mail asks you to confirm with **Set rule**.
+
+- A label takes new emails out of the inbox. A category keeps them in it.
+- The profile shows the rule beside **New emails go to**. To change it, tap **Always send to…** again and choose somewhere else.
+- **Remove rule** stops it. Emails already moved stay where they are.
+
+**Move all emails…** moves the emails you have now, once, without a rule. It asks you to confirm with **Move all**, and needs no extra permission.
+
+Moving to a label adds it to every email from that exact address and takes them out of the inbox. It doesn't take off other labels. Moving to a category changes only the emails still in the inbox. **Spam**, **Bin** and drafts are left alone, and so are other people's replies in the same conversations.
+
+When it's done, a message says how many moved, with **Undo**. Undo puts back only what changed. If the emails moved along with a new rule, it also removes that rule, or puts the earlier one back, and says so.
+
+To see every rule, open **Settings > Sender rules**. Tap one to change or remove it.
+
 ## Selecting multiple emails
 
 You can act on several conversations at once:
@@ -86,7 +116,7 @@ Swipe a row in the list for quick actions. You can change the first two in [Sett
 - **More > Report spam** moves received emails in the conversation to **Spam**.
 - In **Bin**, tap **Restore** (in the toolbar or by swiping left) to put received emails back in the inbox and your own replies back in **Sent**.
 - In **Spam**, tap **Not spam** to do the same.
-- You can also use **More > Move to** from **Bin** or **Spam** to place a conversation straight into an inbox category (**Primary**, **Social**, **Promotions**, **Updates** or **Forums**).
+- You can also use **More > Move to** from **Bin** or **Spam** to place a conversation straight into an inbox category (**Primary**, **Social**, **Promotions**, **Updates** or **Forums**) or under one of your labels.
 - On an open iPhone Duo and iPad, archiving, deleting or restoring the open email opens the next one, unless **After archiving or deleting** in **Settings** says otherwise.
 
 There is no permanent delete button. As noted in the **Bin** and **Spam** headers, Gmail deletes messages in those folders permanently after 30 days.
@@ -108,9 +138,18 @@ Press and hold an email to select it. **Mark as read** appears at the top. Selec
 ## Labels, categories and stars
 
 - **Stars**: tap the star on any list row or next to the subject of an open conversation to **Add star** or **Remove star**. Tapping a star does not cancel a multi-email selection.
-- **Labels**: open **More > Label as** and choose one of your Gmail labels to add it. Removing or creating labels is not built yet.
-- **Categories**: open **More > Move to** and choose **Primary**, **Social**, **Promotions**, **Updates** or **Forums**. **Move to**, **Mark important** and **Report spam** aren't shown for conversations that hold only emails you sent.
+- **Label as**: open **More > Label as**. Labels the email already has are ticked. Tap one to add it, or to take off one that is ticked. The email stays in the inbox. With several emails selected, a label is ticked only if all of them have it, and tapping one that isn't adds it to them all.
+- **Move to**: open **More > Move to** and choose a category (**Primary**, **Social**, **Promotions**, **Updates** or **Forums**) or one of your labels. Moving to a label adds it and takes the email out of the inbox, **Spam** or **Bin**. If you are looking at one label and move the email to another, it leaves the first.
+- **New label…** is at the bottom of both menus. The label you make is used straight away.
+- The categories in **Move to**, **Mark important** and **Report spam** aren't shown for conversations that hold only emails you sent.
 - **Importance**: open **More** and tap **Mark important** or **Mark not important**.
+
+### Making and renaming labels
+
+You can make a label from the menu or sidebar, from **Move to** and **Label as**, and from **Settings > Labels**. Tap a label in **Settings > Labels** to rename it.
+
+- Capital letters don't make a name different, so "work" and "Work" can't both exist. Gmail keeps some names for itself, such as "Inbox".
+- A slash puts one label inside another, as in Gmail: "Work/Clients" is inside "Work". Renaming "Work" renames everything inside it too.
 
 ## Search
 
@@ -195,6 +234,8 @@ Open the menu (or sidebar) and tap **Settings**, the gear beside your address. C
 | **Signature** | On or off, and your own text | Off |
 
 - **Account** shows who is signed in. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too.
+- **Labels** opens a page where you can make and rename labels.
+- **Sender rules** lists the rules made with **Always send to…**, and any filter made in Gmail that does the same. Tap one to change or remove it. Other Gmail filters aren't listed or changed.
 - **Appearance** covers the whole app. Emails that choose their own colours stay on white.
 - **Preview** is how much of each email the list shows under its subject. At the largest text sizes it shows one line more than you choose, unless you choose **None**.
 - **Swipe left** and **Swipe right**: swiping all the way across does what you choose. **Archive** has **Delete** beside it. If you choose **Delete**, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.

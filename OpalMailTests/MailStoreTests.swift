@@ -71,7 +71,11 @@ actor ControlledService: MailService {
     func failListing(_ error: MailError?) { listError = error }
     private var pageSize = 100
 
-    init(_ threads: [MailThread]) { self.threads = threads }
+    nonisolated let asksBeforeRules: Bool
+    init(_ threads: [MailThread], asksBeforeRules: Bool = false) {
+        self.threads = threads
+        self.asksBeforeRules = asksBeforeRules
+    }
     func failChange(_ number: Int, with error: MailError = .server(400)) { failures[number] = error }
     func loseAnswer(to number: Int) { lostAnswers.insert(number) }
     func setOffline(_ offline: Bool) { isOffline = offline }
@@ -82,7 +86,34 @@ actor ControlledService: MailService {
     func labels(of id: String) -> Set<String> { threads.flatMap(\.messages).first { $0.id == id }?.labels ?? [] }
 
     func address() -> String { "me@example.com" }
-    func labels() -> [UserLabel] { [] }
+    private(set) var userLabels: [UserLabel] = []
+    func setLabels(_ names: String...) { userLabels = names.map { UserLabel(id: "id-\($0)", name: $0) } }
+    let naming = Gate(), labelling = Gate()
+    /// What goes wrong with each change to a label, counted from 1, and whether it goes through all the same.
+    private var labelFailures: [Int: (error: any Error, works: Bool)] = [:]
+    private var labelChanges = 0
+    func failLabelChange(_ number: Int, with error: any Error, works: Bool = false) { labelFailures[number] = (error, works) }
+    func labels() async -> [UserLabel] {
+        // Decided when asked, then delayed.
+        let answer = UserLabel.sorted(userLabels)
+        await labelling.pass()
+        return answer
+    }
+    func createLabel(_ name: String) async throws -> UserLabel {
+        try await changeLabel(UserLabel(id: "new-\(name)", name: name))
+    }
+    func renameLabel(_ id: String, to name: String) async throws -> UserLabel { try await changeLabel(UserLabel(id: id, name: name)) }
+    private func changeLabel(_ label: UserLabel) async throws -> UserLabel {
+        labelChanges += 1
+        let failure = labelFailures[labelChanges]
+        await naming.pass()
+        if let failure, !failure.works { throw failure.error }
+        // As Gmail does.
+        if userLabels.contains(where: { $0.id != label.id && $0.isNamed(label.name) }) { throw LabelProblem.taken(label.name) }
+        userLabels = userLabels.filter { $0.id != label.id } + [label]
+        if let failure { throw failure.error }
+        return label
+    }
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage {
         // The reply is decided when asked, then delayed, as on a slow connection.
         let found = threads.filter(mailbox.contains), start = pageToken.flatMap(Int.init) ?? 0
@@ -92,6 +123,55 @@ actor ControlledService: MailService {
         return ThreadPage(threads: Array(found.dropFirst(start).prefix(pageSize)), nextPageToken: found.count > start + pageSize ? "\(start + pageSize)" : nil)
     }
     func search(_ text: String, pageToken: String?) -> ThreadPage { ThreadPage(threads: threads.filter { $0.subject.contains(text) }) }
+    /// Who sent each message, for those not from a@example.com.
+    private var senders: [String: String] = [:]
+    func setSender(_ address: String, of ids: String...) { for id in ids { senders[id] = address } }
+    /// Everything from an address outside Spam and Bin, drafts left out.
+    func from(_ address: String) -> [(message: MessageRef, thread: MailThread)] {
+        threads.flatMap { thread in thread.messages.map { ($0, thread) } }
+            .filter { senders[$0.0.id] ?? "a@example.com" == address && $0.0.labels.isDisjoint(with: ["SPAM", "TRASH", "DRAFT"]) }
+    }
+    let finding = Gate(), ruling = Gate()
+    private(set) var searches = 0
+    func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) async throws -> [MessageRef] {
+        if isOffline { throw MailError.offline }
+        searches += 1
+        let found = from(address).filter { $0.thread.date <= date && (!inInbox || $0.message.has("INBOX")) }.map { MessageRef(id: $0.message.id, labels: $0.message.labels.intersection(labels)) }
+        await finding.pass()
+        return found
+    }
+    private(set) var senderRules: [SenderRule] = [], ruleLog: [String] = []
+    func setRules(_ rules: SenderRule...) { senderRules = rules }
+    /// What goes wrong with each kind of request about rules: "list", "create" or "delete".
+    private var ruleFailures: [String: MailError] = [:]
+    func failRules(_ kind: String, with error: MailError?) { ruleFailures[kind] = error }
+    func rules() throws -> [SenderRule] {
+        if let error = ruleFailures["list"] { throw error }
+        return senderRules
+    }
+    func createRule(_ rule: SenderRule) async throws -> SenderRule {
+        await ruling.pass()
+        ruleLog.append("create \(rule.labelID)")
+        if let error = ruleFailures["create"] { throw error }
+        var made = rule
+        made.id = "rule-\(ruleLog.count)"
+        senderRules.append(made)
+        return made
+    }
+    func deleteRule(_ id: String) throws {
+        ruleLog.append("delete \(id)")
+        if let error = ruleFailures["delete"] { throw error }
+        senderRules.removeAll { $0.id == id }
+    }
+    let history = Gate()
+    private var historyError: MailError?
+    func failHistory(_ error: MailError?) { historyError = error }
+    func recentEmails(from address: String) async throws -> [SenderEmail] {
+        let answer = from(address).prefix(10).map { SenderEmail(id: $0.message.id, subject: $0.thread.subject, date: $0.thread.date, thread: $0.thread) }, error = historyError
+        await history.pass()
+        if let error { throw error }
+        return answer
+    }
     func messages(in threadID: String) async throws -> [MailMessage] {
         reads += 1
         let answer = Result { try contents(of: threadID) }

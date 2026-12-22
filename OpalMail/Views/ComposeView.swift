@@ -132,7 +132,7 @@ struct ComposeView: View {
         .presentationBackground(Color.opalSheet)
         .onAppear(perform: fetchFiles)
         .onDisappear { incoming.stop() }
-        .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = .to } }
+        .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = draft.to.isEmpty ? .to : .subject } }
     }
 
     /// Adds files in the order they were chosen, once each is ready.

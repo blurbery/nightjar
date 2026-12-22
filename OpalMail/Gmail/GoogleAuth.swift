@@ -7,6 +7,8 @@ struct GoogleConfig: Sendable {
     static let scope = "https://www.googleapis.com/auth/gmail.modify"
     /// Only for the profile photo. The app works without it.
     static let photoScope = "https://www.googleapis.com/auth/userinfo.profile"
+    /// Only for sender rules, which are Gmail filters. Asked for the first time someone uses them, never at an ordinary sign-in.
+    static let rulesScope = "https://www.googleapis.com/auth/gmail.settings.basic"
     let clientID: String
 
     init?(clientID: String?) {
@@ -23,6 +25,8 @@ struct GoogleConfig: Sendable {
 /// One sign-in attempt, using PKCE so no client secret is needed.
 struct SignInRequest: Sendable {
     let config: GoogleConfig
+    /// Google can't add to an earlier sign-in from an app, so rules are asked for together with everything else.
+    var asksForRules = false
     let state = Self.random()
     let verifier = Self.random()
 
@@ -30,7 +34,7 @@ struct SignInRequest: Sendable {
         var parts = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         parts.queryItems = [
             .init(name: "client_id", value: config.clientID), .init(name: "redirect_uri", value: config.redirectURI),
-            .init(name: "response_type", value: "code"), .init(name: "scope", value: "\(GoogleConfig.scope) \(GoogleConfig.photoScope)"), .init(name: "state", value: state),
+            .init(name: "response_type", value: "code"), .init(name: "scope", value: ([GoogleConfig.scope, GoogleConfig.photoScope] + (asksForRules ? [GoogleConfig.rulesScope] : [])).joined(separator: " ")), .init(name: "state", value: state),
             .init(name: "code_challenge", value: Data(SHA256.hash(data: Data(verifier.utf8))).base64URL), .init(name: "code_challenge_method", value: "S256"),
             .init(name: "prompt", value: "consent"),
         ]
@@ -147,6 +151,9 @@ actor GoogleAuth {
         granted = reply.scopes
         return reply.access_token
     }
+
+    /// Whether the person let the app set sender rules, as Google said with the last token.
+    var allowsRules: Bool { granted.contains(Substring(GoogleConfig.rulesScope)) }
 
     /// A token for the profile photo, or nil if the person hasn't allowed that.
     func photoToken() async -> String? {

@@ -4,6 +4,8 @@ import Foundation
 enum GmailLabel {
     static let inbox = "INBOX", unread = "UNREAD", starred = "STARRED", important = "IMPORTANT"
     static let sent = "SENT", draft = "DRAFT", spam = "SPAM", trash = "TRASH"
+    /// The rest of Gmail's own, none of which email can be sent to by a rule.
+    static let others: Set = [inbox, unread, starred, important, sent, draft, spam, trash, "CHAT"]
     static let categories = ["CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"]
 }
 
@@ -33,6 +35,8 @@ struct MailThread: Identifiable, Hashable, Sendable {
     var drafts: [String] = []
     /// How many emails the conversation has, whichever of them this view covers.
     var count = 1
+    /// Who sent the newest email that came to you. Nil if you only sent some.
+    var from: MailContact?
 
     func has(_ label: String) -> Bool { messages.contains { $0.has(label) } }
     var isUnread: Bool { has(GmailLabel.unread) }
@@ -78,6 +82,17 @@ struct LabelEdit: Hashable, Sendable {
     }
 
     var inverse: LabelEdit { LabelEdit(messageIDs: messageIDs, change: change.inverse) }
+}
+
+/// One line of someone's recent emails, with the conversation it is in, so opening it is instant.
+struct SenderEmail: Identifiable, Hashable, Sendable {
+    let id: String
+    let subject: String
+    let date: Date
+    var thread: MailThread
+
+    var isUnread: Bool { labels.contains(GmailLabel.unread) }
+    var labels: Set<String> { thread.messages.first { $0.id == id }?.labels ?? [] }
 }
 
 /// A single message with its body, loaded when a conversation opens.

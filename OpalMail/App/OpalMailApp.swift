@@ -59,8 +59,18 @@ final class Session {
         store = MailStore(service: GmailService(auth: auth, session: network), address: address, settings: settings)
     }
 
+    /// Asks Google to allow sender rules as well, for this account only. Says whether it did. Saying no changes nothing.
+    func allowRules(using browser: WebAuthenticationSession) async -> Bool {
+        guard let store, !isSample else { return isSample }
+        await signIn(using: browser, as: store.address, allowingRules: true)
+        return settings.allowsRules
+    }
+
+    /// Whether an ordinary sign-in asks for rules. Only if they were allowed before, or signing in again would turn them off.
+    var keepsRules: Bool { settings.allowsRules && store != nil && !isSample }
+
     /// `address` is the only account to accept, for when an unfinished email would be lost by changing to another.
-    func signIn(using browser: WebAuthenticationSession, as address: String? = nil) async {
+    func signIn(using browser: WebAuthenticationSession, as address: String? = nil, allowingRules: Bool = false) async {
         guard let config = GoogleConfig.bundled else {
             errorText = "This build has no Google client ID yet. The README explains how to add one."
             return
@@ -70,10 +80,11 @@ final class Session {
         defer { isSigningIn = false }
         let current = beginAttempt()
         do {
-            let request = SignInRequest(config: config)
+            let request = SignInRequest(config: config, asksForRules: allowingRules || keepsRules)
             let callback = try await browser.authenticate(using: request.url, callback: .customScheme(config.redirectScheme), additionalHeaderFields: [:])
             guard let code = request.code(from: callback) else {
-                errorText = "Google didn't finish the sign-in. Please try again."
+                // Saying no to rules on Google's page is an answer, not a problem.
+                if !allowingRules { errorText = "Google didn't finish the sign-in. Please try again." }
                 return
             }
             try await finish(request, code: code, attempt: current, as: address)
@@ -94,7 +105,7 @@ final class Session {
         guard current == attempt else { return }
         let candidate = try await GoogleAuth.candidate(for: request, code: code, session: network)
         let service = GmailService(auth: candidate, session: network)
-        let address = try await service.address()
+        let address = try await service.address(), allowsRules = await candidate.allowsRules
         guard current == attempt else { return }
         if let expected, expected.lowercased() != address.lowercased() { throw MailError.otherAccount(expected) }
         // The old sign-in could be renewing right now, and mustn't save over the new one.
@@ -111,11 +122,12 @@ final class Session {
         let old = auth
         auth = candidate
         if let store, !isSample, store.address.lowercased() == address.lowercased() {
+            settings.allowsRules = allowsRules
             store.signedInAgain(using: service)
         } else {
             store?.stop()
             // It may be someone else's, such as after restoring a backup, which has settings but no sign-in.
-            settings.forgetSignature()
+            settings.forgetAccount()
             open(candidate, address: address)
         }
         await old?.retire()
@@ -129,7 +141,7 @@ final class Session {
         store?.stop()
         store = nil
         self.auth = nil
-        settings.forgetSignature()
+        settings.forgetAccount()
         if !isSample, await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
         isSample = false
     }

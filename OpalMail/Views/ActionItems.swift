@@ -29,16 +29,21 @@ struct ActionItems: ToolbarContent {
             Menu("More", systemImage: "ellipsis") {
                 if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
                 if !isSelection { Button("Forward", systemImage: "arrowshape.turn.up.right") { forward?() }.disabled(forward == nil) }
+                if targets.count == 1, let from = targets[0].from { Button("View sender", systemImage: "person.crop.circle") { store.showSender(from) } }
                 let hasReceived = store.hasReceived(targets)
-                if hasReceived {
-                    Menu("Move to", systemImage: "folder") {
+                Menu("Move to", systemImage: "folder") {
+                    if hasReceived {
                         ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { withAnimation(.snappy) { store.move(targets, to: box) } } }
+                        Divider()
                     }
+                    ForEach(store.labels) { label in Button(label.name) { move(to: label) } }
+                    Button("New label…", systemImage: "plus") { store.naming = LabelNaming { move(to: $0) } }
                 }
-                if !store.labels.isEmpty {
-                    Menu("Label as", systemImage: "tag") {
-                        ForEach(store.labels) { label in Button(label.name) { store.addLabel(label, to: targets) } }
+                Menu("Label as", systemImage: "tag") {
+                    ForEach(store.labels) { label in
+                        Toggle(label.name, isOn: Binding { store.allHave(label, targets) } set: { _ in withAnimation(.snappy) { store.toggleLabel(label, on: targets) } })
                     }
+                    Button("New label…", systemImage: "plus") { store.naming = LabelNaming { store.addLabel($0, to: targets) } }
                 }
                 if hasReceived {
                     let important = targets.contains(where: \.isImportant)
@@ -48,6 +53,8 @@ struct ActionItems: ToolbarContent {
             }
         }
     }
+
+    private func move(to label: UserLabel) { withAnimation(.snappy) { store.move(targets, to: label, from: box) } }
 
     private var readButton: some View {
         let unread = targets.contains(where: \.isUnread)

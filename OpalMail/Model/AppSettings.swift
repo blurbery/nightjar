@@ -54,6 +54,9 @@ final class AppSettings {
     var usesSignature: Bool { didSet { save(usesSignature, "usesSignature") } }
     var signature: String { didSet { save(signature.isEmpty ? nil : signature, "signature") } }
 
+    /// Google allowed sender rules, so signing in to the same account again asks for them too.
+    var allowsRules: Bool { didSet { save(allowsRules, "allowsRules") } }
+
     private let defaults: UserDefaults?
 
     /// Without `defaults`, nothing is saved. Tests rely on that, because they run inside the real app.
@@ -74,6 +77,7 @@ final class AppSettings {
         afterMoving = choice("afterMoving") ?? .next
         usesSignature = saved("usesSignature") ?? false
         signature = saved("signature") ?? ""
+        allowsRules = saved("allowsRules") ?? false
     }
 
     private static let prefix = "settings."
@@ -106,8 +110,9 @@ final class AppSettings {
         return usesSignature && !text.isEmpty ? text : nil
     }
 
-    /// It belongs to whoever is signed in, so it goes when they do.
-    func forgetSignature() {
+    /// These belong to whoever is signed in, so they go when they do.
+    func forgetAccount() {
+        allowsRules = false
         usesSignature = false
         signature = ""
     }

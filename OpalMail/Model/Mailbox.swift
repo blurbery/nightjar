@@ -3,12 +3,14 @@ import Foundation
 enum Mailbox: Hashable, Sendable {
     case primary, social, promotions, updates, starred, important
     case inbox, forums, snoozed, sent, drafts, allMail, spam, bin
-    case label(UserLabel)
+    /// Only the ID, because a label can be renamed while its view is open or saved. `MailStore.title(of:)` has its name.
+    case label(id: String)
 
     static let main: [Mailbox] = [.primary, .social, .promotions, .updates, .starred, .important]
     static let folders: [Mailbox] = [.sent, .drafts, .spam, .bin, .allMail, .inbox, .snoozed, .forums]
     static let movable: [Mailbox] = [.primary, .social, .promotions, .updates, .forums]
 
+    /// What a built-in view is called. For any view, including labels, use `MailStore.title(of:)`.
     var title: String {
         switch self {
         case .primary: "Primary"
@@ -25,7 +27,7 @@ enum Mailbox: Hashable, Sendable {
         case .allMail: "All mail"
         case .spam: "Spam"
         case .bin: "Bin"
-        case .label(let label): label.name
+        case .label: "Label"
         }
     }
 
@@ -72,7 +74,7 @@ enum Mailbox: Hashable, Sendable {
         case .drafts: return [GmailLabel.draft]
         case .spam: return [GmailLabel.spam]
         case .bin: return [GmailLabel.trash]
-        case .label(let label): return [label.id]
+        case .label(let id): return [id]
         default: return []
         }
     }

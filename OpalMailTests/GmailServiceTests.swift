@@ -139,6 +139,125 @@ struct GmailServiceTests {
         #expect(page.threads.map(\.id) == ["t"])
     }
 
+    @Test func labelsAreCreatedAndRenamed() async throws {
+        let gmail = service { _ in .init(body: "{\"id\":\"L1\",\"name\":\"Bills\"}") }
+        #expect(try await gmail.createLabel("Bills") == UserLabel(id: "L1", name: "Bills"))
+        _ = try await gmail.renameLabel("L1", to: "Bills")
+        #expect(gmailCalls.map { "\($0.method) \($0.url.path()) \($0.body)" } == ["POST /gmail/v1/users/me/labels {\"name\":\"Bills\"}", "PATCH /gmail/v1/users/me/labels/L1 {\"name\":\"Bills\"}"])
+    }
+
+    @Test(arguments: [(409, LabelProblem.taken("Inbox")), (400, .refused), (404, .gone)])
+    func labelRefusalsArePlain(status: Int, problem: LabelProblem) async {
+        await #expect(throws: problem) { try await service { _ in .init(status: status) }.createLabel("Inbox") }
+        #expect(problem.errorDescription?.contains("error") == false)
+    }
+
+    /// The label was made but the answer was lost, so the second try finds the name in use.
+    @Test @MainActor func aLabelMadeByALostRequestIsNotAClash() async throws {
+        let tries = Mutex(0)
+        let gmail = service { call in
+            if call.method == "POST" { return tries.withLock { $0 += 1; return $0 == 1 ? .init(error: .networkConnectionLost) : .init(status: 409) } }
+            return .init(body: call.url.path().hasSuffix("/labels") && tries.withLock({ $0 }) > 0 ? "{\"labels\":[{\"id\":\"L1\",\"name\":\"Bills\",\"type\":\"user\"}]}" : "{}")
+        }
+        #expect(try await MailStore(service: gmail, address: "me@example.com").createLabel("Bills") == UserLabel(id: "L1", name: "Bills"))
+    }
+
+    @Test func recentEmailsComeOnlyFromThatAddress() async throws {
+        let emails = try await service { call in
+            let path = call.url.path()
+            if path.hasSuffix("/messages") { return .init(body: "{\"messages\":[{\"id\":\"m3\",\"threadId\":\"t2\"},{\"id\":\"m2\",\"threadId\":\"t1\"},{\"id\":\"m1\",\"threadId\":\"t1\"},{\"id\":\"x\",\"threadId\":\"gone\"}]}") }
+            if path.hasSuffix("/gone") { return .init(status: 404) }
+            func message(_ id: String, _ from: String, _ labels: String) -> String {
+                "{\"id\":\"\(id)\",\"internalDate\":\"1000\",\"labelIds\":[\(labels)],\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(from)\"},{\"name\":\"Subject\",\"value\":\"\(id)\"}]}}"
+            }
+            // The second only has the address as its name.
+            return .init(body: path.hasSuffix("/t1") ? "{\"id\":\"t1\",\"messages\":[\(message("m1", "Sam <SAM@example.com>", "\"UNREAD\"")),\(message("m2", "\\\"sam@example.com\\\" <evil@example.org>", ""))]}"
+                : "{\"id\":\"t2\",\"messages\":[\(message("m3", "sam@example.com", "\"INBOX\""))]}")
+        }.recentEmails(from: "sam@example.com")
+        #expect(emails.map(\.id) == ["m3", "m1"] && emails.map(\.isUnread) == [false, true] && emails.last?.subject == "m1")
+        // The whole conversation, so archiving it from here covers all of it.
+        #expect(emails.last?.thread.messages.map(\.id) == ["m1", "m2"])
+        #expect(gmailCalls.allSatisfy { $0.method == "GET" } && gmailCalls.first?.url.query()?.contains("from:%22sam@example.com%22") == true)
+    }
+
+    // MARK: Sender rules
+
+    @Test func onlyPlainSenderRulesAreRead() async throws {
+        let others = [
+            "{\"id\":\"1\",\"criteria\":{\"from\":\"a@example.com\",\"subject\":\"Sale\"},\"action\":{\"addLabelIds\":[\"L\"]}}", "{\"id\":\"2\",\"criteria\":{\"from\":\"a@example.com OR b@example.com\"},\"action\":{\"addLabelIds\":[\"L\"]}}",
+            "{\"id\":\"3\",\"criteria\":{\"from\":\"a@example.com\",\"hasAttachment\":true},\"action\":{\"addLabelIds\":[\"L\"]}}", "{\"id\":\"4\",\"criteria\":{\"from\":\"example.com\"},\"action\":{\"addLabelIds\":[\"L\"]}}",
+            "{\"id\":\"5\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"TRASH\"]}}", "{\"id\":\"6\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"L\",\"STARRED\"]}}",
+            "{\"id\":\"7\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"L\"],\"removeLabelIds\":[\"INBOX\",\"UNREAD\"]}}", "{\"id\":\"8\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"L\"],\"forward\":\"b@example.com\"}}",
+            "{\"id\":\"9\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"removeLabelIds\":[\"INBOX\"]}}", "{\"id\":\"10\",\"criteria\":{\"from\":\"a@example.com\",\"somethingNew\":\"x\"},\"action\":{\"addLabelIds\":[\"L\"]}}", "{\"id\":\"11\"}",
+        ]
+        let ours = ["{\"id\":\"a\",\"criteria\":{\"from\":\"a@example.com\",\"hasAttachment\":false,\"size\":0,\"query\":\"\"},\"action\":{\"addLabelIds\":[\"L\"],\"removeLabelIds\":[\"INBOX\"]}}",
+                    "{\"id\":\"b\",\"criteria\":{\"from\":\"b@example.com\"},\"action\":{\"addLabelIds\":[\"CATEGORY_SOCIAL\"]}}"]
+        let rules = try await service { _ in .init(body: "{\"filter\":[\((others + ours).joined(separator: ","))]}") }.rules()
+        #expect(rules == [SenderRule(id: "a", address: "a@example.com", labelID: "L", skipsInbox: true), SenderRule(id: "b", address: "b@example.com", labelID: "CATEGORY_SOCIAL", skipsInbox: false)])
+        #expect(try await service { _ in .init() }.rules().isEmpty)
+    }
+
+    @Test func rulesAreMadeAsGmailExpects() async throws {
+        let gmail = service { _ in .init(body: "{\"id\":\"f\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"L\"],\"removeLabelIds\":[\"INBOX\"]}}") }
+        let rule = try #require(SenderRule(from: "a@example.com", to: .label(id: "L")))
+        #expect(try await gmail.createRule(rule).id == "f")
+        try await gmail.deleteRule("f")
+        #expect(gmailCalls.map { "\($0.method) \($0.url.path())" } == ["POST /gmail/v1/users/me/settings/filters", "DELETE /gmail/v1/users/me/settings/filters/f"])
+        let body = try #require(JSONSerialization.jsonObject(with: Data(gmailCalls[0].body.utf8)) as? [String: [String: Any]])
+        #expect(body["criteria"] as? [String: String] == ["from": "a@example.com"] && body["action"] as? [String: [String]] == ["addLabelIds": ["L"], "removeLabelIds": ["INBOX"]])
+        let category = try #require(SenderRule(from: "a@example.com", to: .social))
+        #expect(category.labelID == "CATEGORY_SOCIAL" && !category.skipsInbox && SenderRule(from: "a@example.com", to: .starred) == nil && SenderRule(from: "nobody", to: .social) == nil)
+        // One that has already gone is as good as deleted.
+        try await service { _ in .init(status: 404) }.deleteRule("f")
+    }
+
+    /// Making a rule twice would leave two.
+    @Test(arguments: [(true, true, 1), (false, true, 2), (true, false, 1)])
+    func aRuleWhoseAnswerWasLostIsLookedForFirst(wasMade: Bool, canLook: Bool, makes: Int) async throws {
+        let tries = Mutex(0), made = "{\"id\":\"f\",\"criteria\":{\"from\":\"a@example.com\"},\"action\":{\"addLabelIds\":[\"CATEGORY_SOCIAL\"]}}"
+        let gmail = service { call in
+            if call.method == "POST" { return tries.withLock { $0 += 1; return $0 == 1 ? .init(error: .networkConnectionLost) : .init(body: made) } }
+            return canLook ? .init(body: wasMade ? "{\"filter\":[\(made)]}" : "{}") : .init(status: 400)
+        }
+        let rule = try #require(SenderRule(from: "a@example.com", to: .social))
+        if canLook { #expect(try await gmail.createRule(rule).id == "f") } else { await #expect(throws: MailError.noAnswer) { try await gmail.createRule(rule) } }
+        #expect(tries.withLock { $0 } == makes)
+    }
+
+    @Test func rulesWithoutPermissionDoNotAskForANewSignIn() async {
+        let gmail = service { _ in .init(status: 403, body: "ACCESS_TOKEN_SCOPE_INSUFFICIENT") }
+        await #expect(throws: MailError.rulesNotAllowed) { try await gmail.rules() }
+        #expect(!MailError.rulesNotAllowed.needsSignIn && gmail.asksBeforeRules)
+    }
+
+    @Test func someonesEmailsAreFoundWithTheLabelsTheyHave() async throws {
+        let found = try await service { call in
+            let query = call.url.query() ?? "", path = call.url.path()
+            if path.hasSuffix("/messages") {
+                if query.contains("labelIds=INBOX") { return .init(body: "{\"messages\":[{\"id\":\"m1\"},{\"id\":\"like\"}]}") }
+                if query.contains("labelIds=L") { return .init(body: "{\"messages\":[{\"id\":\"m2\"}]}") }
+                return .init(body: query.contains("pageToken=2") ? "{\"messages\":[{\"id\":\"m2\"},{\"id\":\"like\"}]}" : "{\"messages\":[{\"id\":\"m1\"}],\"nextPageToken\":\"2\"}")
+            }
+            return .init(body: "{\"id\":\"x\",\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(path.hasSuffix("/like") ? "a@example.com.test" : "A <a@example.com>")\"}]}}")
+        }.messages(from: "a@example.com", before: Date(timeIntervalSince1970: 1000), inInbox: false, knowing: ["INBOX", "L"])
+        // The address that only looks alike is left alone.
+        #expect(found == [MessageRef(id: "m1", labels: ["INBOX"]), MessageRef(id: "m2", labels: ["L"])])
+        let query = gmailCalls.first?.url.query(percentEncoded: false) ?? ""
+        #expect(query.contains("from:\"a@example.com\" -in:drafts -in:chats before:1000") && !query.contains("includeSpamTrash") && gmailCalls.allSatisfy { $0.method == "GET" })
+    }
+
+    /// More than are checked one by one. The older ones from a stranger seen among the newest are left alone too.
+    @Test func strangersAreLeftOutOfALongList() async throws {
+        let all = (0..<250).map { "{\"id\":\"\($0)\"}" }.joined(separator: ",")
+        let found = try await service { call in
+            let query = call.url.query(percentEncoded: false) ?? "", path = call.url.path()
+            if path.hasSuffix("/messages") { return .init(body: "{\"messages\":[\(query.contains("a@example.com.test") ? "{\"id\":\"7\"},{\"id\":\"240\"}" : all)]}") }
+            return .init(body: "{\"id\":\"x\",\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"\(path.hasSuffix("/7") ? "a@example.com.test" : "a@example.com")\"}]}}")
+        }.messages(from: "a@example.com", before: .now, inInbox: true, knowing: [])
+        #expect(found.count == 248 && !found.contains { $0.id == "7" || $0.id == "240" })
+        #expect(gmailCalls.filter { $0.url.path().hasSuffix("/messages") }.allSatisfy { $0.url.query()?.contains("labelIds=INBOX") == true })
+    }
+
     @Test func anEmailWithImagesIsUploadedOnce() async throws {
         let gmail = service { _ in .init(status: 503) }
         var draft = Draft(to: "a@example.com", subject: "Hi", body: "Look")
@@ -438,6 +557,45 @@ struct GmailServiceTests {
         // The first account's email can no longer be sent by anyone.
         await #expect(throws: MailError.signInExpired) { try await old.send(Draft(to: "a@example.com")) }
         #expect(!FakeServer.calls.contains { $0.url.path().hasSuffix("/messages/send") })
+    }
+
+    /// An ordinary sign-in never asks for more than reading and organising email.
+    @Test func rulesAreAskedForOnlyWhenUsed() {
+        func scopes(_ request: SignInRequest) -> [String] { URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "scope" }?.value?.split(separator: " ").map(String.init) ?? [] }
+        #expect(scopes(SignInRequest(config: config)) == [GoogleConfig.scope, GoogleConfig.photoScope])
+        #expect(scopes(SignInRequest(config: config, asksForRules: true)) == [GoogleConfig.scope, GoogleConfig.photoScope, GoogleConfig.rulesScope])
+    }
+
+    @Test @MainActor func allowingRulesIsRememberedForThatAccountOnly() async throws {
+        let saved = MemoryStorage(me), settings = AppSettings(), all = "\(GoogleConfig.scope) \(GoogleConfig.rulesScope)"
+        let session = Session(config: config, storage: saved.storage, network: google("me@example.com", scope: all), settings: settings), store = try #require(session.store)
+        #expect(!store.canSetRules && !session.keepsRules)
+        try await session.finish(request, code: "c", as: "me@example.com")
+        #expect(session.store === store && store.canSetRules && session.keepsRules)
+        // Left unticked at a later sign-in: rules go off, and nothing else does.
+        let without = Session(config: config, storage: saved.storage, network: google("me@example.com"), settings: settings), same = try #require(without.store)
+        #expect(without.keepsRules)
+        try await without.finish(request, code: "c", as: "me@example.com")
+        #expect(without.store === same && !same.needsSignIn && !same.canSetRules && !without.keepsRules && saved.saved?.address == "me@example.com")
+        // Another account starts without, whatever its sign-in says.
+        settings.allowsRules = true
+        let other = Session(config: config, storage: saved.storage, network: google("other@example.com", scope: all), settings: settings)
+        try await other.finish(request, code: "c")
+        #expect(other.store?.address == "other@example.com" && !settings.allowsRules)
+        settings.allowsRules = true
+        await other.signOut()
+        #expect(!settings.allowsRules && !other.keepsRules)
+        // Settings restored from a backup, with no one signed in.
+        settings.allowsRules = true
+        #expect(!Session(config: config, storage: MemoryStorage().storage, network: google(nil), settings: settings).keepsRules)
+    }
+
+    /// Someone unticks everything, or signs in as someone else, while being asked about rules.
+    @Test(arguments: [("me@example.com", "email", MailError.missingPermission), ("other@example.com", GoogleConfig.scope, .otherAccount("me@example.com"))])
+    @MainActor func refusingRulesNeverSignsYouOut(address: String, scope: String, error: MailError) async throws {
+        let saved = MemoryStorage(me), settings = AppSettings(), session = Session(config: config, storage: saved.storage, network: google(address, scope: scope), settings: settings), store = session.store
+        await #expect(throws: error) { try await session.finish(request, code: "c", as: "me@example.com") }
+        #expect(session.store === store && store?.needsSignIn == false && saved.saved == me && !settings.allowsRules)
     }
 
     @Test @MainActor func aSignatureStaysWithItsAccount() async throws {

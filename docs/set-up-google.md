@@ -20,9 +20,10 @@ If you only want to try the interface, choose **Try sample mail** on the welcome
 
 1. Go to **Google Auth Platform** (or **APIs & Services > OAuth consent screen**).
 2. Choose **External** as the audience and complete the required app name and contact fields.
-3. Under **Data Access** (or **Scopes**), add both scopes:
+3. Under **Data Access** (or **Scopes**), add these scopes:
    - `https://www.googleapis.com/auth/gmail.modify` (required to read, send and organise email)
    - `https://www.googleapis.com/auth/userinfo.profile` (optional, used only for your profile photo)
+   - `https://www.googleapis.com/auth/gmail.settings.basic` (optional, used only for sender rules, and requested only when you first use them)
 4. Under **Audience > Test users**, add the Gmail address you plan to sign in with.
 
 ## 3. Create an iOS OAuth client
@@ -55,4 +56,5 @@ DEVELOPMENT_TEAM = <your-apple-team-id>
 - **"This build has no Google client ID yet"**: `Config/Local.xcconfig` is missing, still contains the word `example`, does not end with `.apps.googleusercontent.com`, or `xcodegen generate` was not run after editing it.
 - **"Google didn't accept this sign-in"**: check that your OAuth client's type is **iOS** and its Bundle ID matches the app's bundle identifier exactly.
 - **"Opal Mail needs permission to read and organise your email"**: the Gmail scope checkbox was left unticked on Google's consent screen. Sign in again and tick it.
+- **"Google hasn't allowed Opal Mail to set rules"**: the box about email settings and filters was left unticked, or the permission was removed in your Google Account. Tap **Always send to…** again and tick it. If Google doesn't offer it, add the `gmail.settings.basic` scope to your project as in step 2.
 - **Asked to sign in again after 7 days**: while an External Google Cloud project stays in **Testing**, Google expires refresh tokens after 7 days. Tap **Sign in** when prompted, or publish the project in Google Cloud Console if you want longer-lived sign-ins.

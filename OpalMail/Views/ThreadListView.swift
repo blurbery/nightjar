@@ -105,12 +105,12 @@ struct ThreadListView: View {
         .overlay { ListStatus(store: store, session: session) }
         .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
         .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }
-        .navigationTitle(store.mailbox.title)
+        .navigationTitle(store.title(of: store.mailbox))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
-                ToolbarItem(placement: .topBarLeading) { Text(store.mailbox.title).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
+                ToolbarItem(placement: .topBarLeading) { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
                     .sharedBackgroundVisibility(.hidden)
             }
             if store.isSelecting && !isWide {
@@ -201,7 +201,7 @@ private struct ListHeader: View {
 
     private var title: String {
         if store.isSelecting { return "\(store.selection.count) selected" }
-        return store.activeSearch.map { "“\($0)”" } ?? store.mailbox.title
+        return store.activeSearch.map { "“\($0)”" } ?? store.title(of: store.mailbox)
     }
 
     private var unreadText: String {
@@ -275,7 +275,7 @@ private struct ListStatus: View {
                 }
             }
             else if let search = store.activeSearch { ContentUnavailableView.search(text: search) }
-            else { EmptyScreen(title: "Nothing here", text: store.mailbox == .starred ? "Tap the star on an email to keep it here." : "You're all caught up in \(store.mailbox.title).") }
+            else { EmptyScreen(title: "Nothing here", text: store.mailbox == .starred ? "Tap the star on an email to keep it here." : "You're all caught up in \(store.title(of: store.mailbox)).") }
         }
     }
 }

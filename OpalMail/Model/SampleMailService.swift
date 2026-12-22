@@ -5,9 +5,10 @@ actor SampleMailService: MailService {
     private var threads: [MailThread]
     private var bodies: [String: String] = [:]
     private var drafts: [String: Draft] = [:]
+    private var senderRules: [SenderRule] = []
+    private var userLabels = [UserLabel(id: "L_home", name: "Home"), UserLabel(id: "L_travel", name: "Travel"), UserLabel(id: "L_work", name: "Work")]
     /// Emails you wrote here, sent or not.
     private var written: [String: Draft] = [:]
-    private let userLabels = [UserLabel(id: "L_home", name: "Home"), UserLabel(id: "L_travel", name: "Travel"), UserLabel(id: "L_work", name: "Work")]
 
     private static let rows: [(String, String, String, String, String)] = [
         ("Maya Fernandes", "Saturday dinner?", "PERSONAL", "uis", "We finally got a table at the little place by the harbour. Seven thirty for six of us.\n\nCan you let me know tonight if you and Sam are in? They hold it until tomorrow lunchtime."),
@@ -27,6 +28,10 @@ actor SampleMailService: MailService {
         ("Parcelway", "Your parcel arrives today", "UPDATES", "ui", "Your driver expects to reach you between 13:10 and 14:10."),
         ("City Water", "Your December bill is ready", "UPDATES", "u", "Your bill is ready to view. Payment is collected automatically on 4 January."),
         ("Rail Tickets", "Booking confirmed", "UPDATES", "is", "Two adults, 30 December, coach C, seats 41 and 42."),
+        // Archived, so only in All mail and on their sender's profile.
+        ("Maya Fernandes", "Harbour walk on Sunday", "PERSONAL", "a", "Meet by the ferry steps at ten. Bring a coat, it was windy last time."),
+        ("Maya Fernandes", "Sam's birthday present", "PERSONAL", "a", "I found the record we talked about. Shall we split it?"),
+        ("Fern & Field", "Your autumn receipt", "UPDATES", "a", "Thank you for your order. One scarf, dark green."),
     ]
 
     private static let newsletter = """
@@ -38,7 +43,8 @@ actor SampleMailService: MailService {
     init(now: Date = .now) {
         var bodies: [String: String] = [:]
         threads = Self.rows.enumerated().map { index, row in
-            var labels: Set<String> = [GmailLabel.inbox, "CATEGORY_\(row.2)"]
+            var labels: Set<String> = ["CATEGORY_\(row.2)"]
+            if !row.3.contains("a") { labels.insert(GmailLabel.inbox) }
             if row.3.contains("u") { labels.insert(GmailLabel.unread) }
             if row.3.contains("i") { labels.insert(GmailLabel.important) }
             if row.3.contains("s") { labels.insert(GmailLabel.starred) }
@@ -47,13 +53,27 @@ actor SampleMailService: MailService {
             let id = "sample-\(index)"
             bodies[id] = row.4
             return MailThread(id: id, sender: row.0, subject: row.1, snippet: row.4.replacing("\n\n", with: " "),
-                              date: now.addingTimeInterval(Double(-index) * 9_000 - 600), messages: [MessageRef(id: id, labels: labels)])
+                              date: now.addingTimeInterval(Double(-index) * 9_000 - 600), messages: [MessageRef(id: id, labels: labels)], from: MailContact(name: row.0, address: Self.address(of: row.0)))
         }
         self.bodies = bodies
     }
 
+    private static func address(of name: String) -> String { name.lowercased().split { !$0.isLetter }.joined(separator: ".") + "@example.com" }
+
     func address() -> String { "you@example.com" }
-    func labels() -> [UserLabel] { userLabels }
+    func labels() -> [UserLabel] { UserLabel.sorted(userLabels) }
+
+    func createLabel(_ name: String) throws -> UserLabel {
+        let label = UserLabel(id: "L_\(UUID().uuidString)", name: try UserLabel.name(from: name, among: userLabels))
+        userLabels.append(label)
+        return label
+    }
+
+    func renameLabel(_ id: String, to name: String) throws -> UserLabel {
+        guard let index = userLabels.firstIndex(where: { $0.id == id }) else { throw LabelProblem.gone }
+        userLabels[index] = UserLabel(id: id, name: try UserLabel.name(from: name, among: userLabels.filter { $0.id != id }))
+        return userLabels[index]
+    }
 
     func threads(in mailbox: Mailbox, pageToken: String?) -> ThreadPage {
         ThreadPage(threads: mailbox == .snoozed ? [] : threads.filter(mailbox.contains))
@@ -61,6 +81,27 @@ actor SampleMailService: MailService {
 
     func search(_ text: String, pageToken: String?) -> ThreadPage {
         ThreadPage(threads: threads.filter { "\($0.sender) \($0.subject) \($0.snippet)".localizedStandardContains(text) })
+    }
+
+    func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) -> [MessageRef] {
+        threads.filter { $0.from?.isAt(address) == true && $0.date <= date }.flatMap(\.messages)
+            .filter { !$0.has(GmailLabel.spam) && !$0.has(GmailLabel.trash) && (!inInbox || $0.has(GmailLabel.inbox)) }
+    }
+
+    func rules() -> [SenderRule] { senderRules }
+
+    func createRule(_ rule: SenderRule) -> SenderRule {
+        var made = rule
+        made.id = UUID().uuidString
+        senderRules.append(made)
+        return made
+    }
+
+    func deleteRule(_ id: String) { senderRules.removeAll { $0.id == id } }
+
+    func recentEmails(from address: String) -> [SenderEmail] {
+        threads.filter { $0.from?.isAt(address) == true && !$0.has(GmailLabel.spam) && !$0.has(GmailLabel.trash) }.sorted { $0.date > $1.date }.prefix(10)
+            .map { SenderEmail(id: $0.id, subject: $0.subject, date: $0.date, thread: $0) }
     }
 
     func messages(in threadID: String) throws -> [MailMessage] {
@@ -71,7 +112,7 @@ actor SampleMailService: MailService {
             return [MailMessage(id: thread.id, from: MailContact(name: "You", address: address()), to: draft.recipients(draft.to).map { MailContact(name: $0, address: $0) }, date: thread.date, snippet: thread.snippet,
                                 text: bodies[threadID], linkedText: bodies[threadID].map(HTMLBody.linked), html: page.map(HTMLBody.init), source: page, attachments: files)]
         }
-        return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())] + (thread.sender == "Maya Fernandes" ? [MailContact(name: "Sam", address: "sam@example.com")] : []),
+        return [MailMessage(id: thread.id, from: thread.from ?? MailContact(name: "You", address: address()), to: [MailContact(name: "You", address: address())] + (thread.sender == "Maya Fernandes" ? [MailContact(name: "Sam", address: "sam@example.com")] : []),
                             date: thread.date, snippet: thread.snippet, text: bodies[threadID],
                             linkedText: bodies[threadID].map(HTMLBody.linked), html: thread.sender == "Fern & Field" ? HTMLBody(Self.newsletter) : nil, source: thread.sender == "Fern & Field" ? Self.newsletter : nil,
                             attachments: SampleFiles.attachments(of: thread.sender))]
