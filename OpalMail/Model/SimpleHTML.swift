@@ -64,11 +64,15 @@ enum SimpleHTML {
             case "a":
                 flush()
                 if isEnd { _ = links.popLast() } else {
+                    guard links.isEmpty else { return nil }
                     // Only links that can be read in one way. The web engine handles the rest.
                     guard tag.wholeMatch(of: /a(?:\s+[a-z][a-z0-9_:-]*\s*=\s*(?:"[^"]*"|'[^']*'))*\s*/.ignoresCase()) != nil else { return nil }
                     let attributes = tag.matches(of: /\s([a-z][a-z0-9_:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/.ignoresCase())
                     let address = attributes.first { $0.1.lowercased() == "href" }.flatMap { $0.2 ?? $0.3 }
-                    let url = address.flatMap { URL(string: String($0).unescapingHTML) }
+                    let target = address.map { String($0).unescapingHTML }
+                    // A character written in a way this doesn't know would change where the link goes.
+                    if target?.firstMatch(of: /&[a-zA-Z0-9]+(?:$|[^=a-zA-Z0-9])/) != nil { return nil }
+                    let url = target.flatMap(URL.init)
                     links.append(["https", "http", "mailto", "tel"].contains(url?.scheme?.lowercased() ?? "") ? url : nil)
                 }
             case "b", "strong": flush(); bold = max(0, bold + (isEnd ? -1 : 1))

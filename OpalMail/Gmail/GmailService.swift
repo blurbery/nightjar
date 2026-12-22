@@ -175,7 +175,8 @@ struct GmailService: MailService {
         /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
         var mayHaveWorked = false
         func failure(_ error: MailError) -> MailError {
-            guard mayHaveWorked, !error.isRefusal else { return error }
+            guard mayHaveWorked else { return error }
+            if error.isRefusal { if case .server(let code) = error { return .refusedAfterTrying(code) } else { return error } }
             // Still say it was the server's trouble, so one change that always fails can be given up on.
             if case .server(let code) = error { return .server(max(code, 500)) }
             return .noAnswer
