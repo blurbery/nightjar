@@ -22,7 +22,8 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
   `docs/README.md` says which document covers which files.
 - Write only what the code does. Use the exact button names. Move a feature out
   of `docs/limitations.md` when it is built.
-- If nothing in `docs/` needs to change, say why in the pull request.
+- If nothing in `docs/` needs to change, add a line to the pull request that
+  starts `Docs not needed:` and says why. A check enforces this.
 
 ## Private notes
 
