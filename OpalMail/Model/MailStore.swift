@@ -18,6 +18,8 @@ final class Reading {
     fileprivate(set) var expanded: Set<String> = []
     /// Emails that have been on screen, as opposed to only fetched ahead.
     @ObservationIgnored fileprivate var presented: Set<String> = []
+    /// Marked unread by you on this visit, so nothing marks them read again.
+    @ObservationIgnored fileprivate var keptUnread: Set<String> = []
     /// Long emails whose text couldn't be fetched, and why.
     fileprivate(set) var failedBodies: [String: String] = [:]
     var imagesAllowed: Set<String> = []
@@ -77,7 +79,10 @@ final class MailStore {
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var fetchedAhead: [Date] = []
     @ObservationIgnored private var checkTask: Task<Void, Never>?
-    @ObservationIgnored private var isQuietLoad = false
+    /// Whether the app is on screen. Nothing is marked read while it isn't.
+    @ObservationIgnored var isInFront = true {
+        didSet { if isInFront, !oldValue { markShownAsRead() } }
+    }
     /// Opens the next email after the open one is archived or binned. For layouts that show the list beside it.
     @ObservationIgnored var opensNext = false
     /// The email at the top of the screen when each view was last scrolled.
@@ -323,11 +328,16 @@ final class MailStore {
     }
 
     /// Stops vouching for mail that Gmail's newer list says has gone, because it was moved somewhere else since.
-    private func forgetMovedElsewhere(asOf: Int, page: ThreadPage) {
+    private func forgetMovedElsewhere(asOf: Int, page: ThreadPage, below newest: Date = .distantFuture) {
         guard activeSearch == nil, mailbox.query == nil, !moved.isEmpty else { return }
         let listed = Set(page.threads.map(\.id)), waiting = ids(operations.flatMap(\.steps)), oldest = page.nextPageToken == nil ? .distantPast : page.threads.last?.date ?? .distantFuture
-        for (id, item) in moved where item.lastChange <= asOf && !listed.contains(id) && item.thread.date > oldest && !item.thread.messages.contains(where: { waiting.contains($0.id) }) {
-            if mailbox.contains(upToDate(Entry(thread: item.thread)).thread) { moved[id] = nil }
+        for (id, item) in moved where item.lastChange <= asOf && !listed.contains(id) && item.thread.date > oldest && item.thread.date < newest && !item.thread.messages.contains(where: { waiting.contains($0.id) }) {
+            guard mailbox.contains(upToDate(Entry(thread: item.thread)).thread) else { continue }
+            moved[id] = nil
+            // Other lists kept a copy with the same out-of-date labels. They ask Gmail again when next opened.
+            for (box, view) in savedViews where view.base.contains(where: { $0.thread.id == id }) {
+                savedViews[box] = SavedView(base: view.base.filter { $0.thread.id != id }, asOf: view.asOf, hasMore: view.hasMore)
+            }
         }
         recentlyMoved.removeAll { moved[$0] == nil }
     }
@@ -357,13 +367,13 @@ final class MailStore {
     }
 
     /// Replaces any load still running, so flicking between views doesn't use up Gmail's limits.
-    @discardableResult private func startLoading() -> Task<Void, Never> {
+    @discardableResult private func startLoading(quietly: Bool = false) -> Task<Void, Never> {
         loadTask?.cancel()
         moreTask?.cancel()
         moreTask = nil
         generation += 1
         isLoading = true
-        let task = Task { [generation] in await load(generation) }
+        let task = Task { [generation] in await load(generation, quietly: quietly) }
         loadTask = task
         return task
     }
@@ -372,17 +382,15 @@ final class MailStore {
         guard !isStopped else { return }
         resume()
         loadAccount()
-        isQuietLoad = false
         await startLoading().value
     }
 
-    private func load(_ current: Int) async {
+    private func load(_ current: Int, quietly: Bool) async {
         let asOf = confirmedCount
-        defer { if current == generation { isQuietLoad = false } }
         do {
             let page = try await firstPage { [weak self] threads in await self?.showFirst(threads, of: current, asOf: asOf) }
             guard current == generation else { return }
-            guard remembersChanges(since: asOf) else { startLoading(); return }
+            guard remembersChanges(since: asOf) else { startLoading(quietly: quietly); return }
             isFillingIn = false
             isIncomplete = false
             verified = 0
@@ -397,7 +405,7 @@ final class MailStore {
             guard current == generation else { return }
             if isFillingIn { loadMoreFailed = true }
             isFillingIn = false
-            if !isQuietLoad || (error as? MailError)?.needsSignIn == true { report(error) }
+            if !quietly || (error as? MailError)?.needsSignIn == true { report(error) }
         }
         isLoading = false
         refreshCounts(Set(Mailbox.main + [mailbox]))
@@ -468,6 +476,7 @@ final class MailStore {
             let page = try await page(after: token)
             guard current == generation else { return }
             guard remembersChanges(since: asOf) else { startLoading(); return }
+            if verified > 0, let listAsOf { forgetMovedElsewhere(asOf: listAsOf, page: page, below: base[verified - 1].thread.date) }
             add(entries(page.threads, asOf: asOf), nextPageToken: page.nextPageToken)
             rebuild()
         } catch {
@@ -487,13 +496,17 @@ final class MailStore {
 
     /// Brings a reply up to date with changes confirmed after it was requested.
     private func entries(_ threads: [MailThread], asOf: Int) -> [Entry] {
-        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits)
+        let later = confirmed.filter { $0.number > asOf }.flatMap(\.edits), waiting = ids(operations.flatMap(\.steps))
         return threads.map { thread in
             var entry = Entry(thread: thread)
             entry.isChanged = entry.thread.apply(later)
             for message in entry.thread.messages { confirmedLabels[message.id] = message.labels }
             entry.shown = shown(entry)
-            moved[thread.id]?.thread = entry.thread
+            if let known = moved[thread.id] {
+                // An older answer can be missing an email that was found, and moved, after it was asked for.
+                let isOlder = (asOf < known.lastChange || known.thread.messages.contains { waiting.contains($0.id) }) && Set(thread.messages.map(\.id)).isStrictSubset(of: known.thread.messages.map(\.id))
+                if !isOlder { moved[thread.id]?.thread = entry.thread }
+            }
             return entry
         }
     }
@@ -619,6 +632,7 @@ final class MailStore {
             saved.isOutdated = Set(messages.map(\.id)) != Set((openBase?.thread.messages ?? []).map(\.id))
         }
         reading = saved ?? Reading(threadID: thread.id)
+        reading?.keptUnread = []
         reading?.markWhenSeen = Set(thread.messages.filter { $0.has(GmailLabel.unread) }.map(\.id))
         readings[key] = reading
         recentReadings.removeAll { $0 == key }
@@ -644,27 +658,32 @@ final class MailStore {
             return readings[id]?.messages.map { Set($0.map(\.id)) != Set(confirmedMessageIDs(id)) } ?? true
         }
         prefetchTask?.cancel()
-        // Gmail limits how much can be asked for each minute, and what you ask for yourself comes first.
-        fetchedAhead.removeAll { $0 < .now - 60 }
-        let wanted = candidates.prefix(min(8, 60 - fetchedAhead.count))
+        let wanted = candidates.prefix(8)
         guard !wanted.isEmpty else { return }
         prefetchTask = Task { [service] in
             // Let a quick scroll or tap go first.
-            try? await Task.sleep(for: .milliseconds(250))
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
             await withTaskGroup(of: (String, [MailMessage]).self) { group in
                 // Three at a time, so it never crowds out what you ask for.
                 var waiting = Array(wanted)[...]
                 for _ in 0..<3 {
-                    guard let id = waiting.popFirst() else { break }
-                    fetchedAhead.append(.now)
+                    guard !waiting.isEmpty, mayFetchAhead(), let id = waiting.popFirst() else { break }
                     group.addTask { (id, (try? await service.messages(in: id)) ?? []) }
                 }
                 while let (id, messages) = await group.next(), !Task.isCancelled {
                     keep(messages.filter { !$0.isDraft }, for: id)
-                    if let next = waiting.popFirst() { fetchedAhead.append(.now); group.addTask { (next, (try? await service.messages(in: next)) ?? []) } }
+                    if !waiting.isEmpty, mayFetchAhead(), let next = waiting.popFirst() { group.addTask { (next, (try? await service.messages(in: next)) ?? []) } }
                 }
             }
         }
+    }
+
+    /// Gmail limits how much can be asked for each minute, and what you ask for yourself comes first.
+    private func mayFetchAhead() -> Bool {
+        fetchedAhead.removeAll { $0 < .now - 60 }
+        guard !Task.isCancelled, fetchedAhead.count < 60 else { return false }
+        fetchedAhead.append(.now)
+        return true
     }
 
     private func prefetchAround(_ thread: MailThread) {
@@ -700,8 +719,7 @@ final class MailStore {
     /// A refresh nobody asked for, so it stays quiet if it fails and never interrupts anything.
     func checkForMail() {
         guard !isLoading, moreTask == nil, !needsSignIn, operations.isEmpty else { return resume() }
-        isQuietLoad = true
-        startLoading()
+        startLoading(quietly: true)
     }
 
     /// Opens or closes one email in the conversation, fetching it first if it is a long one.
@@ -764,7 +782,7 @@ final class MailStore {
                 if openScope != .drafts { adopt(real) }
                 let unread = Set(openThread?.messages.filter { $0.has(GmailLabel.unread) }.map(\.id) ?? [])
                 for message in messages where !reading.presented.contains(message.id) {
-                    if reading.messages != nil || !listed.contains(message.id) { reading.markWhenSeen.insert(message.id) }
+                    if !reading.keptUnread.contains(message.id), reading.messages != nil || !listed.contains(message.id) { reading.markWhenSeen.insert(message.id) }
                     if message.id == messages.last?.id { reading.expanded.insert(message.id) }
                 }
                 reading.expanded.formUnion(unread.intersection(reading.markWhenSeen).intersection(messages.map(\.id)))
@@ -805,7 +823,7 @@ final class MailStore {
 
     /// Marks as read only emails you can see: opened out, fully loaded, and not hidden while you're writing or selecting others.
     private func markShownAsRead() {
-        guard !isSelecting, draft == nil, let reading, let messages = reading.messages, let openThread else { return }
+        guard isInFront, !isSelecting, draft == nil, let reading, let messages = reading.messages, let openThread else { return }
         let seen = Set(messages.filter { $0.unfinished == nil && reading.expanded.contains($0.id) }.map(\.id)).intersection(reading.markWhenSeen)
         let unread = openThread.messages.filter { $0.has(GmailLabel.unread) && seen.contains($0.id) }
         reading.markWhenSeen.subtract(seen)
@@ -907,7 +925,10 @@ final class MailStore {
             change(threads, "marked as read", LabelChange(remove: [GmailLabel.unread]), to: \.messages)
         } else {
             // Like Gmail, only the newest message becomes unread, not the whole history.
-            if let open = threads.first(where: { $0.id == openThread?.id }) { reading?.markWhenSeen.subtract(open.messages.map(\.id)) }
+            if let open = threads.first(where: { $0.id == openThread?.id }) {
+                reading?.markWhenSeen.subtract(open.messages.map(\.id))
+                reading?.keptUnread.formUnion(open.messages.map(\.id))
+            }
             change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread])) { (self.received($0).last ?? $0.messages.last).map { [$0] } ?? [] }
         }
     }

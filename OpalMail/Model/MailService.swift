@@ -30,6 +30,8 @@ extension MailService {
 
 enum MailError: LocalizedError, Equatable {
     case signInExpired, signInRejected, missingPermission, offline, noAnswer, maybeSent, server(Int), badResponse
+    /// Gmail said no, but an earlier try at the same thing got no answer and may have worked.
+    case refusedAfterTrying(Int)
 
     var errorDescription: String? {
         switch self {
@@ -39,7 +41,7 @@ enum MailError: LocalizedError, Equatable {
         case .maybeSent: "The connection dropped while sending. Look in Sent before trying again, so it doesn't go twice."
         case .noAnswer: "Gmail didn't answer. Try again shortly."
         case .offline: "You appear to be offline."
-        case .server(let code): "Gmail had a problem (error \(code)). Try again shortly."
+        case .server(let code), .refusedAfterTrying(let code): "Gmail had a problem (error \(code)). Try again shortly."
         case .badResponse: "Gmail sent something Opal Mail couldn't read."
         }
     }
@@ -50,7 +52,7 @@ enum MailError: LocalizedError, Equatable {
     var mayHaveWorked: Bool {
         switch self {
         case .server(let code): code >= 500
-        case .noAnswer: true
+        case .noAnswer, .refusedAfterTrying: true
         default: false
         }
     }
@@ -59,7 +61,7 @@ enum MailError: LocalizedError, Equatable {
     var isRefusal: Bool {
         switch self {
         case .server(let code): code < 500 && code != 429 && code != 403
-        case .badResponse, .signInRejected, .maybeSent: true
+        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying: true
         case .signInExpired, .missingPermission, .offline, .noAnswer: false
         }
     }
