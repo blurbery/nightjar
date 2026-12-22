@@ -7,6 +7,8 @@ protocol MailService: Sendable {
     /// Gmail never has two labels with the same name, so asking twice can't make two.
     func createLabel(_ name: String) async throws -> UserLabel
     func renameLabel(_ id: String, to name: String) async throws -> UserLabel
+    /// Categories whose tabs are turned off in Gmail, so it shows their email in Primary.
+    func foldedCategories() async throws -> Set<String>
     /// The account's profile photo, if it has one and allows it.
     func photo() async -> Data?
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage
@@ -47,6 +49,7 @@ protocol MailService: Sendable {
 
 extension MailService {
     func photo() async -> Data? { nil }
+    func foldedCategories() async throws -> Set<String> { [] }
     var asksBeforeRules: Bool { false }
     func draft(messageID: String) async throws -> Draft? { nil }
     func save(_ draft: Draft) async throws {}

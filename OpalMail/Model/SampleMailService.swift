@@ -76,7 +76,7 @@ actor SampleMailService: MailService {
     }
 
     func threads(in mailbox: Mailbox, pageToken: String?) -> ThreadPage {
-        ThreadPage(threads: mailbox == .snoozed ? [] : threads.filter(mailbox.contains))
+        ThreadPage(threads: mailbox == .snoozed ? [] : threads.filter { mailbox.contains($0) })
     }
 
     func search(_ text: String, pageToken: String?) -> ThreadPage {

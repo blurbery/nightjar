@@ -82,6 +82,19 @@ struct GmailServiceTests {
     }
     private var gmailCalls: [FakeServer.Call] { FakeServer.calls.filter { $0.url.host() == "gmail.googleapis.com" } }
 
+    @Test func categoriesWithoutATabAreFound() async throws {
+        let folded = try await service { call in
+            let query = call.url.query(percentEncoded: false) ?? "", isPrimary = query.contains("q=category:primary")
+            func list(_ ids: Int...) -> FakeServer.Reply { .init(body: "{\"messages\":[\(ids.map { "{\"id\":\"\($0)\"}" }.joined(separator: ","))]}") }
+            guard query.contains("labelIds=INBOX") else { return .init(status: 400) }
+            if query.contains("CATEGORY_UPDATES") { return list(1, 2, 3) }
+            // One was moved there a moment ago, and search hasn't noticed yet.
+            if query.contains("CATEGORY_SOCIAL") { return isPrimary ? list(5) : list(5, 6, 7) }
+            return query.contains("CATEGORY_PROMOTIONS") && !isPrimary ? list(8) : .init()
+        }.foldedCategories()
+        #expect(folded == ["CATEGORY_UPDATES"])
+    }
+
     @Test func searchKeepsPlusSigns() async throws {
         _ = try await service { _ in .init() }.search("alice+receipts@example.com c++ a&b", pageToken: nil)
         #expect(gmailCalls[0].url.query(percentEncoded: true)?.contains("q=alice%2Breceipts@example.com%20c%2B%2B%20a%26b") == true)
@@ -416,7 +429,7 @@ struct GmailServiceTests {
             .init(body: call.url.query()?.contains("pageToken=2") == true ? "{\"messages\":[{\"id\":\"c\"}]}" : "{\"messages\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"nextPageToken\":\"2\"}")
         }.unreadMessageIDs(in: .primary, before: Date(timeIntervalSince1970: 1000.9))
         #expect(ids == ["a", "b", "c"])
-        #expect(gmailCalls.allSatisfy { $0.url.query()?.contains("q=before:1000") == true })
+        #expect(gmailCalls.allSatisfy { $0.url.query()?.contains("q=category:primary%20before:1000") == true })
     }
 
     @Test func unchangedConversationsAreNotFetchedTwice() async throws {

@@ -65,6 +65,8 @@ enum Mailbox: Hashable, Sendable {
 
     /// Labels a message must have to appear here.
     var labelIDs: [String] {
+        // Which emails count as Primary depends on the tabs someone has in Gmail, so it isn't only a label.
+        if self == .primary { return [GmailLabel.inbox] }
         if let category { return [GmailLabel.inbox, category] }
         switch self {
         case .starred: return [GmailLabel.starred]
@@ -79,14 +81,21 @@ enum Mailbox: Hashable, Sendable {
         }
     }
 
-    var query: String? { self == .snoozed ? "in:snoozed" : nil }
+    /// What to search Gmail for, where labels aren't enough.
+    var query: String? { switch self { case .snoozed: "in:snoozed"; case .primary: "category:primary"; default: nil } }
+    /// Nothing about an email itself says that it belongs here.
+    var isKnownOnlyToGmail: Bool { self == .snoozed }
+    /// Whether everything in `box` is here too.
+    func covers(_ box: Mailbox) -> Bool { self == .primary ? box == .primary : Set(labelIDs).isSubset(of: box.labelIDs) }
     var includesSpamAndBin: Bool { self == .spam || self == .bin }
 
-    func contains(_ message: MessageRef) -> Bool {
-        Set(labelIDs).isSubset(of: message.labels) && (includesSpamAndBin || message.labels.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash]))
+    /// `folded` are the categories whose tabs are turned off in Gmail, which puts their email in Primary.
+    func contains(_ message: MessageRef, folded: Set<String> = []) -> Bool {
+        if self == .primary, !message.labels.isDisjoint(with: GmailLabel.otherCategories.subtracting(folded)) { return false }
+        return Set(labelIDs).isSubset(of: message.labels) && (includesSpamAndBin || message.labels.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash]))
     }
 
-    func contains(_ thread: MailThread) -> Bool { thread.messages.contains(where: contains) }
+    func contains(_ thread: MailThread, folded: Set<String> = []) -> Bool { thread.messages.contains { contains($0, folded: folded) } }
 
     /// The conversation as this view should treat it: the binned messages in Bin, the spam in Spam, and neither
     /// anywhere else. What a row shows and what its actions touch both come from here, so they always agree.

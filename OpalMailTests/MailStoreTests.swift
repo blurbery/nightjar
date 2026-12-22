@@ -86,6 +86,9 @@ actor ControlledService: MailService {
     func labels(of id: String) -> Set<String> { threads.flatMap(\.messages).first { $0.id == id }?.labels ?? [] }
 
     func address() -> String { "me@example.com" }
+    private var folded: Set<String> = []
+    func setFolded(_ categories: Set<String>) { folded = categories }
+    func foldedCategories() -> Set<String> { folded }
     private(set) var userLabels: [UserLabel] = []
     func setLabels(_ names: String...) { userLabels = names.map { UserLabel(id: "id-\($0)", name: $0) } }
     let naming = Gate(), labelling = Gate()
@@ -116,7 +119,7 @@ actor ControlledService: MailService {
     }
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage {
         // The reply is decided when asked, then delayed, as on a slow connection.
-        let found = threads.filter(mailbox.contains), start = pageToken.flatMap(Int.init) ?? 0
+        let found = threads.filter { mailbox.contains($0, folded: folded) }, start = pageToken.flatMap(Int.init) ?? 0
         if start > 0, let pageError { throw pageError }
         if let listError { throw listError }
         await listing.pass()
@@ -193,7 +196,7 @@ actor ControlledService: MailService {
         if isOffline { throw MailError.offline }
         return unread(in: mailbox, before: date)
     }
-    func unread(in mailbox: Mailbox, before date: Date = .distantFuture) -> [String] { threads.filter { $0.date <= date }.flatMap(\.messages).filter { mailbox.contains($0) && $0.has(GmailLabel.unread) }.map(\.id) }
+    func unread(in mailbox: Mailbox, before date: Date = .distantFuture) -> [String] { threads.filter { $0.date <= date }.flatMap(\.messages).filter { mailbox.contains($0, folded: folded) && $0.has(GmailLabel.unread) }.map(\.id) }
     func modify(messageIDs: [String], change: LabelChange) async throws {
         if isOffline { throw MailError.offline }
         changes += 1
@@ -841,6 +844,40 @@ struct MailStoreTests {
         store.archive([try find("b", store)])
         for _ in 0..<4 { await store.refresh(); await store.settle() }
         #expect(ids(store) == ["a"] && store.waitingChanges == 0)
+    }
+
+    // MARK: Primary
+
+    /// With the Updates tab turned off in Gmail, its email is in Primary there, so it is here too.
+    @Test func primaryFollowsTheTabsInGmail() async throws {
+        let updates: Set<String> = ["INBOX", "CATEGORY_UPDATES", "UNREAD"]
+        let service = ControlledService([thread("a", inbox), thread("u", updates), thread("v", updates), thread("s", ["INBOX", "CATEGORY_SOCIAL", "UNREAD"])])
+        await service.setFolded(["CATEGORY_UPDATES"])
+        let store = await opened(service)
+        #expect(ids(store) == ["a", "u", "v"] && store.unread?.value == 2)
+        // A change to one doesn't make it leave, and the count follows in both places.
+        store.toggleStar(try find("u", store))
+        store.setRead(true, [try find("v", store)])
+        #expect(ids(store) == ["a", "u", "v"] && store.unread?.value == 1)
+        await store.settle()
+        store.show(.updates)
+        await store.settle()
+        #expect(ids(store) == ["u", "v"] && store.unread?.value == 1)
+        store.archive([try find("u", store)])
+        store.show(.primary)
+        #expect(ids(store) == ["a", "v"])
+        // Moved out of what Primary covers.
+        store.move([try find("v", store)], to: .social)
+        #expect(ids(store) == ["a"])
+        await store.settle()
+        store.toast?.undo?()
+        await store.settle()
+        #expect(ids(store) == ["a", "v"])
+        // Turned back on.
+        await service.setFolded([])
+        await store.refresh()
+        await store.settle()
+        #expect(ids(store) == ["a"])
     }
 
     // MARK: Mark all read
