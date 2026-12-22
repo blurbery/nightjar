@@ -22,6 +22,7 @@ struct UnfinishedEmailTests {
         draft.original = ForwardedHTML(header: "From: A", html: "<table></table>", pictures: [DraftFile(name: "p.png", type: "image/png", data: Data([9]))])
         draft.incoming = .init(messageID: "m", files: [MailAttachment(name: "b.pdf", size: 3, type: "application/pdf", position: 2, attachmentID: "z")], pictures: [2])
         (draft.warning, draft.isSigned, draft.threadID, draft.savedID, draft.savedMessageID) = ("Look", true, "t", "d", "dm")
+        draft.lostFiles = 2
         (draft.from, draft.inReplyTo, draft.references, draft.mayHaveSent) = (MailContact(name: "Me", address: "me@example.com"), "<1@x>", "<0@x>", true)
         return draft
     }
@@ -31,7 +32,7 @@ struct UnfinishedEmailTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         var store = await opened(folder)
         store.draft = draft
-        await store.keepUnfinished(draft)
+        await store.keepUnfinished(draft)?.value
         #expect(isKept(folder))
         // iOS closed the app, and it was opened again.
         store = await opened(folder)
@@ -52,20 +53,53 @@ struct UnfinishedEmailTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = await opened(folder)
         store.compose()
-        await store.keepUnfinished(Draft(body: "x"))
+        await store.keepUnfinished(Draft(body: "x"))?.value
         // Everything was deleted again.
-        await store.keepUnfinished(nil)
+        await store.keepUnfinished(nil)?.value
         #expect(!isKept(folder))
         store.draft = nil
         // No email is open, so a late call has nothing to keep.
-        await store.keepUnfinished(Draft(body: "x"))
+        await store.keepUnfinished(Draft(body: "x"))?.value
         #expect(!isKept(folder))
         // Keeping it was slow, and it was sent meanwhile.
-        shelf.clear(through: 3)
-        await shelf.keep(Draft(body: "Sent"), of: "me@example.com", turn: 3)
+        let slow = shelf.nextTurn()
+        shelf.clear()
+        await shelf.keep(Draft(body: "Sent"), of: "me@example.com", turn: slow)
         #expect(!isKept(folder))
-        await shelf.keep(Draft(body: "Next"), of: "me@example.com", turn: 4)
+        // Two saves of one email, and the older takes longer.
+        let older = shelf.nextTurn(), newer = shelf.nextTurn()
+        await shelf.keep(Draft(body: "Next"), of: "me@example.com", turn: newer)
+        await shelf.keep(Draft(body: "Before"), of: "me@example.com", turn: older)
         #expect(await shelf.find(for: "ME@example.com")?.body == "Next")
+    }
+
+    /// The app keeps one of these for as long as it runs, whoever is signed in.
+    @Test func emailsAreStillKeptAfterSigningOutAndIn() async throws {
+        let folder = folder(), shelf = UnfinishedEmail(folder: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for body in ["One", "Two"] {
+            let store = MailStore(service: ControlledService([]), address: "me@example.com", unfinished: shelf)
+            for _ in 0..<3 { store.compose(); store.draft = nil }
+            store.compose()
+            await store.keepUnfinished(Draft(body: body))?.value
+            #expect(await shelf.find(for: "me@example.com")?.body == body)
+            store.stop()
+            #expect(!isKept(folder))
+        }
+    }
+
+    /// The page takes a moment to go, and iOS can close the app before it does.
+    @Test(arguments: [false, true]) func nothingComesBackOnceItIsSentOrSaved(isSaved: Bool) async throws {
+        let folder = folder(), store = await opened(folder), draft = Draft(to: "a@example.com", body: "x")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.draft = draft
+        await store.keepUnfinished(draft)?.value
+        #expect(isKept(folder))
+        if isSaved { try await store.save(draft) } else { try await store.send(draft) }
+        #expect(!isKept(folder))
+        await store.keepUnfinished(draft)?.value
+        #expect(!isKept(folder))
+        await store.settle()
     }
 
     @Test func itBelongsToOneAccount() async throws {
@@ -73,14 +107,14 @@ struct UnfinishedEmailTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = await opened(folder)
         store.compose()
-        await store.keepUnfinished(Draft(body: "Private"))
+        await store.keepUnfinished(Draft(body: "Private"))?.value
         #expect(await opened(folder, as: "other@example.com").draft == nil)
         #expect(!isKept(folder))
-        await store.keepUnfinished(Draft(body: "Private"))
+        await store.keepUnfinished(Draft(body: "Private"))?.value
         // Signing out.
         store.stop()
         #expect(!isKept(folder))
-        await store.keepUnfinished(Draft(body: "Private"))
+        await store.keepUnfinished(Draft(body: "Private"))?.value
         #expect(!isKept(folder))
     }
 

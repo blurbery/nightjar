@@ -192,7 +192,7 @@ When replying, the original email appears in a block below your text and is incl
 
 ### If the app closes while you're writing
 
-iOS can close Opal Mail while you use another app. The email you were writing is kept on this device and opens again when you come back, with its formatting and files. If it was being sent at that moment, Opal Mail asks you to check **Sent** first.
+iOS can close Opal Mail while you use another app. The email you were writing is kept on this device and opens again when you come back, with its formatting and files. If it was being sent at that moment, Opal Mail asks you to check **Sent** first. A photo or file that was still being added may have to be attached again. Opal Mail tells you, and asks before sending without it.
 
 ### Drafts
 

@@ -130,16 +130,15 @@ final class MailStore {
         // The open conversation comes back into view, with anything that arrived while you were writing.
         didSet {
             if oldValue != nil, draft == nil {
-                writing += 1
-                unfinished?.clear(through: writing - 1)
+                unfinished?.clear()
                 markShownAsRead()
             }
             // Nothing should open over what you are writing.
             if draft != nil { received.cancel() }
         }
     }
-    /// Which email is being written, counting from 1.
-    @ObservationIgnored private var writing = 1
+    /// The last email that was sent or saved. It can stay on screen for a moment, but mustn't be kept again.
+    @ObservationIgnored private var finishedDraft: UUID?
     @ObservationIgnored private let unfinished: UnfinishedEmail?
     /// Files from the open email that are being fetched or shown.
     let received: ReceivedFiles
@@ -319,10 +318,22 @@ final class MailStore {
         await refresh()
     }
 
-    /// Keeps what is being written, in case iOS closes the app. Nil when there is nothing worth keeping.
-    func keepUnfinished(_ draft: Draft?) async {
-        guard let unfinished, !address.isEmpty, !isStopped, self.draft != nil else { return }
-        if let draft { await unfinished.keep(draft, of: address, turn: writing) } else { unfinished.clear() }
+    /// Keeps what is being written, in case iOS closes the app. Nil when there is nothing worth keeping. Its place among
+    /// other saves is settled at once, and the saving itself is the task.
+    @discardableResult func keepUnfinished(_ draft: Draft?) -> Task<Void, Never>? {
+        guard let unfinished, !address.isEmpty, !isStopped, let id = self.draft?.id, id != finishedDraft else { return nil }
+        guard let draft else {
+            unfinished.clear()
+            return nil
+        }
+        let turn = unfinished.nextTurn()
+        return Task { [address] in await unfinished.keep(draft, of: address, turn: turn) }
+    }
+
+    /// Sent or saved, so there is nothing to bring back, even if iOS closes the app before the page has gone.
+    private func finished(_ draft: Draft) {
+        finishedDraft = draft.id
+        unfinished?.clear()
     }
 
     /// Waits for anything on its way to Gmail. For when the app has left the screen.
@@ -369,7 +380,7 @@ final class MailStore {
     /// Stops everything, when signing out or changing account.
     func stop() {
         isStopped = true
-        unfinished?.clear(through: writing)
+        unfinished?.clear()
         isShowingSettings = false
         sender = nil
         naming = nil
@@ -1406,6 +1417,7 @@ final class MailStore {
             if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
             throw error
         }
+        finished(draft)
         show(Toast(text: "Draft saved"))
         Task { await refresh() }
     }
@@ -1433,6 +1445,7 @@ final class MailStore {
             if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
             throw error
         }
+        finished(draft)
         show(Toast(text: "Email sent"))
         if draft.threadID != nil, draft.threadID == reading?.threadID { loadMessages() }
         Task { await refresh() }
