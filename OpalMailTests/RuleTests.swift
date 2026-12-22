@@ -297,6 +297,55 @@ struct RuleTests {
         #expect(await labels(service) == [["INBOX", "CATEGORY_PROMOTIONS"], ["INBOX", "CATEGORY_PROMOTIONS"]])
     }
 
+    /// The later one is still looking when the first is undone. If it then fails, the first is undone in full.
+    @Test(arguments: [false, true]) func undoingAMoveWaitsToSeeWhatALaterOneFinds(fails: Bool) async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox)]), store = await opened(service)
+        store.moveAll(from: sam, to: work)
+        await store.settle()
+        let first = try #require(store.toast)
+        #expect(await labels(service) == [["CATEGORY_PERSONAL", "id-Work"], ["CATEGORY_PERSONAL", "id-Work"]])
+        await service.finding.close()
+        store.moveAll(from: sam, to: .label(id: "id-Home"))
+        await service.finding.waitForArrival()
+        first.undo?()
+        // Asked for after the Undo, so it doesn't change what that puts back.
+        if fails { await service.failChange(2) }
+        await service.finding.open()
+        await store.settle()
+        #expect(await labels(service).allSatisfy { $0 == (fails ? inbox : ["CATEGORY_PERSONAL", "id-Home"]) })
+    }
+
+    /// Undone while it is still looking, so it moves nothing, and an earlier Undo needn't leave anything for it.
+    @Test func undoingBothMovesPutsEverythingBack() async throws {
+        let service = ControlledService([thread("a", inbox)]), store = await opened(service)
+        store.moveAll(from: sam, to: work)
+        await store.settle()
+        let first = try #require(store.toast)
+        await service.finding.close()
+        store.moveAll(from: sam, to: .label(id: "id-Home"))
+        let second = try #require(store.toast)
+        await service.finding.waitForArrival()
+        first.undo?()
+        second.undo?()
+        await service.finding.open()
+        await store.settle()
+        #expect(await labels(service) == [inbox])
+    }
+
+    @Test func undoingARuleCountsWhileItWaits() async throws {
+        let service = await mixed(), store = await opened(service)
+        #expect(await store.setRule(for: sam, to: work, movingExisting: false) == nil)
+        await service.checkingRules.close()
+        store.loadRules()
+        await service.checkingRules.waitForArrival()
+        undo(store)
+        #expect(store.unconfirmedChanges == 1)
+        await service.checkingRules.open()
+        await store.settle()
+        #expect(store.unconfirmedChanges == 0)
+        #expect(await service.senderRules.isEmpty)
+    }
+
     /// Only part of the later one went through, so only that part is left alone.
     @Test func undoingAMoveReversesWhatALaterOneNeverReached() async throws {
         let service = ControlledService((0..<1200).map { thread("t\($0)-", inbox) })

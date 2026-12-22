@@ -12,7 +12,7 @@ struct HTMLBody: Hashable, Sendable {
         Self.read(html) { words in
             let name = Self.name(words)
             if !isRemote, Self.pictures.contains(name) {
-                isRemote = words.firstMatch(of: /\bsrc\s*=\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
+                isRemote = words.firstMatch(of: /\bsrc\s*=\s*(?:["']\s*)?(?:https?:)?\/\//.ignoresCase()) != nil
                     || words.range(of: "srcset", options: .caseInsensitive).map { words[$0.upperBound...].contains("//") } == true
             }
             if !isColoured { isColoured = name == "style" || words.firstMatch(of: /(?:bgcolor|color|background)(?:-color)?\s*[:=]/.ignoresCase()) != nil }
@@ -23,8 +23,19 @@ struct HTMLBody: Hashable, Sendable {
         }
         // The original is kept too, for forwarding, and this way the two can share memory.
         cleaned = from == html.startIndex ? html : safe + html[from...]
+        // The pass above ends a tag at the first ">", to be sure of removing the unsafe ones. That can be inside a description,
+        // with the picture's address still to come, so these are read as a browser would.
+        if !isRemote {
+            HTMLTags.read(html) { tag in
+                guard Self.pictures.contains(tag.name) else { return true }
+                isRemote = tag.attributes.contains { name, value in
+                    name == "src" && value.prefixMatch(of: /\s*(?:https?:)?\/\//.ignoresCase()) != nil || name == "srcset" && value.contains("//")
+                }
+                return !isRemote
+            }
+        }
         // These can be in a style sheet as well as in a tag.
-        hasRemoteImages = isRemote || html.firstMatch(of: /(?:background\s*=|url\()\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
+        hasRemoteImages = isRemote || html.firstMatch(of: /(?:background\s*=|url\()\s*(?:["']\s*)?(?:https?:)?\/\//.ignoresCase()) != nil
         followsDarkMode = !isColoured
     }
 
