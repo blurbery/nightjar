@@ -948,6 +948,21 @@ final class MailStore {
 
     func toggleSelectAll() { selection = allSelected ? [] : Set(threads.map(\.id)) }
 
+    /// "Select all" means the whole list, including unread mail further down that hasn't loaded yet.
+    private var selectsWholeList: Bool { allSelected && activeSearch == nil && nextPage != nil }
+
+    /// What to call marking the selected emails read. Nil if there is nothing unread among them.
+    var markReadTitle: String? {
+        guard isSelecting, scope != .drafts, selectedThreads.contains(where: \.isUnread) || (selectsWholeList && (unread?.value ?? 0) > 0) else { return nil }
+        return selection.count == 1 && !selectsWholeList ? "Mark as read" : "Mark all as read"
+    }
+
+    func markSelectedRead() {
+        guard selectsWholeList else { return setRead(true, selectedThreads) }
+        endSelecting()
+        markAllRead()
+    }
+
     func endSelecting() {
         isSelecting = false
         selection = []

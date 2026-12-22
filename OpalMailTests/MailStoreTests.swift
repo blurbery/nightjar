@@ -1122,6 +1122,42 @@ struct MailStoreTests {
         await store.settle()
     }
 
+    @Test func markingReadComesFromSelecting() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("c", inbox), thread("d", unread)])
+        let store = await opened(service)
+        #expect(store.markReadTitle == nil)
+        store.toggleSelection(try find("c", store))
+        #expect(store.markReadTitle == nil)
+        store.toggleSelection(try find("a", store))
+        #expect(store.markReadTitle == "Mark all as read")
+        store.toggleSelection(try find("c", store))
+        #expect(store.markReadTitle == "Mark as read")
+        store.markSelectedRead()
+        #expect(!store.isSelecting)
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["b0", "d0"])
+        store.toggleSelection(try find("b", store))
+        store.toggleSelectAll()
+        #expect(store.markReadTitle == "Mark all as read")
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary).isEmpty)
+    }
+
+    /// Only "Select all" reaches mail that hasn't loaded, never a few that happen to be chosen.
+    @Test(arguments: [(true, [String]()), (false, ["c0", "d0"])])
+    func selectAllCoversMailFurtherDown(all: Bool, left: [String]) async throws {
+        let service = ControlledService(["a", "b", "x", "c", "d"].map { thread($0, $0 == "x" ? inbox : unread) })
+        await service.page(size: 3, error: nil)
+        let store = await opened(service)
+        #expect(ids(store) == ["a", "b", "x"] && store.nextPage != nil)
+        if all { store.toggleSelection(try find("a", store)); store.toggleSelectAll() }
+        else { for id in ["a", "b"] { store.toggleSelection(try find(id, store)) } }
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == left)
+    }
+
     @Test func markUnreadTouchesOnlyTheNewestReceivedMessage() async throws {
         let service = ControlledService([thread("a", inbox, inbox, ["SENT"])])
         let store = await opened(service)
