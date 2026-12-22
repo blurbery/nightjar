@@ -334,8 +334,8 @@ final class MailStore {
         for (id, item) in moved where item.lastChange <= asOf && !listed.contains(id) && item.thread.date > oldest && item.thread.date < newest && !item.thread.messages.contains(where: { waiting.contains($0.id) }) {
             guard mailbox.contains(upToDate(Entry(thread: item.thread)).thread) else { continue }
             moved[id] = nil
-            // Other lists kept a copy with the same out-of-date labels. They ask Gmail again when next opened.
-            for (box, view) in savedViews where view.base.contains(where: { $0.thread.id == id }) {
+            // It has gone from any list that holds only some of this one's mail. It may still belong in others, such as All mail.
+            for (box, view) in savedViews where box.query == nil && Set(mailbox.labelIDs).isSubset(of: box.labelIDs) && view.base.contains(where: { $0.thread.id == id }) {
                 savedViews[box] = SavedView(base: view.base.filter { $0.thread.id != id }, asOf: view.asOf, hasMore: view.hasMore)
             }
         }
