@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// Chooses the layout: one column with a dock or bars, or three columns side by side.
@@ -12,7 +13,8 @@ struct MailboxView: View {
         Group {
             if width == .regular { WideLayout(store: store, session: session) } else { CompactLayout(store: store, session: session) }
         }
-        .sheet(item: Bindable(store).draft) { ComposeView(store: store, draft: $0) }
+        .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
+        .modifier(SignInPrompt(store: store, session: session))
         .task {
             guard !hasStarted else { return }
             hasStarted = true
@@ -24,6 +26,26 @@ struct MailboxView: View {
     }
 }
 
+/// Google ends sign-ins now and then, and every 7 days while its project is in testing.
+private struct SignInPrompt: ViewModifier {
+    @Bindable var store: MailStore
+    let session: Session
+    @State private var isShown = false
+    @Environment(\.webAuthenticationSession) private var browser
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.needsSignIn, initial: true) { if store.needsSignIn && store.draft == nil { isShown = true } }
+            .alert("Sign in again", isPresented: $isShown) {
+                Button("Sign in") { Task { await session.signIn(using: browser) } }
+                Button("Not now", role: .cancel) {}
+            } message: { Text("Google needs you to sign in again before Opal Mail can load or change your email.") }
+            .alert("Couldn't sign in", isPresented: Binding { session.errorText != nil && store.draft == nil } set: { if !$0 { session.errorText = nil } }) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(session.errorText ?? "") }
+    }
+}
+
 /// Closed Duo and iPhone.
 private struct CompactLayout: View {
     let store: MailStore
@@ -32,8 +54,8 @@ private struct CompactLayout: View {
 
     var body: some View {
         NavigationStack(path: path) {
-            ThreadListView(store: store, isWide: false) { withAnimation(.snappy) { showsMenu = true } }
-                .navigationDestination(for: String.self) { id in ThreadView(store: store, threadID: id, isWide: false) }
+            ThreadListView(store: store, session: session, isWide: false) { withAnimation(.snappy) { showsMenu = true } }
+                .navigationDestination(for: String.self) { id in ThreadView(store: store, isWide: false).id(id) }
         }
         .accessibilityHidden(showsMenu)
         .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, session: session, onPick: close) } }
@@ -53,29 +75,28 @@ private struct WideLayout: View {
     let session: Session
     @State private var columns = NavigationSplitViewVisibility.all
     @Environment(\.toolbarVerticalEdge) private var dockEdge
-    private let sidebarWidth: CGFloat = 216
 
     var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
-            NavigationSplitView(columnVisibility: $columns) {
-                SidebarView(store: store, session: session).navigationSplitViewColumnWidth(sidebarWidth)
-            } detail: {
+        NavigationSplitView(columnVisibility: $columns) {
+            SidebarView(store: store, session: session).navigationSplitViewColumnWidth(216)
+        } detail: {
+            GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    NavigationStack { ThreadListView(store: store, isWide: true) {} }
-                        .frame(width: listWidth(in: width))
+                    NavigationStack { ThreadListView(store: store, session: session, isWide: true) {} }.frame(width: listWidth(proxy))
                     Divider().ignoresSafeArea()
                     NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                 }
             }
-            .navigationSplitViewStyle(.balanced)
         }
+        .navigationSplitViewStyle(.balanced)
     }
 
-    /// On an open Duo the list ends at the fold, in the middle of the screen.
-    private func listWidth(in width: CGFloat) -> CGFloat {
-        if width >= 1000 { return 340 }
-        return width >= 800 ? width / 2 - (columns == .detailOnly ? 0 : sidebarWidth) : 290
+    /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
+    private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
+        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 240, fold.midX <= proxy.size.width - 240 {
+            return fold.midX
+        }
+        return min(340, max(260, proxy.size.width * 0.42))
     }
 
     @ViewBuilder private var detail: some View {
@@ -83,7 +104,7 @@ private struct WideLayout: View {
             ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
                 .toolbar { ActionItems(store: store, placement: .topBarTrailing) }
         } else if let thread = store.openThread {
-            ThreadView(store: store, threadID: thread.id, isWide: true).id(thread.id)
+            ThreadView(store: store, isWide: true).id(thread.id)
         } else {
             ContentUnavailableView("No email open", systemImage: "envelope", description: Text("Choose one from the list."))
         }

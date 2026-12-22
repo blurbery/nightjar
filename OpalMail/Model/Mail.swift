@@ -15,10 +15,14 @@ struct UserLabel: Identifiable, Hashable, Sendable {
 struct MessageRef: Hashable, Sendable {
     let id: String
     var labels: Set<String>
+
+    func has(_ label: String) -> Bool { labels.contains(label) }
 }
 
-/// A conversation as shown in a list.
+/// A conversation as shown in a list. Drafts are left out, because Gmail refuses label changes on them.
 struct MailThread: Identifiable, Hashable, Sendable {
+    static let noSubject = "(No subject)"
+
     let id: String
     var sender: String
     var subject: String
@@ -26,44 +30,48 @@ struct MailThread: Identifiable, Hashable, Sendable {
     var date: Date
     var messages: [MessageRef]
 
-    func has(_ label: String) -> Bool { messages.contains { $0.labels.contains(label) } }
+    func has(_ label: String) -> Bool { messages.contains { $0.has(label) } }
     var isUnread: Bool { has(GmailLabel.unread) }
     var isStarred: Bool { has(GmailLabel.starred) }
     var isImportant: Bool { has(GmailLabel.important) }
 
-    mutating func apply(_ change: LabelChange) {
-        for index in messages.indices {
-            messages[index].labels.subtract(change.remove)
-            messages[index].labels.formUnion(change.add)
+    /// Applies edits and says whether any of them concerned this conversation.
+    mutating func apply(_ edits: [LabelEdit]) -> Bool {
+        var changed = false
+        for edit in edits {
+            for index in messages.indices where edit.messageIDs.contains(messages[index].id) {
+                messages[index].labels.subtract(edit.change.remove)
+                messages[index].labels.formUnion(edit.change.add)
+                changed = true
+            }
         }
+        return changed
     }
 }
 
 struct LabelChange: Hashable, Sendable {
     var add: Set<String> = []
     var remove: Set<String> = []
+
+    /// Leaves out anything already true of these labels, so undo restores only what really changed.
+    func effective(on labels: Set<String>) -> LabelChange { LabelChange(add: add.subtracting(labels), remove: remove.intersection(labels)) }
+    var inverse: LabelChange { LabelChange(add: remove, remove: add) }
+    var isEmpty: Bool { add.isEmpty && remove.isEmpty }
 }
 
-/// One request that restores labels on specific messages.
-struct LabelRestore: Hashable, Sendable {
-    let messageIDs: [String]
+/// One change to make to a set of messages.
+struct LabelEdit: Hashable, Sendable {
+    var messageIDs: Set<String>
     let change: LabelChange
-}
 
-extension Collection where Element == MailThread {
-    var messageIDs: [String] { flatMap { $0.messages.map(\.id) } }
-
-    /// The exact requests that undo `change`, given how these threads looked before it.
-    func restores(undoing change: LabelChange) -> [LabelRestore] {
-        let messages = flatMap(\.messages)
-        let readd = change.remove.sorted().map { label in
-            LabelRestore(messageIDs: messages.filter { $0.labels.contains(label) }.map(\.id), change: LabelChange(add: [label]))
-        }
-        let removeAgain = change.add.sorted().map { label in
-            LabelRestore(messageIDs: messages.filter { !$0.labels.contains(label) }.map(\.id), change: LabelChange(remove: [label]))
-        }
-        return (readd + removeAgain).filter { !$0.messageIDs.isEmpty }
+    /// Groups messages by the change each one really needs.
+    static func edits(for messages: [MessageRef], _ change: LabelChange) -> [LabelEdit] {
+        Dictionary(grouping: messages) { change.effective(on: $0.labels) }
+            .filter { !$0.key.isEmpty }
+            .map { LabelEdit(messageIDs: Set($0.value.map(\.id)), change: $0.key) }
     }
+
+    var inverse: LabelEdit { LabelEdit(messageIDs: messageIDs, change: change.inverse) }
 }
 
 struct MailAttachment: Hashable, Sendable {
@@ -74,15 +82,15 @@ struct MailAttachment: Hashable, Sendable {
 /// A single message with its body, loaded when a conversation opens.
 struct MailMessage: Identifiable, Hashable, Sendable {
     let id: String
-    let sender: String
-    let senderAddress: String
-    let recipients: String
+    let from: MailContact
+    var to: [MailContact] = []
+    var cc: [MailContact] = []
+    var replyTo: [MailContact] = []
     let date: Date
-    let text: String?
-    let html: String?
-    let attachments: [MailAttachment]
-    var copied = ""
-    var replyTo: String?
+    var snippet = ""
+    var text: String?
+    var html: String?
+    var attachments: [MailAttachment] = []
     var messageID: String?
     var references: String?
 }

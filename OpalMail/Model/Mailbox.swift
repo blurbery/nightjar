@@ -80,10 +80,20 @@ enum Mailbox: Hashable, Sendable {
     var query: String? { self == .snoozed ? "in:snoozed" : nil }
     var includesSpamAndBin: Bool { self == .spam || self == .bin }
 
-    func contains(_ thread: MailThread) -> Bool {
-        thread.messages.contains { message in
-            guard Set(labelIDs).isSubset(of: message.labels) else { return false }
-            return includesSpamAndBin || message.labels.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash])
+    func contains(_ message: MessageRef) -> Bool {
+        Set(labelIDs).isSubset(of: message.labels) && (includesSpamAndBin || message.labels.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash]))
+    }
+
+    func contains(_ thread: MailThread) -> Bool { thread.messages.contains(where: contains) }
+
+    /// The messages an action here should touch: the binned ones in Bin, the spam in Spam, and neither anywhere else.
+    func actionable(_ thread: MailThread) -> [MessageRef] {
+        thread.messages.filter { message in
+            switch self {
+            case .bin: message.has(GmailLabel.trash)
+            case .spam: message.has(GmailLabel.spam) && !message.has(GmailLabel.trash)
+            default: !message.has(GmailLabel.trash) && !message.has(GmailLabel.spam)
+            }
         }
     }
 }

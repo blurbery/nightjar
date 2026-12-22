@@ -60,8 +60,8 @@ actor SampleMailService: MailService {
 
     func messages(in threadID: String) throws -> [MailMessage] {
         guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.badResponse }
-        return [MailMessage(id: thread.id, sender: thread.sender, senderAddress: "hello@example.com", recipients: "me", date: thread.date,
-                            text: bodies[threadID], html: thread.sender == "Fern & Field" ? Self.newsletter : nil, attachments: [])]
+        return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())],
+                            date: thread.date, snippet: thread.snippet, text: bodies[threadID], html: thread.sender == "Fern & Field" ? Self.newsletter : nil)]
     }
 
     func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unreadMessageIDs(in: mailbox).count) }
@@ -72,17 +72,14 @@ actor SampleMailService: MailService {
 
     func modify(messageIDs: [String], change: LabelChange) {
         let ids = Set(messageIDs)
-        for index in threads.indices where threads[index].messages.contains(where: { ids.contains($0.id) }) { threads[index].apply(change) }
+        for index in threads.indices { _ = threads[index].apply([LabelEdit(messageIDs: ids, change: change)]) }
     }
 
-    func trash(threadID: String) { modify(messageIDs: [threadID], change: LabelChange(add: [GmailLabel.trash], remove: [GmailLabel.inbox])) }
     /// Nothing leaves the device: the email just appears in the sample Sent folder.
     func send(_ draft: Draft) {
         let id = draft.id.uuidString
         bodies[id] = draft.fullBody
-        threads.insert(MailThread(id: id, sender: "To: \(draft.to)", subject: draft.subject.isEmpty ? "(No subject)" : draft.subject, snippet: draft.body, date: .now,
+        threads.insert(MailThread(id: id, sender: "To: \(draft.to)", subject: draft.subject.isEmpty ? MailThread.noSubject : draft.subject, snippet: draft.body, date: .now,
                                   messages: [MessageRef(id: id, labels: [GmailLabel.sent])]), at: 0)
     }
-
-    func untrash(threadID: String) { modify(messageIDs: [threadID], change: LabelChange(remove: [GmailLabel.trash])) }
 }

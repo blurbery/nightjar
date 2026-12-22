@@ -13,8 +13,20 @@ struct GmailMessage: Decodable {
     let internalDate: String?
     let payload: GmailPart?
 
-    var date: Date { Date(timeIntervalSince1970: (Double(internalDate ?? "") ?? 0) / 1000) }
+    var isDraft: Bool { labelIds?.contains(GmailLabel.draft) == true }
     func header(_ name: String) -> String? { payload?.header(name) }
+
+    /// Gmail's own time, or the email's `Date` header if that is missing.
+    var date: Date {
+        if let milliseconds = internalDate.flatMap(Double.init) { return Date(timeIntervalSince1970: milliseconds / 1000) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z"] {
+            formatter.dateFormat = format
+            if let date = header("Date").flatMap(formatter.date) { return date }
+        }
+        return .distantPast
+    }
 }
 
 struct GmailPart: Decodable {
@@ -28,72 +40,103 @@ struct GmailPart: Decodable {
 
     func header(_ name: String) -> String? { headers?.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value }
 
-    var all: [GmailPart] { [self] + (parts ?? []).flatMap(\.all) }
-
-    /// The first body of this type that isn't an attached file.
-    func text(_ type: String) -> String? {
-        all.lazy.filter { $0.mimeType?.lowercased() == type && ($0.filename ?? "").isEmpty }.compactMap(\.decoded).first
+    private var type: String { mimeType?.lowercased() ?? "" }
+    private var isMultipart: Bool { type.hasPrefix("multipart/") }
+    private var isFile: Bool {
+        !(filename ?? "").isEmpty || type == "message/rfc822" || header("Content-Disposition")?.lowercased().hasPrefix("attachment") == true
     }
+    private var isBody: Bool { !isMultipart && !isFile && (type == "text/plain" || type == "text/html") }
 
-    private var decoded: String? {
-        guard let data = body?.data.flatMap(Data.init(base64URL:)), !data.isEmpty else { return nil }
-        if let text = String(data: data, encoding: .utf8) { return text }
-        let charset = header("Content-Type")?.firstMatch(of: /charset="?([^";\s]+)/.ignoresCase()).map { String($0.1) }
-        if let charset {
-            let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
-            if encoding != kCFStringEncodingInvalidId, let text = String(data: data, encoding: .init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))) { return text }
-        }
-        return String(data: data, encoding: .isoLatin1)
-    }
+    /// Every part of this message, without looking inside emails attached to it.
+    private var all: [GmailPart] { [self] + (isMultipart ? parts ?? [] : []).flatMap(\.all) }
+
+    /// Long bodies that Gmail stores separately and must be asked for.
+    var missingBodyIDs: [String] { all.filter { $0.isBody && ($0.body?.data ?? "").isEmpty }.compactMap { $0.body?.attachmentId } }
 
     var attachments: [MailAttachment] {
-        all.filter { !($0.filename ?? "").isEmpty }.map { MailAttachment(name: $0.filename ?? "", size: $0.body?.size ?? 0) }
-    }
-}
-
-/// Splits `"Maya Fernandes" <maya@example.com>` into a name and an address.
-struct MailContact: Equatable {
-    let name: String
-    let address: String
-
-    init(_ header: String?) {
-        let header = header ?? ""
-        guard let open = header.lastIndex(of: "<"), let close = header[open...].firstIndex(of: ">") else {
-            name = header.isEmpty ? "(Unknown sender)" : header
-            address = header
-            return
+        all.filter { $0.isFile && !$0.isMultipart }.map { part in
+            MailAttachment(name: (part.filename ?? "").isEmpty ? (part.type == "message/rfc822" ? "Attached email" : "Attachment") : part.filename ?? "", size: part.body?.size ?? 0)
         }
-        address = String(header[header.index(after: open)..<close])
-        let display = header[..<open].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: .init(charactersIn: "\""))
-        name = display.isEmpty ? address : display.replacing("\\\"", with: "\"")
+    }
+
+    /// The message itself as plain text and, if it has any, HTML. `fetched` holds bodies that had to be asked for.
+    func content(fetched: [String: Data] = [:]) -> (text: String?, html: String?) {
+        let segments = segments(fetched)
+        let texts = segments.compactMap(\.text)
+        let html = segments.contains { $0.html != nil } ? segments.map { $0.html ?? Self.paragraph($0.text ?? "") }.joined() : nil
+        return (texts.isEmpty ? nil : texts.joined(separator: "\n\n"), html)
+    }
+
+    /// The readable pieces in order. Alternatives are one piece in two formats; anything else is several pieces.
+    private func segments(_ fetched: [String: Data]) -> [(text: String?, html: String?)] {
+        if isMultipart {
+            let inner = (parts ?? []).flatMap { $0.segments(fetched) }
+            guard type == "multipart/alternative", inner.count > 1 else { return inner }
+            let text = inner.compactMap(\.text), html = inner.compactMap(\.html)
+            return [(text.isEmpty ? nil : text.joined(separator: "\n\n"), html.isEmpty ? nil : html.joined())]
+        }
+        guard isBody, let text = decoded(fetched) else { return [] }
+        return [type == "text/html" ? (nil, text) : (text, nil)]
+    }
+
+    private static func paragraph(_ text: String) -> String {
+        "<div style=\"white-space:pre-wrap\">\(text.replacing("&", with: "&amp;").replacing("<", with: "&lt;"))</div>"
+    }
+
+    private func decoded(_ fetched: [String: Data]) -> String? {
+        let data = body?.data.flatMap(Data.init(base64URL:)) ?? body?.attachmentId.flatMap { fetched[$0] }
+        guard let data, !data.isEmpty else { return nil }
+        let charset = header("Content-Type")?.firstMatch(of: /charset="?([^";\s]+)/.ignoresCase()).map { String($0.1) }
+        func declared() -> String? {
+            guard let charset else { return nil }
+            let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
+            return encoding == kCFStringEncodingInvalidId ? nil : String(data: data, encoding: .init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding)))
+        }
+        // Escape-based character sets also look like valid UTF-8, so they have to be tried first.
+        let usesEscapes = charset?.lowercased().firstMatch(of: /^(iso-2022|hz|utf-7)/) != nil
+        if usesEscapes, let text = declared() { return text }
+        return String(data: data, encoding: .utf8) ?? declared() ?? String(data: data, encoding: .isoLatin1)
     }
 }
 
 extension String {
-    /// Gmail escapes a few characters in message previews.
+    /// Gmail escapes special characters in message previews.
     var unescapingHTML: String {
-        replacing("&lt;", with: "<").replacing("&gt;", with: ">").replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&nbsp;", with: " ").replacing("&amp;", with: "&")
+        let names = ["lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ", "amp": "&", "hellip": "…", "mdash": "—", "ndash": "–", "rsquo": "’", "lsquo": "‘", "ldquo": "“", "rdquo": "”", "zwnj": "", "copy": "©"]
+        return replacing(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]{2,8}));/) { match in
+            if let name = match.3 { return names[String(name)] ?? String(match.0) }
+            let code = match.1.flatMap { UInt32($0) } ?? match.2.flatMap { UInt32($0, radix: 16) }
+            return code.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? String(match.0)
+        }
     }
 }
 
 extension MailThread {
     init?(_ thread: GmailThread) {
-        guard let messages = thread.messages, let first = messages.first, let last = messages.last else { return nil }
-        let sentOnly = messages.allSatisfy { $0.labelIds?.contains(GmailLabel.sent) == true }
-        let latest = messages.last { $0.labelIds?.contains(GmailLabel.sent) != true } ?? last
-        let name = sentOnly ? "To: " + MailContact(last.header("To")).name : MailContact(latest.header("From")).name
-        self.init(id: thread.id, sender: messages.count > 1 ? "\(name)  \(messages.count)" : name,
-                  subject: first.header("Subject").flatMap { $0.isEmpty ? nil : $0 } ?? "(No subject)",
-                  snippet: (last.snippet ?? "").unescapingHTML, date: last.date,
-                  messages: messages.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) })
+        guard let all = thread.messages, let first = all.first, let last = all.last else { return nil }
+        let real = all.filter { !$0.isDraft }
+        func isSent(_ message: GmailMessage) -> Bool { message.labelIds?.contains(GmailLabel.sent) == true }
+        let shown = real.last ?? last
+        let name: String
+        if let latest = real.last(where: { !isSent($0) }) {
+            name = (MailContact.list(latest.header("From")).first ?? .unknown).name
+        } else {
+            let people = MailContact.list(shown.header("To")).map(\.name)
+            name = (real.isEmpty ? "Draft to: " : "To: ") + (people.isEmpty ? "(no one yet)" : people.joined(separator: ", "))
+        }
+        self.init(id: thread.id, sender: real.count > 1 ? "\(name)  \(real.count)" : name,
+                  subject: first.header("Subject").flatMap { $0.isEmpty ? nil : $0 } ?? Self.noSubject,
+                  snippet: (shown.snippet ?? "").unescapingHTML, date: shown.date,
+                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) })
     }
 }
 
 extension MailMessage {
-    init(_ message: GmailMessage) {
-        let from = MailContact(message.header("From"))
-        self.init(id: message.id, sender: from.name, senderAddress: from.address, recipients: message.header("To") ?? "", date: message.date,
-                  text: message.payload?.text("text/plain"), html: message.payload?.text("text/html"), attachments: message.payload?.attachments ?? [],
-                  copied: message.header("Cc") ?? "", replyTo: message.header("Reply-To"), messageID: message.header("Message-ID"), references: message.header("References"))
+    init(_ message: GmailMessage, fetched: [String: Data] = [:]) {
+        let content = message.payload?.content(fetched: fetched)
+        self.init(id: message.id, from: MailContact.list(message.header("From")).first ?? .unknown, to: MailContact.list(message.header("To")),
+                  cc: MailContact.list(message.header("Cc")), replyTo: MailContact.list(message.header("Reply-To")), date: message.date,
+                  snippet: (message.snippet ?? "").unescapingHTML, text: content?.text, html: content?.html, attachments: message.payload?.attachments ?? [],
+                  messageID: message.header("Message-ID"), references: message.header("References"))
     }
 }

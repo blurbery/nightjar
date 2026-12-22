@@ -23,6 +23,8 @@ final class Session {
     private(set) var store: MailStore?
     private(set) var isSample = false
     private(set) var isSigningIn = false
+    /// Google cancels the whole sign-in when told about a sign-out, so a new one waits for that to finish.
+    private(set) var isSigningOut = false
     var errorText: String?
     @ObservationIgnored private var auth: GoogleAuth?
 
@@ -42,6 +44,21 @@ final class Session {
         store = MailStore(service: GmailService(auth: auth))
     }
 
+    /// Signs in again without losing your place, unless a different account was chosen.
+    private func finishSignIn(_ request: SignInRequest, code: String) async throws {
+        guard let auth, let store, !isSample else {
+            let auth = GoogleAuth(config: request.config)
+            try await auth.finish(request, code: code)
+            return open(auth)
+        }
+        try await auth.finish(request, code: code)
+        let address = try? await GmailService(auth: auth).address()
+        if store.address.isEmpty || address == nil || address == store.address { store.signedInAgain() } else {
+            store.stop()
+            open(auth)
+        }
+    }
+
     func signIn(using browser: WebAuthenticationSession) async {
         guard let config = GoogleConfig.bundled else {
             errorText = "This build has no Google client ID yet. The README explains how to add one."
@@ -56,9 +73,7 @@ final class Session {
                 errorText = "Google didn't finish the sign-in. Please try again."
                 return
             }
-            let auth = GoogleAuth(config: config)
-            try await auth.finish(request, code: code)
-            open(auth)
+            try await finishSignIn(request, code: code)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch { errorText = error.localizedDescription }
@@ -66,6 +81,9 @@ final class Session {
 
     func signOut() async {
         let auth = auth
+        isSigningOut = true
+        defer { isSigningOut = false }
+        store?.stop()
         store = nil
         self.auth = nil
         if !isSample { await auth?.signOut() }

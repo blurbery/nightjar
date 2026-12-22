@@ -2,12 +2,8 @@ import SwiftUI
 
 struct ThreadView: View {
     let store: MailStore
-    let threadID: String
     let isWide: Bool
     @Environment(\.toolbarVerticalEdge) private var dockEdge
-    @State private var messages: [MailMessage]?
-    @State private var expanded: Set<String> = []
-    @State private var errorText: String?
 
     var body: some View {
         ScrollView {
@@ -16,28 +12,29 @@ struct ThreadView: View {
                     Text(store.openThread?.subject ?? "").font(.title2.bold()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
                     if let thread = store.openThread {
                         Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.fill" : "star") { store.toggleStar(thread) }
-                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary)).frame(width: 44, height: 32)
+                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(.secondary)).frame(width: 44, height: 44).padding(.vertical, -6)
                     }
                 }
-                if let messages {
+                if let reading = store.reading, let messages = reading.messages {
                     ForEach(messages) { message in
-                        MessageView(message: message, isExpanded: expanded.contains(message.id)) {
-                            if expanded.remove(message.id) == nil { expanded.insert(message.id) }
+                        MessageView(message: message, isExpanded: reading.expanded.contains(message.id), loadsImages: reading.imagesAllowed.contains(message.id),
+                                    allowImages: { reading.imagesAllowed.insert(message.id) }) {
+                            if reading.expanded.remove(message.id) == nil { reading.expanded.insert(message.id) }
                         }
                         if message.id != messages.last?.id { Divider() }
                     }
                     if let last = messages.last {
                         HStack(spacing: 8) {
                             Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }
-                            if (last.recipients + last.copied).count(where: { $0 == "@" }) > 1 {
+                            if store.canReplyAll(to: last) {
                                 Button("Reply all", systemImage: "arrowshape.turn.up.left.2") { store.reply(to: last, all: true) }
                             }
                         }
                         .buttonStyle(.bordered)
                         .fontWeight(.semibold)
                     }
-                } else if let errorText {
-                    ContentUnavailableView { Label("Couldn't open this email", systemImage: "wifi.exclamationmark") } description: { Text(errorText) } actions: { Button("Try again") { Task { await load() } } }
+                } else if let errorText = store.reading?.errorText {
+                    ContentUnavailableView { Label("Couldn't open this email", systemImage: "wifi.exclamationmark") } description: { Text(errorText) } actions: { Button("Try again") { store.loadMessages() } }
                 } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
             }
             .padding(.vertical, 20)
@@ -48,38 +45,29 @@ struct ThreadView: View {
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             ActionItems(store: store, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar)
-            if !isWide, let last = messages?.last {
+            if !isWide, let last = store.reading?.messages?.last {
                 if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
                 ToolbarItem(placement: .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }
             }
         }
-        .task(id: threadID) { await load() }
-    }
-
-    private func load() async {
-        errorText = nil
-        do {
-            let loaded = try await store.messages(in: threadID)
-            messages = loaded
-            if let last = loaded.last { expanded = [last.id] }
-        } catch is CancellationError {} catch { errorText = error.localizedDescription }
     }
 }
 
 private struct MessageView: View {
     let message: MailMessage
     let isExpanded: Bool
+    let loadsImages: Bool
+    let allowImages: () -> Void
     let toggle: () -> Void
-    @State private var loadsImages = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Button(action: toggle) {
                 HStack(spacing: 11) {
-                    Avatar(name: message.sender)
+                    Avatar(name: message.from.name)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(message.sender).fontWeight(.semibold).lineLimit(1)
-                        Text(isExpanded ? message.senderAddress : message.text ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(message.from.name).fontWeight(.semibold).lineLimit(1)
+                        Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 6)
                     Text(message.date.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
@@ -90,8 +78,8 @@ private struct MessageView: View {
             .accessibilityHint(isExpanded ? "Collapses this message" : "Expands this message")
             if isExpanded {
                 if let html = message.html {
-                    if !loadsImages && html.localizedCaseInsensitiveContains("http") && html.localizedCaseInsensitiveContains("<img") {
-                        Button("Load images", systemImage: "photo") { loadsImages = true }.font(.subheadline).buttonStyle(.bordered)
+                    if !loadsImages && HTMLMessage.hasRemoteImages(html) {
+                        Button("Load images", systemImage: "photo") { allowImages() }.font(.subheadline).buttonStyle(.bordered)
                             .accessibilityHint("Images can tell the sender you opened this email")
                     }
                     HTMLMessage(html: html, loadsImages: loadsImages)

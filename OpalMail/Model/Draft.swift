@@ -16,14 +16,10 @@ struct Draft: Identifiable, Sendable {
 
     var fullBody: String { quoted.isEmpty ? body : "\(body)\n\n\(quoted)" }
     var isReply: Bool { threadID != nil }
-    var isValid: Bool { !recipients(to).isEmpty && (recipients(to) + recipients(cc)).allSatisfy(Self.looksLikeAddress) }
+    var isValid: Bool { !recipients(to).isEmpty && (recipients(to) + recipients(cc)).allSatisfy(MailContact.isAddress) }
 
     func recipients(_ field: String) -> [String] {
         field.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
-    private static func looksLikeAddress(_ text: String) -> Bool {
-        text.wholeMatch(of: /[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/) != nil
     }
 
     /// The finished email in the standard internet format. Gmail adds the sender and date.
@@ -55,21 +51,25 @@ struct Draft: Identifiable, Sendable {
 
     static func reply(to message: MailMessage, subject: String, threadID: String, ownAddress: String, all: Bool) -> Draft {
         let own = ownAddress.lowercased()
-        func addresses(_ header: String) -> [String] {
-            header.matches(of: /[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/).map { String($0.0) }
-        }
-        let fromSelf = message.senderAddress.lowercased() == own
-        let to = fromSelf ? addresses(message.recipients) : addresses(message.replyTo ?? message.senderAddress)
-        var seen = Set(to.map { $0.lowercased() } + [own])
-        let others = (fromSelf ? addresses(message.copied) : addresses(message.recipients + " " + message.copied)).filter { seen.insert($0.lowercased()).inserted }
+        let fromSelf = !own.isEmpty && message.from.address.lowercased() == own
+        let main = fromSelf ? message.to : message.replyTo.isEmpty ? [message.from] : message.replyTo
+        var seen: Set<String> = []
+        func unique(_ contacts: [MailContact]) -> [String] { contacts.map(\.address).filter { seen.insert($0.lowercased()).inserted } }
+        var to = unique(main)
+        // Leave yourself out, unless this was only ever a note to yourself.
+        if to.contains(where: { $0.lowercased() != own }) { to.removeAll { $0.lowercased() == own } }
+        seen.insert(own)
+        let others = unique(fromSelf ? message.cc : message.to + message.cc)
         var draft = Draft(to: to.joined(separator: ", "), cc: all ? others.joined(separator: ", ") : "")
+        let subject = subject == MailThread.noSubject ? "" : subject
         draft.subject = subject.lowercased().hasPrefix("re:") ? subject : "Re: \(subject)"
         draft.threadID = threadID
         draft.inReplyTo = message.messageID
-        draft.references = [message.references, message.messageID].compactMap { $0 }.joined(separator: " ")
+        let references = [message.references, message.messageID].compactMap { $0 }.joined(separator: " ")
+        draft.references = references.isEmpty ? nil : references
         if let text = message.text {
             let quoted = text.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n")
-            draft.quoted = "On \(message.date.formatted(date: .long, time: .shortened)), \(message.sender) wrote:\n\(quoted)"
+            draft.quoted = "On \(message.date.formatted(date: .long, time: .shortened)), \(message.from.name) wrote:\n\(quoted)"
         }
         return draft
     }

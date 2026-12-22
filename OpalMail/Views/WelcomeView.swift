@@ -7,12 +7,10 @@ struct WelcomeView: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            content
+            // Centred on the whole screen: this page has no dock to stay clear of.
+            content.frame(maxHeight: .infinity).ignoresSafeArea()
             ScrollView { content }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Centred on the whole screen: this page has no dock to stay clear of.
-        .ignoresSafeArea()
         .background(.background)
         .alert("Couldn't sign in", isPresented: Binding { session.errorText != nil } set: { if !$0 { session.errorText = nil } }) {
             Button("OK", role: .cancel) {}
@@ -28,7 +26,7 @@ struct WelcomeView: View {
                 Group { if session.isSigningIn { ProgressView() } else { Text("Sign in with Google") } }.frame(maxWidth: 300, minHeight: 34)
             }
             .buttonStyle(.glassProminent).tint(.opalButton)
-            .disabled(session.isSigningIn)
+            .disabled(session.isSigningIn || session.isSigningOut)
             Button("Try sample mail") { session.openSample() }.frame(minHeight: 44)
             Text("Email goes only between this device and Google.").font(.footnote).foregroundStyle(.secondary)
         }
