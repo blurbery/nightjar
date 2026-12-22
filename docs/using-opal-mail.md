@@ -30,10 +30,10 @@ Tap a conversation to open it.
 - Opal Mail expands the newest email and any unread emails automatically.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
 - Tap any email's sender header to expand or collapse that message.
-- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading.
+- An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting or using another app, and an email you mark as unread stays unread while you have it open.
 - If a message has attachments, Opal Mail lists each file's name and size beneath the message. Opening or downloading attachments is not built yet.
 
-To answer the newest email in an open conversation:
+To answer the newest email in an open conversation (in **Bin** or **Spam**, the newest one in that folder):
 
 - Tap **Reply** to reply to the sender (or to the original recipients if the newest message is your own).
 - Open **More** and tap **Reply all** when there is more than one person on the email.
