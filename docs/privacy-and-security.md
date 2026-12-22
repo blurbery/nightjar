@@ -16,15 +16,16 @@ When you sign in, Opal Mail requests two Google scopes:
   - `gmail.googleapis.com` for all mailbox, message, label and send operations.
   - `openidconnect.googleapis.com` to fetch your profile photo URL, and `*.googleusercontent.com` over HTTPS (without your OAuth bearer token) to download the photo image. Redirects to other hosts are refused, and neither request is made if you didn't allow the permission.
 - **No intermediary servers**: credentials, tokens and message contents never pass through any server operated by Opal Mail.
-- **External content you choose to open**: if you tap **Load images** in an HTML email, WebKit fetches HTTPS images from the hosts referenced in that message. If you tap a link in an email, iOS opens it outside the app.
+- **External content you choose to open**: if you tap **Load images** in an HTML email, or set **Load images** to **Always** in Settings, WebKit fetches HTTPS images from the hosts referenced in that message. If you tap a link in an email, iOS opens it outside the app.
 
 ## What is stored on your device
 
-- **Keychain only**: Opal Mail saves only your Google refresh token and Gmail address, stored in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. That protection keeps the sign-in encrypted on this device and prevents it from being synced to iCloud or restored to another device.
+- **Sign-in, in the Keychain**: your Google refresh token and Gmail address are stored in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. That protection keeps the sign-in encrypted on this device and prevents it from being synced to iCloud or restored to another device.
+- **Settings, in the app's preferences**: your choices in Settings are saved with `UserDefaults`, in the app's own storage. They hold nothing from your emails. The one personal thing there is your **Signature**, if you write one. It is saved as plain text, not in the Keychain, and like other app preferences it can be part of your device's backups. It is removed when you sign out or sign in to a different account. Your other choices stay.
 - **Files you open or save**: see [Attachments you receive](#attachments-you-receive). This is the only part of an email that is ever written to disk.
 - **In memory only**: thread lists, message bodies, search results, unread counts, your profile photo and pending offline edits live in memory and are cleared when the app closes or you sign out. The app's network connection keeps no copies on disk.
 - **Web view isolation**: HTML emails use `WKWebsiteDataStore.nonPersistent()`, which writes nothing to disk and is separate for each email, so nothing one email's images leave behind can be read by another.
-- **Signing out**: tapping **Sign out** deletes the Keychain entry first (so sign-out works even when offline), clears the active store, cancels running requests and deletes any temporary files, then sends a revocation request to `oauth2.googleapis.com/revoke`.
+- **Signing out**: confirming **Sign out** clears the active store, cancels running requests, removes your signature and any temporary files, and deletes the Keychain entry (so sign-out works even when offline), then sends a revocation request to `oauth2.googleapis.com/revoke`.
 
 ## Attachments you receive
 
@@ -50,7 +51,7 @@ Office documents, PDFs and other allowed kinds are drawn by Apple's Quick Look, 
 
 ## How HTML emails, links and replies are protected
 
-- **Remote images blocked by default**: HTML emails load with a `Content-Security-Policy` of `default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'` and `x-dns-prefetch-control: off`. Tracking pixels and remote assets do not load unless you tap **Load images**, which enables `https:` image loading for that single message and resets as soon as you leave the conversation.
+- **Remote images blocked by default**: HTML emails load with a `Content-Security-Policy` of `default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'` and `x-dns-prefetch-control: off`. Tracking pixels and remote assets do not load unless you tap **Load images**, which enables `https:` image loading for that single message and resets as soon as you leave the conversation. Setting **Load images** to **Always** loads them in every email you open, except any in **Spam** or **Bin**, even when they are part of a conversation opened from somewhere else. Fetching emails ahead never loads images.
 - **Scripts and active tags disabled**: `WKWebpagePreferences.allowsContentJavaScript` is set to `false`, link previews are disabled, and `<link>`, `<meta>`, `<base>`, `<iframe>`, `<object>` and `<embed>` tags are stripped before rendering.
 - **Restricted link schemes**: only `https`, `http`, `mailto` and `tel` links are allowed to open (and only outside the app). Other schemes such as `javascript:` are ignored, and form submissions are blocked.
 - **Forwarding**: the original's HTML is sent on as it was, so it can still have remote images that tell its sender when your recipient loads them. Opal Mail never displays that copy or loads anything from it: the write page shows only its words. Its files are held in memory, not written to disk. **Bcc** is never passed on.

@@ -117,6 +117,7 @@ actor SampleMailService: MailService {
             saved.isForward = false
         }
         saved.incoming = nil
+        saved.isSigned = false
         drafts[id] = saved
         add(draft, id: id, as: GmailLabel.draft)
     }

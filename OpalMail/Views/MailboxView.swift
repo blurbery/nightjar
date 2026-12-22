@@ -14,6 +14,7 @@ struct MailboxView: View {
             if width == .regular { WideLayout(store: store, session: session) } else { CompactLayout(store: store, session: session) }
         }
         .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
+        .sheet(isPresented: Bindable(store).isShowingSettings) { SettingsView(store: store, session: session) }
         .background { FilePresenter(shown: store.received.shown) { store.received.close(saved: $0) }.frame(width: 0, height: 0).accessibilityHidden(true) }
         .prompt(store.received.prompt ?? Prompt(title: "", choices: []), isPresented: Binding { store.received.prompt != nil } set: { if !$0 { store.received.prompt = nil } })
         .modifier(SignInPrompt(store: store, session: session))
@@ -72,7 +73,7 @@ private struct CompactLayout: View {
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
-        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, session: session, onPick: close) } }
+        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, onPick: close) } }
     }
 
     private func close() { withAnimation(.snappy) { showsMenu = false } }
@@ -92,7 +93,7 @@ private struct WideLayout: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(store: store, session: session).navigationSplitViewColumnWidth(216)
+            SidebarView(store: store).navigationSplitViewColumnWidth(216)
         } detail: {
             GeometryReader { proxy in
                 HStack(spacing: 0) {

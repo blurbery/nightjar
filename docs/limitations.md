@@ -14,7 +14,6 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Removing or managing labels**: **More > Label as** can add an existing Gmail label, but cannot remove a label or create, rename or delete labels.
 - **Multiple accounts**: only one Google account can be signed in at a time.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
-- **Settings screen**: there is no in-app settings screen yet.
 - **Permanent deletion**: there is no "Delete forever" or "Empty Bin" action. By design, Opal Mail uses the `gmail.modify` scope instead of full account access, so Gmail removes items in **Bin** and **Spam** automatically after 30 days.
 
 ## Known limits
@@ -26,6 +25,5 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Search scope**: Gmail search excludes **Spam** and **Bin**.
 - **Replying in a conversation**: **Reply** and **Reply all** answer the newest message that belongs to the list you opened, not an earlier one. In **Bin**, that is the newest message in the bin.
 - **No suggestions**: there is no contact autocomplete. A pasted name with an address keeps only the address.
-- **Actions on sent-only threads**: in **Sent**, actions that only apply to received mail (**More > Move to**, **Mark important** and **Report spam**) report "Nothing to change" on conversations containing only your own sent messages.
 - **7-day sign-in expiry in Google Testing mode**: personal Google Cloud projects left in **Testing** require signing in again every 7 days. See [Set up Google sign-in](set-up-google.md).
 - **Wide HTML emails**: emails with fixed-width tables wider than the screen are reflowed where possible and zoomed down (to a minimum of 25%) if they still overflow.

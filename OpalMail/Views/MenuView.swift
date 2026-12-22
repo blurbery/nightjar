@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// The profile menu on a closed Duo and iPhone: the account, every view, labels and sign-out.
+/// The profile menu on a closed Duo and iPhone: the account, every view, labels and Settings.
 struct MenuView: View {
     let store: MailStore
-    let session: Session
     let onPick: () -> Void
 
     var body: some View {
@@ -28,11 +27,10 @@ struct MenuView: View {
                     rows(store.labels.map(Mailbox.label))
                 }
                 Divider().padding(8)
-                Button(role: .destructive) { Task { await session.signOut() } } label: {
-                    Label(session.isSample ? "Leave sample mail" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                        .padding(.horizontal, 11).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                MenuRow(title: "Settings", symbol: "gearshape", count: nil, isCurrent: false) {
+                    onPick()
+                    store.isShowingSettings = true
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 18)
@@ -80,7 +78,6 @@ private struct MenuRow: View {
 /// The same menu as a native sidebar, for an open Duo and iPad.
 struct SidebarView: View {
     let store: MailStore
-    let session: Session
 
     var body: some View {
         List(selection: Binding<Mailbox?> { store.mailbox } set: { if let box = $0, box != store.mailbox { store.show(box) } }) {
@@ -95,7 +92,7 @@ struct SidebarView: View {
             Section("Folders") { rows(Mailbox.folders) }
             if !store.labels.isEmpty { Section("Labels") { rows(store.labels.map(Mailbox.label)) } }
             Section {
-                Button(session.isSample ? "Leave sample mail" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await session.signOut() } }
+                Button("Settings", systemImage: "gearshape") { store.isShowingSettings = true }
             }
         }
         .listStyle(.sidebar)
