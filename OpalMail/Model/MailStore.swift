@@ -937,6 +937,7 @@ final class MailStore {
     func showSender(_ contact: MailContact) {
         guard MailContact.isAddress(contact.address) else { return }
         sender = SenderProfile(contact)
+        settings.finish(.sender)
         loadSender()
         loadRules()
     }
@@ -1479,6 +1480,7 @@ final class MailStore {
         selectedAllAt = nil
         if selection.remove(thread.id) == nil { selection.insert(thread.id) }
         isSelecting = !selection.isEmpty
+        settings.finish(.select)
     }
 
     func toggleSelectAll() {

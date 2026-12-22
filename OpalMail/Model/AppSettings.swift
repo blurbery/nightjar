@@ -38,6 +38,17 @@ enum SwipeAction: String {
     fileprivate var buttons: [SwipeAction] { switch self { case .nothing: []; case .archive: [.archive, .delete]; default: [self] } }
 }
 
+/// Things that aren't obvious from the screen. Each is said until it has been done once, or closed.
+enum Tip: String, CaseIterable {
+    case select, sender
+    var text: String {
+        switch self {
+        case .select: "Press and hold an email to select it."
+        case .sender: "Tap the circle to see who it's from, and where their email goes."
+        }
+    }
+}
+
 /// What the person has chosen in Settings. Kept on this device, and never holds anything from an email.
 ///
 /// Anything missing or not understood counts as the usual choice, so a setting from another version can't break the app.
@@ -58,6 +69,9 @@ final class AppSettings {
 
     /// Google allowed sender rules, so signing in to the same account again asks for them too.
     var allowsRules: Bool { didSet { save(allowsRules, "allowsRules") } }
+
+    private(set) var doneTips: Set<Tip> { didSet { save(doneTips.map(\.rawValue).sorted(), "doneTips") } }
+    func finish(_ tip: Tip) { if !doneTips.contains(tip) { doneTips.insert(tip) } }
 
     private let defaults: UserDefaults?
 
@@ -81,6 +95,7 @@ final class AppSettings {
         usesSignature = saved("usesSignature") ?? false
         signature = saved("signature") ?? ""
         allowsRules = saved("allowsRules") ?? false
+        doneTips = Set((saved("doneTips") as [String]? ?? []).compactMap(Tip.init))
     }
 
     /// The same choices, without anything personal, and never saved.
@@ -88,6 +103,7 @@ final class AppSettings {
         let copy = AppSettings()
         (copy.appearance, copy.previewLines, copy.swipeLeft, copy.swipeRight) = (appearance, previewLines, swipeLeft, swipeRight)
         (copy.images, copy.marksReadWhenOpened, copy.afterMoving, copy.afterMovingAlone) = (images, marksReadWhenOpened, afterMoving, afterMovingAlone)
+        copy.doneTips = doneTips
         return copy
     }
 

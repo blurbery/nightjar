@@ -11,8 +11,8 @@ An ordinary sign-in requests two Google scopes:
 
 A third is requested only if you use sender rules:
 
-3. **`https://www.googleapis.com/auth/gmail.settings.basic`** (optional): lets the app list, create and delete Gmail filters, which is how **Always send to…** works when Opal Mail is closed. Google's wording covers more, because it has no narrower permission for filters: "See, edit, create, or change your email settings and filters in Gmail". Opal Mail uses it only for filters.
-   - It is requested the first time you tap **Always send to…** or open **Settings > Sender rules**, after Opal Mail explains why. Google can't add a permission to an existing sign-in from an app, so you sign in again to the same account.
+3. **`https://www.googleapis.com/auth/gmail.settings.basic`** (optional): lets the app list, create and delete Gmail filters, which is how **Always move to…** works when Opal Mail is closed. Google's wording covers more, because it has no narrower permission for filters: "See, edit, create, or change your email settings and filters in Gmail". Opal Mail uses it only for filters.
+   - It is requested the first time you tap **Always move to…** or open **Settings > Sender rules**, after Opal Mail explains why. Google can't add a permission to an existing sign-in from an app, so you sign in again to the same account.
    - If you say no, nothing else changes and you stay signed in.
    - If you say yes, later sign-ins to that account request it too. Signing out or changing account forgets that.
    - Opal Mail changes or deletes a filter only if all it does is send one exact address to one category or label. Your other filters are never touched.

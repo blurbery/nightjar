@@ -100,6 +100,23 @@ struct SettingsTests {
 
     // MARK: Reading
 
+    @Test func tipsGoOnceTheyHaveBeenUsedOrClosed() async throws {
+        try withDefaults { defaults in
+            let settings = AppSettings(defaults: defaults)
+            #expect(settings.doneTips.isEmpty)
+            settings.finish(.select)
+            #expect(AppSettings(defaults: defaults).doneTips == [.select])
+            defaults.set(["select", "unknown"], forKey: "settings.doneTips")
+            #expect(AppSettings(defaults: defaults).doneTips == [.select])
+        }
+        let settings = AppSettings(), store = await opened(ControlledService([thread("a", inbox)]), settings)
+        store.toggleSelection(try find("a", store))
+        #expect(settings.doneTips == [.select])
+        store.showSender(MailContact(name: "A", address: "a@example.com"))
+        #expect(settings.doneTips == [.select, .sender])
+        await store.settle()
+    }
+
     /// On a closed Duo or an iPhone the choice is its own, and starts as going back to the list.
     @Test func theNextEmailCanFollowWithoutAListBesideIt() async throws {
         let settings = AppSettings(), service = ControlledService(["a", "b", "c", "d"].map { thread($0, inbox) }), store = await opened(service, settings)

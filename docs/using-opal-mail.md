@@ -77,14 +77,14 @@ In an open email, tap the sender's circle. For the open email or one selected em
 
 The profile has two separate ways to sort someone's emails. Neither is shown for your own address.
 
-**Always send to…** makes a rule for new emails. Gmail keeps it, so it works even when Opal Mail is closed.
+**Always move to…** makes a rule for new emails. Gmail keeps it, so it works even when Opal Mail is closed.
 
-1. Tap **Always send to…**. The first time, Opal Mail explains why Google will ask you to sign in again. Tap **Continue** and allow it, or **Not now** to leave things as they are. If you say no, everything else still works.
+1. Tap **Always move to…**. The first time, Opal Mail explains why Google will ask you to sign in again. Tap **Continue** and allow it, or **Not now** to leave things as they are. If you say no, everything else still works.
 2. Leave **Move existing emails too** on to move the emails you already have as well, or turn it off.
 3. Tap a category or label, or **New label…**. If existing emails will move too, Opal Mail asks you to confirm with **Set rule**.
 
 - A label takes new emails out of the inbox. A category keeps them in it.
-- The profile shows the rule beside **New emails go to**. To change it, tap **Always send to…** again and choose somewhere else.
+- The profile shows the rule beside **New emails go to**. To change it, tap **Always move to…** again and choose somewhere else.
 - **Remove rule** stops it. Emails already moved stay where they are.
 - If Gmail already has several rules for the same sender, the profile lists each one. Changing or removing one leaves the others alone.
 
@@ -100,7 +100,7 @@ To see every rule, open **Settings > Sender rules**. Tap one to change or remove
 
 You can act on several conversations at once:
 
-- Tap any email's sender circle, or press and hold a row for a moment.
+- Tap any email's sender circle, or press and hold a row for a moment. A tip above the list says so until you have done it once or closed it.
 - Tap additional rows to add or remove them from the selection.
 - Tap **Select all** (or **Deselect all**) in the header.
 - Use **Archive** (or **Restore** / **Not spam**), **Delete**, **Mark as read** (**Mark all as read** for several) / **Mark as unread**, or **More** to apply one action to every selected conversation.
@@ -128,7 +128,7 @@ There is no permanent delete button. As noted in the **Bin** and **Spam** header
 
 ## Undo
 
-Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 6 seconds with an **Undo** button.
+Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 10 seconds (25 with VoiceOver) with an **Undo** button.
 
 Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answered yet or your connection dropped. Starring and sending an email do not have an Undo button.
 
@@ -245,7 +245,7 @@ Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while
 
 - **Account** shows who is signed in. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too.
 - **Labels** opens a page where you can make and rename labels.
-- **Sender rules** lists the rules made with **Always send to…**, and any filter made in Gmail that does the same. Tap one to change or remove it. Other Gmail filters aren't listed or changed.
+- **Sender rules** lists the rules made with **Always move to…**, and any filter made in Gmail that does the same. Tap one to change or remove it. Other Gmail filters aren't listed or changed.
 - **Appearance** covers the whole app. Emails that choose their own colours stay on white.
 - **Preview** is how much of each email the list shows under its subject. At the largest text sizes it shows one line more than you choose, unless you choose **None**.
 - **Swipe left** and **Swipe right**: swiping all the way across does what you choose. **Archive** has **Delete** beside it. If you choose **Delete**, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.
