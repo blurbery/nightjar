@@ -29,6 +29,8 @@ struct MailThread: Identifiable, Hashable, Sendable {
     var snippet: String
     var date: Date
     var messages: [MessageRef]
+    /// The messages in it that are still being written, oldest first.
+    var drafts: [String] = []
     /// How many emails the conversation has, whichever of them this view covers.
     var count = 1
 

@@ -11,10 +11,17 @@ extension Color {
     static let opalRaised = Color(light: 0xEEEDF5, dark: 0x22202A)
     /// The email that is open or ticked, and label tags.
     static let opalSelected = Color(light: 0xECE7FF, dark: 0x2A2350)
+    /// The page for writing an email, and the card for its addresses, always one step apart.
+    static let opalSheet = Color(light: 0xFFFFFF, dark: 0x17161D)
+    static let opalCard = Color(light: 0xF5F4FA, dark: 0x22202A)
+    /// An address that has been entered.
+    static let opalPill = Color(light: 0xE4DCFF, dark: 0x352C63)
     /// Previews, times and other quieter words.
     static let opalGrey = Color(light: 0x62606E, dark: 0xA3A1B0)
     /// Orange for words. The brighter one is only for marks, because it is too pale to read on white.
     static let opalOrangeText = Color(light: 0xA83C0C, dark: 0xFF9C78)
+    /// Words for something that can't be taken back.
+    static let opalRed = Color(light: 0xC4231C, dark: 0xFF8A80)
     static let opalOrange = Color(red: 1, green: 0.48, blue: 0.30)
     /// Behind white symbols and text, so it stays deep enough to read in dark mode.
     static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)

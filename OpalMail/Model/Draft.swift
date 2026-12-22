@@ -1,24 +1,46 @@
 import Foundation
 
-/// An email being written. Plain text only for now.
+/// An email being written.
 struct Draft: Identifiable, Sendable {
     let id = UUID()
     var to = ""
     var cc = ""
+    /// Only from a draft begun in another app, so nobody on it is dropped or shown to the others.
+    var bcc = ""
     var subject = ""
     var body = ""
+    /// The same words with their formatting, if there is any.
+    var rich: RichText?
+    var files: [DraftFile] = []
     /// The email being answered, added below the reply when it is sent.
     var quoted = ""
     /// Something to check before sending.
     var warning: String?
     /// Set when replying, so Gmail keeps the conversation together.
     var threadID: String?
+    /// Set once it is saved in Gmail's Drafts.
+    var savedID: String?
+    /// The message that draft held when it was opened. Gmail makes a new one each time a draft is saved.
+    var savedMessageID: String?
+    /// Who it is from, if a draft begun in another app says. Gmail fills in the account's own address otherwise.
+    var from: MailContact?
     var inReplyTo: String?
     var references: String?
 
     var fullBody: String { quoted.isEmpty ? body : "\(body)\n\n\(quoted)" }
     var isReply: Bool { threadID != nil }
-    var isValid: Bool { !recipients(to).isEmpty && (recipients(to) + recipients(cc)).allSatisfy(MailContact.isAddress) }
+    var isValid: Bool { !recipients(to).isEmpty && (recipients(to) + recipients(cc) + recipients(bcc)).allSatisfy(MailContact.isAddress) }
+
+    /// Typed, but not whole addresses. Gmail's drafts can't keep these.
+    var unfinishedRecipients: [String] { [to, cc, bcc].flatMap(recipients).filter { !MailContact.isAddress($0) } }
+
+    /// The same email with only whole addresses.
+    var withoutUnfinished: Draft {
+        func whole(_ field: String) -> String { recipients(field).filter(MailContact.isAddress).joined(separator: ", ") }
+        var draft = self
+        (draft.to, draft.cc, draft.bcc) = (whole(to), whole(cc), whole(bcc))
+        return draft
+    }
 
     func recipients(_ field: String) -> [String] {
         field.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -26,18 +48,50 @@ struct Draft: Identifiable, Sendable {
 
     /// The finished email in the standard internet format. Gmail adds the sender and date.
     var encoded: String {
-        var lines = ["To: \(recipients(to).joined(separator: ", "))"]
-        if !recipients(cc).isEmpty { lines.append("Cc: \(recipients(cc).joined(separator: ", "))") }
+        var lines = from.map { ["From: \(Self.sender($0))"] } ?? []
+        for (name, field) in [("To", to), ("Cc", cc), ("Bcc", bcc)] {
+            // Only whole addresses, so nothing pasted here can become another header.
+            let people = recipients(field).filter(MailContact.isAddress)
+            if !people.isEmpty { lines.append("\(name): \(people.joined(separator: ", "))") }
+        }
         lines.append("Subject: \(Self.header(subject))")
         if let inReplyTo { lines.append("In-Reply-To: \(Self.oneLine(inReplyTo))") }
         if let references { lines.append("References: \(Self.oneLine(references))") }
-        lines += ["MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "",
-                  Data(fullBody.utf8).base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])]
-        return lines.joined(separator: "\r\n")
+        lines.append("MIME-Version: 1.0")
+        func part(_ type: String, _ text: String) -> [String] { ["Content-Type: \(type); charset=utf-8", "Content-Transfer-Encoding: base64", "", Self.base64(Data(text.utf8))] }
+        var text = part("text/plain", fullBody)
+        if let rich {
+            // Both, so an app that can't show formatting still has the words.
+            let choice = "opal-text-\(id.uuidString)", quote = quoted.isEmpty ? [] : RichText("\n" + quoted).paragraphs
+            text = ["Content-Type: multipart/alternative; boundary=\"\(choice)\"", "", "--\(choice)"] + text + ["--\(choice)"]
+                + part("text/html", RichText(paragraphs: rich.paragraphs + quote).html) + ["--\(choice)--"]
+        }
+        guard !files.isEmpty else { return (lines + text).joined(separator: "\r\n") }
+        let edge = "opal-\(id.uuidString)"
+        lines += ["Content-Type: multipart/mixed; boundary=\"\(edge)\"", "", "--\(edge)"] + text
+        for file in files {
+            lines += ["--\(edge)", "Content-Type: \(file.type)", "Content-Disposition: attachment; \(Self.fileName(file.name))", "Content-Transfer-Encoding: base64", "", Self.base64(file.data)]
+        }
+        return (lines + ["--\(edge)--", ""]).joined(separator: "\r\n")
+    }
+
+    private static func base64(_ data: Data) -> String { data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed]) }
+
+    /// The name twice: simply for older apps, and in full for any language.
+    private static func fileName(_ name: String) -> String {
+        let name = oneLine(name), simple = String(name.map { $0.isASCII && !"\"\\".contains($0) ? $0 : "_" })
+        let full = name.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")) ?? simple
+        return "filename=\"\(simple)\"" + (simple == name ? "" : "; filename*=UTF-8''\(full)")
     }
 
     /// Line breaks in a header could smuggle in extra headers.
     private static func oneLine(_ text: String) -> String { text.split(whereSeparator: \.isNewline).joined(separator: " ") }
+
+    private static func sender(_ person: MailContact) -> String {
+        let name = oneLine(person.name)
+        guard !name.isEmpty, name != person.address else { return person.address }
+        return (name.allSatisfy(\.isASCII) ? "\"\(name.filter { !"\"\\".contains($0) })\"" : header(name)) + " <\(person.address)>"
+    }
 
     private static func header(_ text: String) -> String {
         let text = oneLine(text)
@@ -87,4 +141,35 @@ struct Draft: Identifiable, Sendable {
         }
         return draft
     }
+}
+
+extension Draft {
+    /// A draft saved earlier, here or in another app. Throws if its words can't be read, because saving it would lose them.
+    init(_ message: GmailMessage, savedID: String, files: [DraftFile], fetched: [String: Data]) throws {
+        guard let payload = message.payload, payload.hasWholeBody(fetched: fetched) else { throw MailError.badResponse }
+        let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), bcc = MailContact.parse(message.header("Bcc"))
+        let content = payload.content(fetched: fetched), formatted = content.html.flatMap { RichText(html: $0) }
+        self.init(to: Self.list(to.contacts), cc: Self.list(cc.contacts), bcc: Self.list(bcc.contacts), subject: message.header("Subject") ?? "")
+        let text = content.text ?? content.html.flatMap(SimpleHTML.text).map { String($0.characters) } ?? ""
+        body = text.replacing("\r\n", with: "\n").trimmingCharacters(in: .newlines)
+        if body.allSatisfy(\.isWhitespace), content.html != nil {
+            guard let formatted else { throw MailError.draftUnreadable }
+            body = formatted.plain
+        }
+        from = MailContact.list(message.header("From")).first
+        savedMessageID = message.id
+        self.files = files
+        self.savedID = savedID
+        inReplyTo = message.header("In-Reply-To")
+        references = message.header("References")
+        if inReplyTo != nil { threadID = message.threadId }
+        var warnings: [String] = []
+        if !to.isComplete || !cc.isComplete || !bcc.isComplete { warnings.append("Some people on this draft couldn't be read. Check who it is going to.") }
+        if let formatted {
+            if !formatted.isPlain { rich = formatted; body = formatted.plain }
+        } else if content.html != nil { warnings.append("This draft has formatting that Opal Mail can't keep. Sending or saving it here makes it plain text, with any pictures attached.") }
+        warning = warnings.isEmpty ? nil : warnings.joined(separator: " ")
+    }
+
+    private static func list(_ people: [MailContact]) -> String { people.map(\.address).joined(separator: ", ") }
 }

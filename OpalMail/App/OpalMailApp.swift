@@ -53,7 +53,8 @@ final class Session {
         store = MailStore(service: GmailService(auth: auth, session: network), address: address)
     }
 
-    func signIn(using browser: WebAuthenticationSession) async {
+    /// `address` is the only account to accept, for when an unfinished email would be lost by changing to another.
+    func signIn(using browser: WebAuthenticationSession, as address: String? = nil) async {
         guard let config = GoogleConfig.bundled else {
             errorText = "This build has no Google client ID yet. The README explains how to add one."
             return
@@ -69,7 +70,7 @@ final class Session {
                 errorText = "Google didn't finish the sign-in. Please try again."
                 return
             }
-            try await finish(request, code: code, attempt: current)
+            try await finish(request, code: code, attempt: current, as: address)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch { errorText = error.localizedDescription }
@@ -82,13 +83,14 @@ final class Session {
     }
 
     /// Finds out which account this is before anything uses it. If that fails, nothing changes.
-    func finish(_ request: SignInRequest, code: String, attempt started: Int? = nil) async throws {
+    func finish(_ request: SignInRequest, code: String, attempt started: Int? = nil, as expected: String? = nil) async throws {
         let current = started ?? beginAttempt()
         guard current == attempt else { return }
         let candidate = try await GoogleAuth.candidate(for: request, code: code, session: network)
         let service = GmailService(auth: candidate, session: network)
         let address = try await service.address()
         guard current == attempt else { return }
+        if let expected, expected.lowercased() != address.lowercased() { throw MailError.otherAccount(expected) }
         // The old sign-in could be renewing right now, and mustn't save over the new one.
         await auth?.setStorage(nil)
         do { try await candidate.accept(address: address, in: storage) } catch {

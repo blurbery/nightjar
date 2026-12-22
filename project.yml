@@ -28,6 +28,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OpalGoogleClientID: $(OPAL_GOOGLE_CLIENT_ID)
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Take photos and videos, and scan documents or text, to put in an email.
+        NSMicrophoneUsageDescription: Record sound with a video you take for an email.
         UILaunchScreen: {}
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

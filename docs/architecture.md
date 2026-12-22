@@ -45,7 +45,7 @@ flowchart LR
 
 - `runner` processes `operations` strictly one at a time in order, splitting each step into batches of at most 1,000 messages (`messages/batchModify`).
 - Inside [GmailService.swift](../OpalMail/Gmail/GmailService.swift), repeatable requests retry automatically on HTTP 429, 403 `rateLimitExceeded` and 5xx (up to 5 waits, honouring `Retry-After` up to 60 seconds or exponential backoff with jitter), up to 2 waits on mid-connection network failures, and once on HTTP 401 after refreshing the access token.
-- Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice.
+- Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice. A 401 or a rate limit is still retried, because Gmail refused those before sending anything.
 - If a label change still fails with a transient error (offline, lost answer, expired sign-in), `MailStore` stops the runner, updates `waitingChanges` and schedules a retry every 15 seconds (and also resumes on refresh or foreground check).
 - When a request fails with `mayHaveWorked` (5xx or `.noAnswer`), the exact chunk and computed `edits` are saved in `operation.uncertain`. On retry or undo, the store uses those saved edits even if a reload already reflects the change on Gmail's side.
 - If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it, offers no **Undo**, and the list is loaded again to show what really happened.
@@ -65,6 +65,16 @@ flowchart LR
 - **Prefetching**: once scrolling settles (`ThreadListView` waits 300 ms, `MailStore.prefetch` waits 250 ms), up to 8 visible conversations are fetched 3 at a time. Opening a conversation also prefetches its neighbours (`+1`, `-1`, `+2`). It fetches at most 60 conversations a minute, to leave room in Gmail's limits for what you ask for. Prefetching never marks messages read and pauses while changes are waiting or sign-in is needed.
 - **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection or the composer. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
 - **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
+
+## Writing
+
+- `Draft` ([Draft.swift](../OpalMail/Model/Draft.swift)) holds the email. `body` is always the plain words, and `rich` is a `RichText` only when there is formatting. `encoded` builds the finished email: plain text alone, or plain text and HTML together, with files beside them.
+- `RichText` ([RichText.swift](../OpalMail/Model/RichText.swift)) is the formatted text as simple values. It writes its own small set of HTML and reads the same set back. Anything else returns nil, so a draft from another app is opened as plain text with a warning, never changed silently. If there are no plain words either, opening it throws `draftUnreadable`.
+- `BodyEditor` ([BodyEditor.swift](../OpalMail/Views/BodyEditor.swift)) wraps a `UITextView` and applies the choices made in `UITextFormattingViewController`, Apple's Format panel.
+- `DraftFile` ([DraftFile.swift](../OpalMail/Model/DraftFile.swift)) prepares files away from the main thread. Emails with files go to Gmail's upload address, under the same rules for trying again as any other email.
+- Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Gmail gives a draft a new message each time it is saved, so `savedMessageID` is checked before every replacement (including each retry) and before sending. A different one throws `draftChanged`, and the write page offers to carry on as a separate email. `deleteDraft(messageID:)` deletes only a draft that still holds that message. `draft(messageID:)` opens a draft only if every piece of it arrived.
+- A conversation's drafts are in `MailThread.drafts`, not `messages`, because Gmail refuses label changes on them.
+- `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.
 
 ## HTML safety and rendering
 

@@ -1,5 +1,8 @@
 import Foundation
+import ImageIO
 import Testing
+import UIKit
+import UniformTypeIdentifiers
 @testable import OpalMail
 
 struct ContactTests {
@@ -46,6 +49,13 @@ struct DraftTests {
         let word = try #require(lines.first { $0.hasPrefix("Subject: ") }?.firstMatch(of: /B\?(.+)\?=/)?.1)
         #expect(String(decoding: Data(base64Encoded: String(word))!, as: UTF8.self) == "Café Bcc: spy@example.com")
         #expect(String(decoding: Data(base64Encoded: lines.last!)!, as: UTF8.self) == "Olá 👋")
+    }
+
+    @Test func unfinishedAddressesAreFoundAndLeftOut() {
+        let draft = Draft(to: "sam@, a@example.com", cc: "x@example.com\r\nBcc: spy@example.com", subject: "Hi")
+        #expect(draft.unfinishedRecipients.first == "sam@" && draft.unfinishedRecipients.count == 2)
+        #expect(draft.withoutUnfinished.to == "a@example.com" && draft.withoutUnfinished.cc.isEmpty && draft.withoutUnfinished.unfinishedRecipients.isEmpty)
+        #expect(draft.encoded.hasPrefix("To: a@example.com\r\nSubject: Hi\r\n") && !draft.encoded.contains("spy"))
     }
 
     @Test func onlyRealAddressesCanBeSent() {
@@ -163,6 +173,242 @@ struct SimpleHTMLTests {
 
     @Test(arguments: ["<table><tr><td>x</td></tr></table>", "<div style=\"color:red\">x</div>", "<img src=x>", "<style>p{}</style>x", "<h1>x</h1>", "<script>x</script>", "broken <", "<div", "<div> </div>", ""])
     func anythingElseStaysAWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
+}
+
+struct AddressEntryTests {
+    @Test(arguments: [
+        ("sam@example.com", [], "sam@example.com"),
+        ("sam@example.com,", ["sam@example.com"], ""),
+        ("sam@example.com ", ["sam@example.com"], ""),
+        ("a@example.com; b@example.com\nc@exam", ["a@example.com", "b@example.com"], "c@exam"),
+        ("a@example.com b@example.com", ["a@example.com"], "b@example.com"),
+        ("sam,", ["sam"], ""),
+        ("Sam Lee", [], "Sam Lee"),
+        ("Sam <sam@example.com", [], "Sam <sam@example.com"),
+        ("Sam <sam@example.com>", ["sam@example.com"], ""),
+        ("\"Lee, Sam\" <sam@example.com>, b@example.com,", ["sam@example.com", "b@example.com"], ""),
+        ("\"old@example.com\" <new@example.com>", ["new@example.com"], ""),
+        (" ,; ", [], ""),
+        ("Alice <alice@example.com> bob@example.com,", [], "Alice <alice@example.com> bob@example.com,"),
+        ("Alice <alice@example.com> \"Bob\",", [], "Alice <alice@example.com> \"Bob\","),
+    ] as [(String, [String], String)])
+    func addressesFinishAsYouType(typed: String, done: [String], rest: String) {
+        let result = AddressEntry.split(typed)
+        #expect(result.done == done && result.rest == rest)
+    }
+}
+
+struct DraftFileTests {
+    /// A photo as a camera makes it, with where it was taken.
+    private func photo(_ width: Int, _ height: Int, clear: Bool = false) throws -> Data {
+        let info = clear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info.rawValue))
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: clear ? 0.5 : 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let data = NSMutableData(), type = clear ? UTType.png : .jpeg
+        let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 33.8, kCGImagePropertyGPSLatitudeRef: "S"]] as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+    private func properties(_ data: Data) throws -> [CFString: Any] {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
+
+    @Test func photosLoseTheirLocationAndExtraSize() throws {
+        let original = try photo(4000, 3000)
+        #expect(try properties(original)[kCGImagePropertyGPSDictionary] != nil)
+        let file = try #require(DraftFile.image(original, name: "IMG_1.HEIC")), found = try properties(file.data)
+        #expect(file.name == "IMG_1.jpg" && file.type == "image/jpeg" && file.preview != nil)
+        #expect(found[kCGImagePropertyGPSDictionary] == nil)
+        #expect(found[kCGImagePropertyPixelWidth] as? Int == 2560)
+        #expect(DraftFile.image(try photo(40, 30, clear: true), name: "logo.png")?.type == "image/png")
+        #expect(DraftFile.image(Data("not an image".utf8), name: "x.jpg") == nil)
+    }
+
+    @Test func movingPicturesKeepMovingAndLoseTheRest() throws {
+        let picture = try #require(CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(try photo(20, 10) as CFData, nil)!, 0, nil)), made = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(made, UTType.gif.identifier as CFString, 3, nil))
+        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 4]] as CFDictionary)
+        for _ in 0..<3 { CGImageDestinationAddImage(destination, picture, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.5]] as CFDictionary) }
+        #expect(CGImageDestinationFinalize(destination))
+        // A comment, which is where a GIF can hold anything at all. It goes before the closing byte.
+        let secret = Data("Taken at home".utf8), original = (made as Data).dropLast() + Data([0x21, 0xFE, UInt8(secret.count)]) + secret + Data([0, 0x3B])
+        let file = try #require(DraftFile.image(original, name: "wave.gif")), source = try #require(CGImageSourceCreateWithData(file.data as CFData, nil))
+        #expect(file.type == "image/gif" && file.data.range(of: secret) == nil && original.range(of: secret) != nil)
+        #expect(CGImageSourceGetCount(source) == 3)
+        #expect((try properties(file.data)[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFDelayTime] as? Double == 0.5)
+        #expect(((CGImageSourceCopyProperties(source, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFLoopCount] as? Int == 4)
+    }
+
+    @Test func filesAreSentAsTheyAre() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let small = folder.appending(path: "Notes.pdf"), big = folder.appending(path: "Film.mov"), odd = folder.appending(path: "thing.zzunknown")
+        for url in [small, odd] { try Data([1, 2, 3]).write(to: url) }
+        FileManager.default.createFile(atPath: big.path(), contents: nil)
+        // Takes no real space, but says it is too big.
+        try FileHandle(forWritingTo: big).truncate(atOffset: UInt64(DraftFile.limit + 1))
+        let long = folder.appending(path: "long.bin"), bytes = Data((0..<300_000).map { UInt8($0 % 251) })
+        try bytes.write(to: long)
+        #expect(try DraftFile.file(at: long).data == bytes)
+        let file = try DraftFile.file(at: small)
+        #expect(file.name == "Notes.pdf" && file.type == "application/pdf" && file.data == Data([1, 2, 3]))
+        #expect(try DraftFile.file(at: odd).type == "application/octet-stream")
+        #expect(throws: DraftFile.Problem.tooBig) { try DraftFile.file(at: big) }
+        #expect(throws: DraftFile.Problem.unreadable) { try DraftFile.file(at: folder.appending(path: "gone.pdf")) }
+    }
+
+    @Test func scannedPagesBecomeOnePDF() async throws {
+        let page = try #require(UIImage(data: try photo(600, 800)))
+        let file = try await DraftFile.scan(ScannedPages(count: 2) { _ in page }, name: "Scan")
+        #expect(file.name == "Scan.pdf" && file.type == "application/pdf" && file.preview != nil)
+        #expect(CGPDFDocument(CGDataProvider(data: file.data as CFData)!)?.numberOfPages == 2)
+        await #expect(throws: DraftFile.Problem.unreadable) { try await DraftFile.scan(ScannedPages(count: 0) { _ in page }, name: "Scan") }
+    }
+
+    @Test func imagesTravelBesideTheText() throws {
+        var draft = Draft(to: "a@example.com", subject: "Hi", body: "Look")
+        draft.files = [DraftFile(name: "caf\u{e9} \"1\"\r\nX: y.jpg", type: "image/jpeg", data: Data([1, 2, 3]))]
+        let text = draft.encoded, edge = "opal-\(draft.id.uuidString)"
+        let parts = text.components(separatedBy: "\r\n--\(edge)")
+        #expect(parts.count == 4 && parts[3] == "--\r\n")
+        #expect(parts[0].contains("Content-Type: multipart/mixed; boundary=\"\(edge)\""))
+        #expect(parts[1].hasSuffix("\r\n\r\n" + Data("Look".utf8).base64EncodedString()))
+        #expect(parts[2].hasSuffix("\r\n\r\nAQID"))
+        #expect(parts[2].contains("filename=\"caf_ _1_ X: y.jpg\"; filename*=UTF-8''caf%C3%A9%20%221%22%20X%3A%20y.jpg\r\n"))
+        #expect(!parts[2].contains("\r\nX: y"))
+    }
+}
+
+struct RichTextTests {
+    private typealias Run = RichText.Run
+    private let everything = RichText(paragraphs: [
+        .init(runs: [Run(text: "Big & <bold>", style: .init(isBold: true, size: 28, color: 0x6B45E8))], alignment: .center),
+        .init(),
+        .init(runs: [Run(text: "Some "), Run(text: "leaning", style: .init(isItalic: true, isUnderlined: true)), Run(text: " and "), Run(text: "gone", style: .init(isStruck: true, size: 13, font: "Georgia"))]),
+        .init(runs: [Run(text: "One")], list: .decimal), .init(runs: [Run(text: "Two")], list: .decimal),
+        .init(runs: [Run(text: "Dash")], indent: 1, list: .hyphen), .init(runs: [Run(text: "Dot")], list: .disc),
+        .init(runs: [Run(text: "Set  in")], alignment: .right, indent: 2),
+    ])
+
+    @Test func formattingSurvivesBecomingHTMLAndBack() throws {
+        #expect(try #require(RichText(html: everything.html)) == everything)
+        #expect(!everything.html.contains("<bold>"))
+        #expect(everything.plain == "Big & <bold>\n\nSome leaning and gone\n1. One\n2. Two\n    - Dash\n• Dot\n        Set  in")
+        #expect(!everything.isPlain && RichText("a\n\nb").isPlain && RichText("a\n\nb").plain == "a\n\nb")
+    }
+
+    @Test @MainActor func formattingSurvivesTheScreenAndBack() {
+        for scale in [1.0, 1.35] {
+            #expect(RichText(everything.attributed(scale: scale), scale: scale) == everything)
+            for text in ["", "a", "a\n", "\n", "a\n\nb", "\u{1F469}\u{200D}\u{1F680} x"] { #expect(RichText(RichText(text).attributed(scale: scale), scale: scale).plain == text) }
+        }
+    }
+
+    @Test(arguments: ["<a href=\"https://x.example\">x</a>", "<img src=\"x\">", "<div class=\"x\">x</div>", "<div style=\"position:fixed\">x</div>", "<b>x", "<b><i>x</b></i>", "<ul><li>a<ul><li>b</li></ul></li></ul>", "<script>x</script>", "<div"])
+    func formattingItCannotKeepIsRefused(html: String) { #expect(RichText(html: html) == nil) }
+
+    @Test(arguments: ["  Set in", "    Four", " One", "End ", "End  ", "a   b", "&nbsp; typed", "   "])
+    func spacesSurvive(words: String) throws {
+        for style in [RichText.Style(), .init(isBold: true)] {
+            let text = RichText(paragraphs: [.init(runs: [Run(text: "x", style: .init(isItalic: true))]), .init(runs: [Run(text: words, style: style)])])
+            #expect(try #require(RichText(html: text.html)) == text)
+        }
+    }
+
+    @Test func aFontNameCannotBreakOutOfItsStyle() {
+        let text = RichText(paragraphs: [.init(runs: [Run(text: "x", style: .init(font: "A'\"><script>"))])])
+        #expect(!text.html.contains("<script") && RichText(html: text.html) != nil)
+    }
+
+    @Test func anEmailWithFormattingCarriesBothKinds() {
+        var draft = Draft(to: "a@example.com", body: "x", quoted: "On Monday, Sam wrote:\n> hi")
+        #expect(!draft.encoded.contains("text/html"))
+        draft.rich = RichText(paragraphs: [.init(runs: [Run(text: "x", style: .init(isBold: true))])])
+        draft.files = [DraftFile(name: "a.jpg", type: "image/jpeg", data: Data([1]))]
+        let text = draft.encoded, html = Data("<div><b>x</b></div><div><br></div><div>On Monday, Sam wrote:</div><div>&gt; hi</div>".utf8).base64EncodedString()
+        #expect(text.contains("multipart/mixed") && text.contains("multipart/alternative") && text.contains("text/plain"))
+        #expect(text.replacing("\r\n", with: "").contains(html))
+        #expect(text.contains("--opal-text-\(draft.id.uuidString)--\r\n--opal-\(draft.id.uuidString)\r\n"))
+    }
+}
+
+@MainActor
+struct BodyEditorTests {
+    /// Asks the editor what Apple's panel would ask it.
+    private func editor(_ text: RichText, select range: NSRange) -> (BodyEditor, UITextView, () -> RichText) {
+        let editor = BodyEditor(), view = UITextView()
+        view.attributedText = text.attributed(scale: 1)
+        view.selectedRange = range
+        editor.attach(view)
+        return (editor, view, { RichText(view.attributedText, scale: BodyEditor.scale) })
+    }
+
+    @Test func onlyTheHighlightedWordsChange() {
+        let (editor, view, now) = editor(RichText("One two three"), select: NSRange(location: 4, length: 3))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .bold(true))
+        #expect(now().paragraphs[0].runs.map(\.text) == ["One ", "two", " three"])
+        #expect(now().paragraphs[0].runs.map(\.style.isBold) == [false, true, false])
+        // Still highlighted, so more can be done to the same words.
+        #expect(view.selectedRange == NSRange(location: 4, length: 3))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .italic(true))
+        #expect(now().paragraphs[0].runs[1].style.isBold && now().paragraphs[0].runs[1].style.isItalic)
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .bold(false))
+        #expect(!now().paragraphs[0].runs[1].style.isBold && now().paragraphs[0].runs[1].style.isItalic)
+    }
+
+    /// With the cursor in the text and nothing highlighted, each choice adds to the last.
+    @Test func choicesAddUpBeforeTyping() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first), window = UIWindow(windowScene: scene)
+        let editor = BodyEditor(), view = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        root.view.addSubview(view)
+        view.delegate = editor
+        view.typingAttributes = BodyEditor.plain
+        editor.attach(view)
+        try #require(view.becomeFirstResponder())
+        editor.showFormat()
+        let panel = try #require(root.presentedViewController as? UITextFormattingViewController)
+        editor.textFormattingViewController(panel, didChangeValue: .bold(true))
+        editor.textFormattingViewController(panel, didChangeValue: .italic(true))
+        view.insertText("x")
+        let style = try #require(RichText(view.attributedText, scale: BodyEditor.scale).paragraphs[0].runs.first?.style)
+        #expect(style.isBold && style.isItalic)
+        root.dismiss(animated: false)
+        window.isHidden = true
+    }
+
+    @Test func pastingShowsWhatWillBeSent() {
+        let pasted = NSMutableAttributedString(string: "See ")
+        pasted.append(NSAttributedString(string: "this", attributes: [.link: URL(string: "https://example.com/a")!]))
+        pasted.append(NSAttributedString(attachment: NSTextAttachment(image: UIImage())))
+        pasted.append(NSAttributedString(string: " example.com", attributes: [.link: URL(string: "https://example.com/")!]))
+        pasted.append(NSAttributedString(string: " a@example.com", attributes: [.link: "mailto:a@example.com"]))
+        let result = BodyEditor.sendable(pasted)
+        #expect(result.string == "See this (https://example.com/a) example.com a@example.com")
+        result.enumerateAttribute(.link, in: NSRange(location: 0, length: result.length)) { link, _, _ in #expect(link == nil) }
+    }
+
+    @Test func everyPromptCanBeEscaped() {
+        #expect(Prompt(title: "", choices: [.init(title: "OK")]).escape?.title == "OK")
+        #expect(Prompt(title: "", choices: [.init(title: "Delete", role: .destructive), .init(title: "Keep", role: .cancel)]).escape?.title == "Keep")
+        #expect(Prompt(title: "", choices: [.init(title: "A"), .init(title: "B")]).escape == nil)
+    }
+
+    @Test func headingsAndListsTakeWholeLines() {
+        let (editor, _, now) = editor(RichText("One\nTwo\nThree"), select: NSRange(location: 5, length: 1))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .formattingStyle("title"))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .textList(.decimal))
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .increaseIndentation)
+        #expect(now().paragraphs.map(\.list) == [nil, .decimal, nil] && now().paragraphs.map(\.indent) == [0, 1, 0])
+        #expect(now().paragraphs.map { $0.runs[0].style.isBold } == [false, true, false])
+        editor.textFormattingViewController(UITextFormattingViewController(), didChangeValue: .textList(nil))
+        #expect(now().paragraphs[1].list == nil && now().paragraphs[1].indent == 1)
+    }
 }
 
 struct DateTests {

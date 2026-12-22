@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos and videos, and scan documents or text, to put in an email.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record sound with a video you take for an email.</string>
 	<key>OpalGoogleClientID</key>
 	<string>$(OPAL_GOOGLE_CLIENT_ID)</string>
 	<key>UIApplicationSceneManifest</key>

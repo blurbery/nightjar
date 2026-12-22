@@ -19,17 +19,32 @@ protocol MailService: Sendable {
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String]
     /// Changes at most 1,000 messages in one request. Safe to repeat.
     func modify(messageIDs: [String], change: LabelChange) async throws
+    /// Sends an email, and removes its saved draft if it has one.
     func send(_ draft: Draft) async throws
+    /// The saved draft with this message, ready to carry on writing. Nil if it has gone or changed since.
+    func draft(messageID: String) async throws -> Draft?
+    func save(_ draft: Draft) async throws
+    /// For good. Drafts don't go to Bin. False if the saved draft with this message has gone or changed since.
+    func deleteDraft(messageID: String) async throws -> Bool
 }
 
 extension MailService {
     func photo() async -> Data? { nil }
+    func draft(messageID: String) async throws -> Draft? { nil }
+    func save(_ draft: Draft) async throws {}
+    func deleteDraft(messageID: String) async throws -> Bool { false }
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage { try await threads(in: mailbox, pageToken: pageToken) }
     func finish(_ message: MailMessage) async throws -> MailMessage { message }
 }
 
 enum MailError: LocalizedError, Equatable {
     case signInExpired, signInRejected, missingPermission, offline, noAnswer, maybeSent, server(Int), badResponse
+    /// The saved draft was edited, sent or deleted somewhere else after it was opened here.
+    case draftChanged
+    /// A draft whose words can't be read, so saving it here would lose them.
+    case draftUnreadable
+    /// Signed in to a different account while an email from this one was open.
+    case otherAccount(String)
     /// Gmail said no, but an earlier try at the same thing got no answer and may have worked.
     case refusedAfterTrying(Int)
 
@@ -43,6 +58,9 @@ enum MailError: LocalizedError, Equatable {
         case .offline: "You appear to be offline."
         case .server(let code), .refusedAfterTrying(let code): "Gmail had a problem (error \(code)). Try again shortly."
         case .badResponse: "Gmail sent something Opal Mail couldn't read."
+        case .draftChanged: "This draft was changed, sent or deleted somewhere else."
+        case .draftUnreadable: "This draft has a layout Opal Mail can't edit. Open it in Gmail instead."
+        case .otherAccount(let address): "That's a different account. Sign in as \(address) to finish this email."
         }
     }
 
@@ -61,7 +79,7 @@ enum MailError: LocalizedError, Equatable {
     var isRefusal: Bool {
         switch self {
         case .server(let code): code < 500 && code != 429 && code != 403
-        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying: true
+        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount: true
         case .signInExpired, .missingPermission, .offline, .noAnswer: false
         }
     }

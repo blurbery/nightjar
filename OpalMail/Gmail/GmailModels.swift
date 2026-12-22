@@ -12,6 +12,7 @@ struct GmailMessage: Decodable, Hashable, Sendable {
     let snippet: String?
     let internalDate: String?
     let payload: GmailPart?
+    var threadId: String?
 
     var isDraft: Bool { labelIds?.contains(GmailLabel.draft) == true }
     func header(_ name: String) -> String? { payload?.header(name) }
@@ -52,6 +53,14 @@ struct GmailPart: Decodable, Hashable, Sendable {
 
     /// Long bodies that Gmail stores separately and must be asked for.
     var missingBodyIDs: [String] { all.filter { $0.isBody && ($0.body?.data ?? "").isEmpty }.compactMap { $0.body?.attachmentId } }
+
+    /// Everything that isn't the text, including pictures inside it that have no name.
+    var filesOfDraft: [GmailPart] { all.filter { $0.isFile || !$0.isMultipart && !$0.isBody } }
+
+    /// Whether all of the text arrived and can be read.
+    func hasWholeBody(fetched: [String: Data]) -> Bool {
+        all.filter(\.isBody).allSatisfy { (($0.body?.data ?? "").isEmpty && ($0.body?.size ?? 0) == 0) || $0.decoded(fetched) != nil }
+    }
 
     var attachments: [MailAttachment] {
         all.filter(\.isFile).map { part in
@@ -133,7 +142,7 @@ extension MailThread {
         self.init(id: thread.id, sender: name,
                   subject: first.header("Subject").flatMap { $0.isEmpty ? nil : $0 } ?? Self.noSubject,
                   snippet: (shown.snippet ?? "").unescapingHTML, date: shown.date,
-                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) }, count: max(1, real.count))
+                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) }, drafts: all.filter(\.isDraft).map(\.id), count: max(1, real.count))
     }
 }
 

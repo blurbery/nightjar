@@ -15,6 +15,9 @@ struct MailboxView: View {
         }
         .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
         .modifier(SignInPrompt(store: store, session: session))
+        .prompt(Prompt(title: "Delete this draft?", text: "It can't be brought back.", choices: [
+            .init(title: "Delete", role: .destructive) { [draft = store.draftToDelete] in if let draft { store.deleteDraft(draft) } }, .init(title: "Keep", role: .cancel),
+        ]), isPresented: Binding { store.draftToDelete != nil } set: { if !$0 { store.draftToDelete = nil } })
         .task {
             guard !hasStarted else { return }
             hasStarted = true
@@ -40,13 +43,12 @@ private struct SignInPrompt: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: store.needsSignIn, initial: true) { if store.needsSignIn && store.draft == nil { isShown = true } }
-            .alert("Sign in again", isPresented: $isShown) {
-                Button("Sign in") { Task { await session.signIn(using: browser) } }
-                Button("Not now", role: .cancel) {}
-            } message: { Text("Google needs you to sign in again before Opal Mail can load or change your email.") }
-            .alert("Couldn't sign in", isPresented: Binding { session.errorText != nil && store.draft == nil } set: { if !$0 { session.errorText = nil } }) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(session.errorText ?? "") }
+            .prompt(Prompt(title: "Sign in again", text: "Google needs you to sign in again before Opal Mail can load or change your email.", choices: [
+                .init(title: "Not now", role: .cancel),
+                .init(title: "Sign in") { Task { await session.signIn(using: browser) } },
+            ]), isPresented: $isShown)
+            .prompt(Prompt(title: "Couldn't sign in", text: session.errorText, choices: [.init(title: "OK")]),
+                    isPresented: Binding { session.errorText != nil && store.draft == nil } set: { if !$0 { session.errorText = nil } })
     }
 }
 
