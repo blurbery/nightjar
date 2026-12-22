@@ -31,11 +31,13 @@ struct ForwardedHTML: Hashable, Sendable {
     struct Reopened {
         let own: RichText, original: ForwardedHTML
 
-        /// Whether the plain version still says the same. Another app can change only that one, and those words mustn't be lost.
-        func matches(_ text: String?) -> Bool {
-            guard let text else { return true }
-            func words(_ text: String) -> String { text.filter { !$0.isWhitespace } }
-            return words(text).hasPrefix(words(own.plain) + words(original.header))
+        /// The rest of the plain version, from the header on. Nil if your own words or the header are different there:
+        /// another app can change only that version, and those words mustn't be lost. Where lines break doesn't matter.
+        func rest(of text: String) -> String? {
+            func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
+            let all = words(text), mine = words(own.plain), header = words(original.header)
+            guard all.starts(with: mine + header) else { return nil }
+            return mine.count < all.count ? String(text[all[mine.count].startIndex...]) : ""
         }
     }
 
@@ -55,7 +57,10 @@ struct ForwardedHTML: Hashable, Sendable {
     /// The content IDs of the pictures a design shows. Only where it would draw one, not in its words, links or notes.
     static func pictures(in html: String) -> Set<String> {
         let shown = html.replacing(/<!--.*?-->/.dotMatchesNewlines(), with: "")
-        return shown.matches(of: /(?:\b(?:src|srcset|background|poster)\s*=\s*["']?\s*|url\(\s*(?:["']|&quot;|&#39;)?\s*)cid:([^"'\s<>)]+)/.ignoresCase()).reduce(into: []) { found, match in
+        return shown.matches(of: /(?:[\s"'\/](?:src|srcset|background|poster)\s*=\s*["']?\s*|url\(\s*(?:["']|&quot;|&#39;)?\s*)cid:([^"'\s<>)]+)/.ignoresCase()).reduce(into: []) { found, match in
+            // Only inside a tag or a style sheet. Anywhere else it is something the email says.
+            let before = shown[..<match.range.lowerBound]
+            guard let tag = before.lastIndex(of: "<"), before[tag...].lastIndex(of: ">") == nil || before[tag...].range(of: "<style", options: [.caseInsensitive, .anchored]) != nil else { return }
             let name = String(match.1).unescapingHTML
             found.formUnion([plain(name), plain(name.removingPercentEncoding ?? name)])
         }

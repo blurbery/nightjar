@@ -50,7 +50,7 @@ private struct SignInPrompt: ViewModifier {
             .onChange(of: store.needsSignIn, initial: true) { isShown = store.needsSignIn && store.draft == nil }
             .prompt(Prompt(title: "Sign in again", text: "Google needs you to sign in again before Opal Mail can load or change your email.", choices: [
                 .init(title: "Not now", role: .cancel),
-                .init(title: "Sign in") { Task { await session.signIn(using: browser, as: session.keepsRules ? store.address : nil) } },
+                .init(title: "Sign in") { Task { await session.signInAgain(using: browser) } },
             ]), isPresented: $isShown)
             .prompt(Prompt(title: "Couldn't sign in", text: session.errorText, choices: [.init(title: "OK")]),
                     isPresented: Binding { session.errorText != nil && store.draft == nil && store.sender == nil && !store.isShowingSettings } set: { if !$0 { session.errorText = nil } })

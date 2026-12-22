@@ -588,6 +588,7 @@ struct GmailServiceTests {
         #expect(!store.canSetRules && !session.keepsRules)
         try await session.finish(request, code: "c", as: "me@example.com")
         #expect(session.store === store && store.canSetRules && session.keepsRules)
+        #expect(session.againAs == "me@example.com")
         // Asked for again only when it has to be this account. Someone else hasn't agreed to it.
         #expect(session.request(config, as: "me@example.com").asksForRules && !session.request(config, as: nil).asksForRules)
         // Left unticked at a later sign-in: rules go off, and nothing else does.
@@ -602,7 +603,7 @@ struct GmailServiceTests {
         #expect(other.store?.address == "other@example.com" && !settings.allowsRules)
         settings.allowsRules = true
         await other.signOut()
-        #expect(!settings.allowsRules && !other.keepsRules)
+        #expect(!settings.allowsRules && !other.keepsRules && other.againAs == nil)
         // Settings restored from a backup, with no one signed in.
         settings.allowsRules = true
         #expect(!Session(config: config, storage: MemoryStorage().storage, network: google(nil), settings: settings).keepsRules)

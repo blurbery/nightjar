@@ -91,7 +91,7 @@ enum MailError: LocalizedError, Equatable {
         case .fileUnavailable: "Gmail no longer has this file, or doesn't give it to Opal Mail. Try opening the email in Gmail."
         case .draftChanged: "This draft was changed, sent or deleted somewhere else."
         case .draftUnreadable: "This draft has a layout Opal Mail can't edit. Open it in Gmail instead."
-        case .otherAccount(let address): "That's a different account. Sign in as \(address) to carry on."
+        case .otherAccount(let address): "That's a different account. Sign in as \(address) to carry on, or sign out in Settings to change account."
         case .rulesNotAllowed: "Google hasn't allowed Opal Mail to set rules. Try again, and tick the box about settings and filters when Google asks."
         case .ruleChanged: "The rules for this sender have changed in Gmail, so nothing was done. Look at them again first."
         case .ruleUncertain: "Gmail didn't say whether it made this rule. Look here again in a minute before trying again."

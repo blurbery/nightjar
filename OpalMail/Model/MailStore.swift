@@ -85,7 +85,10 @@ final class MailStore {
     /// Changes held back until Gmail can be reached again.
     private(set) var waitingChanges = 0
     /// Every change Gmail hasn't confirmed, including those being sent right now. Signing out could lose any of them.
-    private(set) var unconfirmedChanges = 0
+    var unconfirmedChanges: Int { queuedChanges + directChanges }
+    private var queuedChanges = 0
+    /// Those that don't wait in the queue, such as deleting a draft.
+    private var directChanges = 0
     var needsSignIn = false
     var searchText = ""
     var isSearching = false
@@ -237,7 +240,7 @@ final class MailStore {
     /// Every message's labels as Gmail last confirmed them, in any view.
     @ObservationIgnored private var confirmedLabels: [String: Set<String>] = [:]
     @ObservationIgnored private var operations: [Operation] = [] {
-        didSet { if unconfirmedChanges != operations.count { unconfirmedChanges = operations.count } }
+        didSet { if queuedChanges != operations.count { queuedChanges = operations.count } }
     }
     /// Changes Gmail has confirmed, kept for a while because a reply requested earlier won't include them.
     @ObservationIgnored private var confirmed: [Confirmed] = []
@@ -1000,6 +1003,8 @@ final class MailStore {
     private func changeRules(for contact: MailContact, from old: SenderRule?, to rule: SenderRule?, then: @escaping @MainActor (RuleChange) -> Void) async -> String? {
         guard !isChangingRules else { return "Another rule is still being saved. Try again in a moment." }
         isChangingRules = true
+        directChanges += 1
+        defer { directChanges -= 1 }
         var problem: String?
         await inTurn { [self] in
             var change = RuleChange(contact: contact)
@@ -1033,7 +1038,8 @@ final class MailStore {
         let name = change.contact.name
         inTurn { [self] in
             isChangingRules = true
-            defer { isChangingRules = false }
+            directChanges += 1
+            defer { isChangingRules = false; directChanges -= 1 }
             do {
                 let now = try await service.rules().filter { $0.isFor(change.contact.address) }
                 // Changed again since, here or in Gmail, so that stands.
@@ -1072,6 +1078,8 @@ final class MailStore {
         for message in found { confirmedLabels[message.id] = (confirmedLabels[message.id] ?? []).subtracting(known).union(message.labels.intersection(known)) }
         let steps = [LabelEdit(messageIDs: Set(found.map(\.id)), change: change)]
         update(id) { $0.steps = steps }
+        asked[id] = steps
+        asked[id - 200] = nil
         rememberMoved(steps)
         includeMoved()
         rebuild()
@@ -1301,7 +1309,9 @@ final class MailStore {
     /// Asks first, because a deleted draft can't be brought back.
     func deleteDraft(_ thread: MailThread) {
         guard let id = thread.drafts.last else { return }
+        directChanges += 1
         Task { [service] in
+            defer { directChanges -= 1 }
             do {
                 // Only the one that was asked about, never a newer version of it.
                 show(Toast(text: try await service.deleteDraft(messageID: id) ? "Draft deleted" : "This draft has changed or gone"))
@@ -1335,7 +1345,9 @@ final class MailStore {
     /// Carries on even if the card is closed, so what Gmail did always shows here.
     func createLabel(_ typed: String) async throws -> UserLabel {
         let name = try UserLabel.name(from: typed, among: labels)
+        directChanges += 1
         return try await Task { [service] in
+            defer { directChanges -= 1 }
             do {
                 let made = try await service.createLabel(name)
                 took(made)
@@ -1353,7 +1365,9 @@ final class MailStore {
         // By now it may have a new name, or have gone.
         guard let label = labels.first(where: { $0.id == label.id }) else { throw LabelProblem.gone }
         let steps = try label.renamed(to: typed, among: labels)
+        directChanges += 1
         try await Task { [service] in
+            defer { directChanges -= 1 }
             for (done, step) in steps.enumerated() {
                 do { took(try await service.renameLabel(step.id, to: step.name)) } catch {
                     if try await found(after: error, where: { $0 == step }) != nil { continue }
@@ -1593,7 +1607,9 @@ final class MailStore {
                 guard !isStopped else { return false }
                 // Known to be unread, even if never loaded, so undo can restore them.
                 for id in ids { confirmedLabels[id, default: []].insert(GmailLabel.unread) }
-                update(id) { $0.steps = [LabelEdit(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))] }
+                let steps = [LabelEdit(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))]
+                update(id) { $0.steps = steps }
+                asked[id] = steps
             }
             if let current = operation(id), !current.isCancelled, case .moveSender(let address, let box, let pressed) = current.kind, current.steps.isEmpty {
                 try await findMoves(id, from: address, to: box, pressed: pressed)
@@ -1686,8 +1702,13 @@ final class MailStore {
         let unsure = failure == nil || operation.isUndo ? [] : operation.uncertain?.edits ?? []
         applied[id] = operation.applied + unsure
         applied[id - 200] = nil
-        // It didn't happen, so it is no reason to leave anything alone.
-        if failure != nil, unsure.isEmpty { asked[id] = nil }
+        // Only what did or may have happened is a reason to leave anything alone.
+        if failure != nil {
+            asked[id] = operation.steps.enumerated().map { number, step in
+                let maybe = operation.uncertain.map { $0.step == number ? Set($0.ids) : [] } ?? []
+                return LabelEdit(messageIDs: step.messageIDs.intersection((operation.sent[number] ?? []).union(maybe)), change: step.change)
+            }
+        }
         ruleChanges[id - 200] = nil
         let done = operation.applied.reduce(0) { $0 + $1.messageIDs.count }
 
