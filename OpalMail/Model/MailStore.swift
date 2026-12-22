@@ -67,6 +67,10 @@ final class MailStore {
     var isSearching = false
     private(set) var toast: Toast?
     var draft: Draft?
+    /// Emails on screen now, whose contents are worth having ready.
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var checkTask: Task<Void, Never>?
+    @ObservationIgnored private var isQuietLoad = false
     /// Opens the next email after the open one is archived or binned. For layouts that show the list beside it.
     @ObservationIgnored var opensNext = false
     /// The email at the top of the screen when each view was last scrolled.
@@ -185,7 +189,7 @@ final class MailStore {
     func stop() {
         isStopped = true
         generation += 1
-        [accountTask, loadTask, moreTask, countTask, readTask, runner, retry].forEach { $0?.cancel() }
+        [accountTask, loadTask, moreTask, countTask, readTask, runner, retry, prefetchTask, checkTask].forEach { $0?.cancel() }
         operations = []
     }
 
@@ -271,11 +275,13 @@ final class MailStore {
         guard !isStopped else { return }
         resume()
         loadAccount()
+        isQuietLoad = false
         await startLoading().value
     }
 
     private func load(_ current: Int) async {
         let asOf = confirmedCount
+        defer { if current == generation { isQuietLoad = false } }
         do {
             let page = try await firstPage { [weak self] threads in await self?.showFirst(threads, of: current, asOf: asOf) }
             guard current == generation else { return }
@@ -292,7 +298,7 @@ final class MailStore {
             guard current == generation else { return }
             if isFillingIn { loadMoreFailed = true }
             isFillingIn = false
-            report(error)
+            if !isQuietLoad || (error as? MailError)?.needsSignIn == true { report(error) }
         }
         isLoading = false
         refreshCounts(Set(Mailbox.main + [mailbox]))
@@ -500,7 +506,9 @@ final class MailStore {
         openThread = thread
         reading?.imagesAllowed = []
         let key = openScope == .drafts ? "drafts " + thread.id : thread.id, saved = readings[key]
+        var isCurrent = false
         if let saved, let messages = saved.messages, openScope != .drafts {
+            isCurrent = Set(messages.map(\.id)) == Set((openBase?.thread.messages ?? []).map(\.id))
             saved.isOutdated = Set(messages.map(\.id)) != Set((openBase?.thread.messages ?? []).map(\.id))
         }
         reading = saved ?? Reading(threadID: thread.id)
@@ -508,8 +516,80 @@ final class MailStore {
         readings[key] = reading
         recentReadings.removeAll { $0 == key }
         recentReadings.append(key)
-        if recentReadings.count > 20 { readings[recentReadings.removeFirst()] = nil }
-        loadMessages()
+        if recentReadings.count > 40 { readings[recentReadings.removeFirst()] = nil }
+        if isCurrent, let reading {
+            // An email's contents never change, so there is nothing to ask Gmail for.
+            readTask?.cancel()
+            reading.expanded.formUnion(reading.markWhenSeen)
+            if let last = reading.messages?.last { reading.expanded.insert(last.id) }
+            markShownAsRead()
+            Task { await finishBodies(in: reading) }
+        } else { loadMessages() }
+        prefetchAround(thread)
+    }
+
+    /// Fetches conversations before they are asked for, so opening one is instant. Never marks anything read.
+    func prefetch(_ ids: [String]) {
+        guard !needsSignIn, waitingChanges == 0, mailbox != .drafts else { return }
+        let wanted = ids.filter { id in
+            guard let thread = threads.first(where: { $0.id == id }), !thread.messages.isEmpty else { return false }
+            return readings[id]?.messages.map { Set($0.map(\.id)) != Set(confirmedMessageIDs(id)) } ?? true
+        }.prefix(8)
+        prefetchTask?.cancel()
+        guard !wanted.isEmpty else { return }
+        prefetchTask = Task { [service] in
+            // Let a quick scroll or tap go first.
+            try? await Task.sleep(for: .milliseconds(250))
+            await withTaskGroup(of: (String, [MailMessage]).self) { group in
+                // Three at a time, so it never crowds out what you ask for.
+                var waiting = Array(wanted)[...]
+                for _ in 0..<3 {
+                    guard let id = waiting.popFirst() else { break }
+                    group.addTask { (id, (try? await service.messages(in: id)) ?? []) }
+                }
+                while let (id, messages) = await group.next(), !Task.isCancelled {
+                    keep(messages.filter { !$0.isDraft }, for: id)
+                    if let next = waiting.popFirst() { group.addTask { (next, (try? await service.messages(in: next)) ?? []) } }
+                }
+            }
+        }
+    }
+
+    private func prefetchAround(_ thread: MailThread) {
+        guard let index = threads.firstIndex(where: { $0.id == thread.id }) else { return }
+        prefetch([index + 1, index - 1, index + 2].filter(threads.indices.contains).map { threads[$0].id })
+    }
+
+    private func confirmedMessageIDs(_ id: String) -> [String] { base.first { $0.thread.id == id }?.thread.messages.map(\.id) ?? [] }
+
+    private func keep(_ messages: [MailMessage], for id: String) {
+        // The open conversation looks after itself.
+        guard !isStopped, !messages.isEmpty, reading?.threadID != id else { return }
+        let reading = readings[id] ?? Reading(threadID: id)
+        let known = Dictionary((reading.messages ?? []).map { ($0.id, $0) }) { first, _ in first }
+        reading.messages = messages.map { $0.unfinished != nil ? known[$0.id] ?? $0 : $0 }
+        readings[id] = reading
+        recentReadings.removeAll { $0 == id }
+        recentReadings.append(id)
+        if recentReadings.count > 40 { readings[recentReadings.removeFirst()] = nil }
+    }
+
+    // MARK: New mail
+
+    /// Looks for new mail every so often while the app is open.
+    func watchForMail(every interval: Duration = .seconds(20)) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, !isStopped else { return }
+            checkForMail()
+        }
+    }
+
+    /// A refresh nobody asked for, so it stays quiet if it fails and never interrupts anything.
+    func checkForMail() {
+        guard !isLoading, moreTask == nil, !needsSignIn, operations.isEmpty else { return resume() }
+        isQuietLoad = true
+        startLoading()
     }
 
     /// Opens or closes one email in the conversation, fetching it first if it is a long one.

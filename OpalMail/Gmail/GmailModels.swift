@@ -140,11 +140,13 @@ extension MailThread {
 extension MailMessage {
     init(_ message: GmailMessage, fetched: [String: Data] = [:]) {
         let content = message.payload?.content(fetched: fetched)
+        // Most emails from people are simple enough to draw as text, which is much quicker than a web page.
+        let simple = content?.html.flatMap(SimpleHTML.text)
         let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), replyTo = MailContact.parse(message.header("Reply-To"))
         self.init(id: message.id, from: MailContact.list(message.header("From")).first ?? .unknown, to: to.contacts,
                   cc: cc.contacts, replyTo: replyTo.contacts, date: message.date,
                   snippet: (message.snippet ?? "").unescapingHTML, text: content?.text,
-                  linkedText: content?.html == nil ? content?.text.map(HTMLBody.linked) : nil, html: content?.html.map(HTMLBody.init), attachments: message.payload?.attachments ?? [],
+                  linkedText: simple ?? (content?.html == nil ? content?.text.map(HTMLBody.linked) : nil), html: simple == nil ? content?.html.map(HTMLBody.init) : nil, attachments: message.payload?.attachments ?? [],
                   messageID: message.header("Message-ID"), references: message.header("References"), isDraft: message.isDraft, labels: message.labelIds.map(Set.init),
                   unreadableReplyTo: replyTo.isComplete ? nil : message.header("Reply-To"), hasUnreadableRecipients: !to.isComplete || !cc.isComplete,
                   unfinished: (message.payload?.missingBodyIDs ?? []).allSatisfy { fetched[$0] != nil } ? nil : message)

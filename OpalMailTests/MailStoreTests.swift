@@ -52,6 +52,8 @@ actor ControlledService: MailService {
     }
     private var messageError: MailError?
     private var pageError: MailError?
+    private var listError: MailError?
+    func failListing(_ error: MailError?) { listError = error }
     private var pageSize = 100
 
     init(_ threads: [MailThread]) { self.threads = threads }
@@ -70,6 +72,7 @@ actor ControlledService: MailService {
         // The reply is decided when asked, then delayed, as on a slow connection.
         let found = threads.filter(mailbox.contains), start = pageToken.flatMap(Int.init) ?? 0
         if start > 0, let pageError { throw pageError }
+        if let listError { throw listError }
         await listing.pass()
         return ThreadPage(threads: Array(found.dropFirst(start).prefix(pageSize)), nextPageToken: found.count > start + pageSize ? "\(start + pageSize)" : nil)
     }
@@ -168,6 +171,57 @@ struct MailStoreTests {
         #expect(await service.reads - before == 1)
         #expect(await service.changes == 1)
         #expect(store.unread?.value == 1)
+    }
+
+    @Test func emailsFetchedAheadOpenAtOnceAndStayUnread() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("c", inbox)])
+        let store = await opened(service), before = await service.reads
+        store.prefetch(["a", "b"])
+        await eventually { await service.reads == before + 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await service.unread(in: .primary) == ["a0", "b0"])
+        store.open(try find("a", store))
+        #expect(store.reading?.messages?.map(\.id) == ["a0"] && store.reading?.expanded == ["a0"])
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["b0"])
+        #expect(await service.reads == before + 2)
+    }
+
+    @Test func anEmailFetchedAheadIsFetchedAgainIfAReplyArrives() async throws {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service), before = await service.reads
+        store.prefetch(["a"])
+        await eventually { await service.reads == before + 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        await service.setThreads([thread("a", inbox, unread)])
+        await store.refresh()
+        store.open(try find("a", store))
+        #expect(store.reading?.isOutdated == true)
+        await store.settle()
+        #expect(store.reading?.messages?.map(\.id) == ["a0", "a1"] && store.reading?.isOutdated == false)
+    }
+
+    @Test func newMailAppearsByItself() async {
+        let service = ControlledService([thread("a", inbox)])
+        let store = await opened(service)
+        let watching = Task { await store.watchForMail(every: .milliseconds(20)) }
+        await service.setThreads([thread("new", unread), thread("a", inbox)])
+        await eventually { store.threads.first?.id == "new" }
+        watching.cancel()
+        await store.settle()
+        #expect(ids(store) == ["new", "a"])
+    }
+
+    @Test func checkingForMailStaysQuietWhenItFails() async {
+        let service = ControlledService((0..<3).map { thread("t\($0)-", inbox) })
+        let store = await opened(service)
+        await service.failListing(.offline)
+        store.checkForMail()
+        await store.settle()
+        #expect(store.toast == nil && store.errorText == nil && store.threads.count == 3)
+        await store.refresh()
+        #expect(store.toast != nil)
+        await store.settle()
     }
 
     @Test func archivingOpensTheNextEmailBesideTheList() async throws {
