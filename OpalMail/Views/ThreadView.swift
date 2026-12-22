@@ -4,6 +4,7 @@ struct ThreadView: View {
     let store: MailStore
     let isWide: Bool
     @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @State private var showsAll = false
 
     var body: some View {
         ScrollView {
@@ -16,11 +17,13 @@ struct ThreadView: View {
                     }
                 }
                 if let reading = store.reading, let messages = reading.messages {
-                    ForEach(messages) { message in
-                        MessageView(message: message, isExpanded: reading.expanded.contains(message.id), loadsImages: reading.imagesAllowed.contains(message.id),
-                                    allowImages: { reading.imagesAllowed.insert(message.id) }) {
-                            if reading.expanded.remove(message.id) == nil { reading.expanded.insert(message.id) }
-                        }
+                    let hidden = hiddenCount(messages, reading)
+                    if hidden > 0 {
+                        Button("\(hidden) earlier emails", systemImage: "ellipsis.bubble") { withAnimation(.snappy) { showsAll = true } }
+                            .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    ForEach(messages.dropFirst(hidden)) { message in
+                        MessageView(message: message, reading: reading, retry: store.retryBodies) { store.toggleExpanded(message) }
                         if message.id != messages.last?.id { Divider() }
                     }
                     if reading.isOutdated {
@@ -59,14 +62,21 @@ struct ThreadView: View {
             }
         }
     }
+
+    /// In a long conversation, the older emails you've read are tucked away so it opens on the newest.
+    private func hiddenCount(_ messages: [MailMessage], _ reading: Reading) -> Int {
+        let older = messages.prefix { !reading.expanded.contains($0.id) }.count
+        return showsAll || older < 3 ? 0 : older
+    }
 }
 
 private struct MessageView: View {
     let message: MailMessage
-    let isExpanded: Bool
-    let loadsImages: Bool
-    let allowImages: () -> Void
+    let reading: Reading
+    let retry: () -> Void
     let toggle: () -> Void
+    private var isExpanded: Bool { reading.expanded.contains(message.id) }
+    private var loadsImages: Bool { reading.imagesAllowed.contains(message.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -85,28 +95,27 @@ private struct MessageView: View {
             .buttonStyle(.plain)
             .accessibilityHint(isExpanded ? "Collapses this message" : "Expands this message")
             if isExpanded {
-                if let html = message.html {
-                    if !loadsImages && HTMLMessage.hasRemoteImages(html) {
-                        Button("Load images", systemImage: "photo") { allowImages() }.font(.subheadline).buttonStyle(.bordered)
+                if message.unfinished != nil {
+                    if let error = reading.failedBodies[message.id] {
+                        HStack {
+                            Text("This email couldn't be loaded. \(error)").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Try again", action: retry)
+                        }
+                    } else { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+                } else if let html = message.html {
+                    if !loadsImages && html.hasRemoteImages {
+                        Button("Load images", systemImage: "photo") { reading.imagesAllowed.insert(message.id) }.font(.subheadline).buttonStyle(.bordered)
                             .accessibilityHint("Images can tell the sender you opened this email")
                     }
-                    HTMLMessage(html: html, loadsImages: loadsImages)
+                    HTMLMessage(messageID: message.id, html: html, loadsImages: loadsImages, reading: reading)
                 } else {
-                    Text(linked(message.text ?? "")).textSelection(.enabled).lineSpacing(3)
+                    Text(message.linkedText ?? AttributedString(message.text ?? "")).textSelection(.enabled).lineSpacing(3)
                 }
                 ForEach(message.attachments, id: \.self) { file in
                     Label("\(file.name) (\(file.size.formatted(.byteCount(style: .file))))", systemImage: "paperclip").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
-    }
-
-    private func linked(_ text: String) -> AttributedString {
-        var result = AttributedString(text)
-        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-        for match in detector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? [] {
-            if let url = match.url, let range = Range(match.range, in: result) { result[range].link = url }
-        }
-        return result
     }
 }

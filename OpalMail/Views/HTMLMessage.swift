@@ -3,51 +3,59 @@ import WebKit
 
 /// Shows an email's own HTML with scripts off, nothing loaded from the internet unless asked, and links opened outside.
 struct HTMLMessage: View {
-    let html: String
+    let messageID: String
+    let html: HTMLBody
     let loadsImages: Bool
-    @State private var height: CGFloat = 120
+    let reading: Reading?
+    @State private var height: CGFloat?
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        WebContent(page: Self.page(html, loadsImages: loadsImages), height: $height)
-            .frame(height: height)
-            .clipShape(.rect(cornerRadius: 12))
+        WebContent(page: page, height: Binding { shownHeight } set: { new in
+            height = new
+            reading?.heights[key] = new
+        })
+        .frame(height: shownHeight)
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { if height == nil, reading?.heights[key] == nil { ProgressView() } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; height = nil }
     }
 
-    /// Emails that choose their own colours were designed on white, so they stay on white. The rest follow light or dark mode.
-    static func followsDarkMode(_ html: String) -> Bool {
-        html.firstMatch(of: /<style|<[^>]+(?:bgcolor|color|background)(?:-color)?\s*[:=]/.ignoresCase()) == nil
+    private var key: String { "\(messageID) \(Int(width)) \(loadsImages)" }
+    private var shownHeight: CGFloat { height ?? reading?.heights[key] ?? 120 }
+    private var page: WebContent.Page { WebContent.Page(messageID: messageID, loadsImages: loadsImages, html: html) }
+}
+
+@MainActor
+enum WebEngine {
+    /// No scripts, and nothing kept from one email to the next.
+    static var configuration: WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.websiteDataStore = .nonPersistent()
+        return config
     }
 
-    static func hasRemoteImages(_ html: String) -> Bool {
-        html.firstMatch(of: /<(?:img|source)[^>]+srcset\s*=[^>]*(?:https?:)?\/\/|<(?:img|source)[^>]+src(?:set)?\s*=\s*["']?\s*(?:https?:)?\/\/|background\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
-    }
+    private static var spare: WKWebView?
 
-    static func page(_ html: String, loadsImages: Bool) -> String {
-        let colors = followsDarkMode(html) ? "color-scheme:light dark;background:transparent" : "color-scheme:light;background:#fff;color:#111"
-        // These tags can contact a server, or redirect the page, without counting as loading an image.
-        let html = html.replacing(/<\/?(?:link|meta|base|iframe|object|embed)\b[^>]*>/.ignoresCase(), with: "")
-        return """
-        <!doctype html><html><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:\(loadsImages ? " https:; upgrade-insecure-requests" : ""); form-action 'none'; base-uri 'none'">
-        <meta http-equiv="x-dns-prefetch-control" content="off">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>html,body{\(colors);margin:0;font:17px/1.45 -apple-system,sans-serif;overflow-wrap:break-word}body{padding:8px;box-sizing:border-box}img{max-width:100%;height:auto}</style>
-        </head><body>\(html)<style>html,body{height:auto!important;min-height:0!important}</style></body></html>
-        """
+    /// Starting the web engine takes a moment, so do it before the first designed email is opened.
+    static func warmUp() {
+        guard spare == nil else { return }
+        spare = WKWebView(frame: .zero, configuration: configuration)
+        spare?.loadHTMLString("", baseURL: nil)
     }
 }
 
 private struct WebContent: UIViewRepresentable {
-    let page: String
+    /// What to show. The full page is put together only when this changes.
+    struct Page: Equatable { let messageID: String, loadsImages: Bool, html: HTMLBody }
+    let page: Page
     @Binding var height: CGFloat
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MeasuringWebView {
-        let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.websiteDataStore = .nonPersistent()
-        let view = MeasuringWebView(frame: .zero, configuration: config)
+        let view = MeasuringWebView(frame: .zero, configuration: WebEngine.configuration)
         view.navigationDelegate = context.coordinator
         view.scrollView.isScrollEnabled = false
         view.allowsLinkPreview = false
@@ -61,13 +69,13 @@ private struct WebContent: UIViewRepresentable {
         view.onHeight = { if abs($0 - height) > 1 { height = $0 } }
         guard context.coordinator.page != page else { return }
         context.coordinator.page = page
-        view.loadHTMLString(page, baseURL: nil)
+        view.loadHTMLString(page.html.page(loadsImages: page.loadsImages), baseURL: nil)
     }
 
     static func dismantleUIView(_ view: MeasuringWebView, coordinator: Coordinator) { view.stopMeasuring() }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        var page: String?
+        var page: Page?
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             if action.navigationType == .linkActivated {
@@ -107,15 +115,18 @@ final class MeasuringWebView: WKWebView {
     func stopMeasuring() {
         observation = nil
         onHeight = nil
+        fitting?.cancel()
+        measuring?.cancel()
     }
 
-    /// Shrinks emails designed for a wider screen, then measures them.
+    /// Reflows emails designed for a wider screen so their text stays readable, and shrinks only what still doesn't fit.
     func fit() {
         fitting?.cancel()
         fitting = Task {
             _ = try? await evaluateJavaScript("""
-            (() => { const b = document.body; b.style.zoom = 1;
-            b.style.zoom = Math.max(0.25, Math.min(1, window.innerWidth / document.documentElement.scrollWidth)); return true; })()
+            (() => { const b = document.body, h = document.documentElement; b.style.zoom = 1; h.classList.remove("narrow");
+            if (h.scrollWidth > window.innerWidth + 1) h.classList.add("narrow");
+            b.style.zoom = Math.max(0.25, Math.min(1, window.innerWidth / h.scrollWidth)); return true; })()
             """)
             if !Task.isCancelled { measure() }
         }

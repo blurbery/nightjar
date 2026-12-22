@@ -29,6 +29,8 @@ struct MailThread: Identifiable, Hashable, Sendable {
     var snippet: String
     var date: Date
     var messages: [MessageRef]
+    /// How many emails the conversation has, whichever of them this view covers.
+    var count = 1
 
     func has(_ label: String) -> Bool { messages.contains { $0.has(label) } }
     var isUnread: Bool { has(GmailLabel.unread) }
@@ -89,15 +91,21 @@ struct MailMessage: Identifiable, Hashable, Sendable {
     let date: Date
     var snippet = ""
     var text: String?
-    var html: String?
+    /// The text with its links found, ready to show.
+    var linkedText: AttributedString?
+    var html: HTMLBody?
     var attachments: [MailAttachment] = []
     var messageID: String?
     var references: String?
     var isDraft = false
+    /// The labels it had when it was loaded, if known.
+    var labels: Set<String>?
     /// The sender asked for replies somewhere Opal Mail can't read, so a reply mustn't guess.
     var unreadableReplyTo: String?
     /// Someone in To or Cc couldn't be read, so "Reply all" would miss them.
     var hasUnreadableRecipients = false
+    /// Gmail stores long bodies separately. Set until this one has been fetched.
+    var unfinished: GmailMessage?
 }
 
 struct ThreadPage: Sendable {

@@ -44,22 +44,27 @@ struct GmailService: MailService {
         try await page(Self.filter(mailbox), pageToken: pageToken)
     }
 
+    func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage {
+        try await page(Self.filter(mailbox), pageToken: pageToken, soFar: soFar)
+    }
+
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage {
         try await page([.init(name: "q", value: text)], pageToken: pageToken)
     }
 
     func messages(in threadID: String) async throws -> [MailMessage] {
-        var messages: [MailMessage] = []
-        for message in try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? [] {
-            var fetched: [String: Data] = [:]
-            for id in message.payload?.missingBodyIDs ?? [] {
-                // Better to say it couldn't load than to show a blank email and mark it read.
-                guard let data = try await get(AttachmentBody.self, "messages/\(message.id)/attachments/\(id)").data.flatMap(Data.init(base64URL:)), !data.isEmpty else { throw MailError.badResponse }
-                fetched[id] = data
-            }
-            messages.append(MailMessage(message, fetched: fetched))
+        (try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? []).map { MailMessage($0) }
+    }
+
+    func finish(_ message: MailMessage) async throws -> MailMessage {
+        guard let unfinished = message.unfinished else { return message }
+        var fetched: [String: Data] = [:]
+        for id in unfinished.payload?.missingBodyIDs ?? [] {
+            // Better to say it couldn't load than to show a blank email and mark it read.
+            guard let data = try await get(AttachmentBody.self, "messages/\(message.id)/attachments/\(id)").data.flatMap(Data.init(base64URL:)), !data.isEmpty else { throw MailError.badResponse }
+            fetched[id] = data
         }
-        return messages
+        return MailMessage(unfinished, fetched: fetched)
     }
 
     func unreadCount(in mailbox: Mailbox) async throws -> UnreadCount {
@@ -69,8 +74,9 @@ struct GmailService: MailService {
 
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String] {
         var ids: [String] = [], token: String?
-        // Gmail's search takes whole seconds, and leaves out the second it is given.
-        let query = [mailbox.query, "before:\(Int(date.timeIntervalSince1970) + 1)"].compactMap { $0 }.joined(separator: " ")
+        // Gmail's search takes whole seconds. Rounding down can miss an email from the last moment before the tap,
+        // which is better than marking one read that came just after it.
+        let query = [mailbox.query, "before:\(Int(date.timeIntervalSince1970))"].compactMap { $0 }.joined(separator: " ")
         repeat {
             var items = Self.filter(mailbox, unread: true).filter { $0.name != "q" } + [.init(name: "q", value: query), .init(name: "maxResults", value: "500")]
             if let token { items.append(.init(name: "pageToken", value: token)) }
@@ -99,20 +105,25 @@ struct GmailService: MailService {
         return items
     }
 
-    private func page(_ filter: [URLQueryItem], pageToken: String?) async throws -> ThreadPage {
+    private func page(_ filter: [URLQueryItem], pageToken: String?, soFar: (@Sendable ([MailThread]) async -> Void)? = nil) async throws -> ThreadPage {
         var items = filter + [.init(name: "maxResults", value: String(Self.pageSize))]
         if let pageToken { items.append(.init(name: "pageToken", value: pageToken)) }
         let list = try await get(ThreadList.self, "threads", items)
         let found = list.threads ?? []
-        var loaded: [String: MailThread] = [:]
+        var loaded: [String: MailThread] = [:], finished: Set<String> = [], ready = 0
         // A few at a time, to stay well inside Gmail's per-minute limit.
-        try await withThrowingTaskGroup(of: MailThread?.self) { group in
+        try await withThrowingTaskGroup(of: (String, MailThread?).self) { group in
             var waiting = found.makeIterator()
-            func addNext() { if let item = waiting.next() { group.addTask { try await summary(item) } } }
+            func addNext() { if let item = waiting.next() { group.addTask { (item.id, try await summary(item)) } } }
             for _ in 0..<6 { addNext() }
-            while let thread = try await group.next() {
-                if let thread { loaded[thread.id] = thread }
+            while let (id, thread) = try await group.next() {
+                loaded[id] = thread
+                finished.insert(id)
                 addNext()
+                // Hand over whatever is complete from the top down, so nothing shown has to move later.
+                let before = ready
+                while ready < found.count, finished.contains(found[ready].id) { ready += 1 }
+                if ready > before, ready < found.count { await soFar?(found[..<ready].compactMap { loaded[$0.id] }) }
             }
         }
         return ThreadPage(threads: found.compactMap { loaded[$0.id] }, nextPageToken: list.nextPageToken)
@@ -149,7 +160,12 @@ struct GmailService: MailService {
         var retriedSignIn = false, waits = 0
         /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
         var mayHaveWorked = false
-        func failure(_ error: MailError) -> MailError { mayHaveWorked && !error.isRefusal ? .noAnswer : error }
+        func failure(_ error: MailError) -> MailError {
+            guard mayHaveWorked, !error.isRefusal else { return error }
+            // Still say it was the server's trouble, so one change that always fails can be given up on.
+            if case .server(let code) = error { return .server(max(code, 500)) }
+            return .noAnswer
+        }
         while true {
             try Task.checkCancellation()
             var request = URLRequest(url: Self.url(path, query))

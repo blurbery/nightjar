@@ -95,14 +95,14 @@ struct GmailParsingTests {
         let both = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Café")),\(part("text/html", "<p>Café</p>"))]}"
         let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(both),\(part("text/plain", "Sent <later>"))]}"))
         #expect(mail.text == "Café\n\nSent <later>")
-        #expect(mail.html?.hasPrefix("<p>Café</p>") == true && mail.html?.contains("Sent &lt;later>") == true)
+        #expect(mail.html?.cleaned.hasPrefix("<p>Café</p>") == true && mail.html?.cleaned.contains("Sent &lt;later>") == true)
     }
 
     @Test func showsOneFormatAndSkipsAttachedFolders() throws {
         let formats = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Plain")),\(part("text/html", "<p>Old</p>")),\(part("text/html", "<p>Best</p>"))]}"
         let folder = "{\"mimeType\":\"multipart/mixed\",\"headers\":[{\"name\":\"Content-Disposition\",\"value\":\"attachment\"}],\"parts\":[\(part("text/html", "<p>Inside</p>"))]}"
         let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(formats),\(folder)]}"))
-        #expect(mail.html == "<p>Best</p>" && mail.text == "Plain" && mail.attachments.count == 1)
+        #expect(mail.html?.cleaned == "<p>Best</p>" && mail.text == "Plain" && mail.attachments.count == 1)
     }
 
     @Test func remembersAnUnreadableReplyAddress() throws {
@@ -125,7 +125,7 @@ struct GmailParsingTests {
         }
         let data = Data("{\"id\":\"t\",\"messages\":[\(json("a", "SENT", "Alice <a@example.com>, Bob <b@example.com>")),\(json("b", "DRAFT", "c@example.com"))]}".utf8)
         let thread = try #require(MailThread(try JSONDecoder().decode(GmailThread.self, from: data)))
-        #expect(thread.sender == "To: Alice, Bob" && thread.messages.map(\.id) == ["a"] && thread.subject == MailThread.noSubject)
+        #expect(thread.sender == "To: Alice, Bob" && thread.count == 1 && thread.messages.map(\.id) == ["a"] && thread.subject == MailThread.noSubject)
         #expect(thread.date == Date(timeIntervalSince1970: 1_797_894_000))
     }
 
@@ -156,23 +156,22 @@ struct MailboxTests {
     }
 }
 
-@MainActor
-struct HTMLMessageTests {
+struct HTMLBodyTests {
     @Test func nothingLoadsUntilAsked() {
         let html = "<link rel=\"dns-prefetch\" href=\"//track.example.com\"><META http-equiv=refresh content=0><base href=x><p>Hi</p>"
-        let page = HTMLMessage.page(html, loadsImages: false)
+        let page = HTMLBody(html).page(loadsImages: false)
         #expect(!page.contains("track.example.com") && !page.contains("refresh") && !page.contains("<base") && page.contains("<p>Hi</p>"))
         #expect(page.contains("img-src data:;"))
-        #expect(HTMLMessage.page("", loadsImages: true).contains("img-src data: https:;"))
+        #expect(HTMLBody("").page(loadsImages: true).contains("img-src data: https:;"))
     }
 
     @Test func noticesRemoteImages() {
-        #expect(HTMLMessage.hasRemoteImages("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">") && HTMLMessage.hasRemoteImages("<img srcset=\"https://x.example.com/a.png 2x\">") && HTMLMessage.hasRemoteImages("<img width=1 src='https://x.example.com/a.png'>") && HTMLMessage.hasRemoteImages("<td style=\"background-image:url(https://x.example.com/a)\">"))
-        #expect(!HTMLMessage.hasRemoteImages("<a href='https://example.com'>Link</a><img src='cid:1'>"))
+        #expect(HTMLBody("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">").hasRemoteImages && HTMLBody("<img srcset=\"https://x.example.com/a.png 2x\">").hasRemoteImages && HTMLBody("<img width=1 src='https://x.example.com/a.png'>").hasRemoteImages && HTMLBody("<td style=\"background-image:url(https://x.example.com/a)\">").hasRemoteImages)
+        #expect(!HTMLBody("<a href='https://example.com'>Link</a><img src='cid:1'>").hasRemoteImages)
     }
 
     @Test func onlyUncolouredEmailsFollowDarkMode() {
-        #expect(HTMLMessage.followsDarkMode("<div>Background: we met, color: blue</div>"))
-        #expect(!HTMLMessage.followsDarkMode("<td BGCOLOR = '#fff'>") && !HTMLMessage.followsDarkMode("<p style='color:#000'>"))
+        #expect(HTMLBody("<div>Background: we met, color: blue</div>").followsDarkMode)
+        #expect(!HTMLBody("<td BGCOLOR = '#fff'>").followsDarkMode && !HTMLBody("<p style='color:#000'>").followsDarkMode)
     }
 }

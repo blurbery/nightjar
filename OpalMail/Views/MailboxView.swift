@@ -19,6 +19,7 @@ struct MailboxView: View {
             guard !hasStarted else { return }
             hasStarted = true
             await store.start()
+            WebEngine.warmUp()
         }
         .onChange(of: phase) { old, new in
             if new == .active, old != .active, hasStarted { Task { await store.refresh() } }
@@ -58,7 +59,10 @@ private struct CompactLayout: View {
                 .navigationDestination(for: String.self) { id in ThreadView(store: store, isWide: false).id(id) }
         }
         // Folding while choosing emails: the choice is what matters now, not the email that was open beside it.
-        .onAppear { if store.isSelecting { store.closeThread() } }
+        .onAppear {
+            store.opensNext = false
+            if store.isSelecting { store.closeThread() }
+        }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
         .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, session: session, onPick: close) } }
@@ -92,6 +96,7 @@ private struct WideLayout: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onAppear { store.opensNext = true }
     }
 
     /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
