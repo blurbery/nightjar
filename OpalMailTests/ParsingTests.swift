@@ -92,17 +92,17 @@ struct GmailParsingTests {
     }
 
     @Test func alternativesAreOneMessageAndMixedPartsAreJoined() throws {
-        let both = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Café")),\(part("text/html", "<p>Café</p>"))]}"
+        let both = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Café")),\(part("text/html", "<h1>Café</h1>"))]}"
         let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(both),\(part("text/plain", "Sent <later>"))]}"))
         #expect(mail.text == "Café\n\nSent <later>")
-        #expect(mail.html?.cleaned.hasPrefix("<p>Café</p>") == true && mail.html?.cleaned.contains("Sent &lt;later>") == true)
+        #expect(mail.html?.cleaned.hasPrefix("<h1>Café</h1>") == true && mail.html?.cleaned.contains("Sent &lt;later>") == true)
     }
 
     @Test func showsOneFormatAndSkipsAttachedFolders() throws {
-        let formats = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Plain")),\(part("text/html", "<p>Old</p>")),\(part("text/html", "<p>Best</p>"))]}"
+        let formats = "{\"mimeType\":\"multipart/alternative\",\"parts\":[\(part("text/plain", "Plain")),\(part("text/html", "<p>Old</p>")),\(part("text/html", "<h1>Best</h1>"))]}"
         let folder = "{\"mimeType\":\"multipart/mixed\",\"headers\":[{\"name\":\"Content-Disposition\",\"value\":\"attachment\"}],\"parts\":[\(part("text/html", "<p>Inside</p>"))]}"
         let mail = MailMessage(try message("{\"mimeType\":\"multipart/mixed\",\"parts\":[\(formats),\(folder)]}"))
-        #expect(mail.html?.cleaned == "<p>Best</p>" && mail.text == "Plain" && mail.attachments.count == 1)
+        #expect(mail.html?.cleaned == "<h1>Best</h1>" && mail.text == "Plain" && mail.attachments.count == 1)
     }
 
     @Test func remembersAnUnreadableReplyAddress() throws {
@@ -132,6 +132,37 @@ struct GmailParsingTests {
     @Test func previewsAreUnescapedOnce() {
         #expect("Fish &amp; chips &#39;n&#39; &amp;lt; it&#8217;s &hellip; &#x41; &bogus;".unescapingHTML == "Fish & chips 'n' &lt; it’s … A &bogus;")
     }
+}
+
+struct SimpleHTMLTests {
+    private func plain(_ html: String) -> String? { SimpleHTML.text(html).map { String($0.characters) } }
+
+    @Test func ordinaryEmailsBecomeText() {
+        #expect(plain("<div dir=\"ltr\">Hello</div>\r\n") == "Hello")
+        #expect(plain("<div dir=\"ltr\">Hi Sam,<div><br></div><div>See you\n at  7 &amp; bring cake.</div><div>Maya</div></div>") == "Hi Sam,\n\nSee you at 7 & bring cake.\nMaya")
+        #expect(plain("<p>One</p><p>Two</p>Three<br>Four") == "One\n\nTwo\n\nThree\nFour")
+        #expect(plain("<ul><li>Milk</li><li>Eggs</li></ul>") == "• Milk\n• Eggs")
+        #expect(plain("5 &lt; 6 <b>bold</b> text") == "5 < 6 bold text")
+    }
+
+    @Test func linksAndEmphasisSurvive() throws {
+        let text = try #require(SimpleHTML.text("See <a href=\"https://example.com/?a=1&amp;b=2\">this</a> and <b>that</b><a href=\"javascript:alert(1)\">x</a>"))
+        #expect(text.runs.compactMap(\.link) == [URL(string: "https://example.com/?a=1&b=2")!])
+        #expect(text.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
+    }
+
+    @Test func aLinkGoesWhereItsOwnAddressSays() {
+        let text = SimpleHTML.text("<a data-href=\"https://wrong.example\" title=\"href='https://wrong.example'\" href='https://right.example'>x</a>")
+        #expect(text?.runs.compactMap(\.link) == [URL(string: "https://right.example")!])
+    }
+
+    @Test(arguments: ["<a href=https://example.com>x</a>", "<a title=\"a > b\" href=\"https://example.com\">x</a>", "<a href=\"https://example.com\" download>x</a>", "<div title=\"a > b\">x</div>",
+                      "<a href=\"https://example.com/a&sol;b\">x</a>", "<a href=\"https://example.com/?a=1&copy\">x</a>",
+                      "<a href=\"https://example.com/a&#47b\">x</a>", "<a href=\"https://example.com/a&#x2Fb\">x</a>", "<a href=\"https://a.example\">x<a href=\"https://b.example\">y</a></a>"])
+    func anUnusualTagIsLeftToTheWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
+
+    @Test(arguments: ["<table><tr><td>x</td></tr></table>", "<div style=\"color:red\">x</div>", "<img src=x>", "<style>p{}</style>x", "<h1>x</h1>", "<script>x</script>", "broken <", "<div", "<div> </div>", ""])
+    func anythingElseStaysAWebPage(html: String) { #expect(SimpleHTML.text(html) == nil) }
 }
 
 struct MailboxTests {

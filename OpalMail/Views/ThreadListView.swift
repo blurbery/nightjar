@@ -13,6 +13,14 @@ struct ThreadListView: View {
     private final class OnScreen { var ids: Set<String> = [] }
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @Environment(\.dynamicTypeSize) private var textSize
+    private func prefetchOnScreen() {
+        Task {
+            // Once the rows have settled, so the right ones are known to be on screen.
+            try? await Task.sleep(for: .milliseconds(300))
+            store.prefetch(store.threads.filter { onScreen.ids.contains($0.id) }.map(\.id))
+        }
+    }
+
     /// Goes back to where this view was left, including after folding.
     private func restoreScroll(_ list: ScrollViewProxy) {
         let saved = store.activeSearch == nil ? store.topEmails[store.mailbox] : nil
@@ -67,6 +75,8 @@ struct ThreadListView: View {
             guard new == .idle, old != .idle, old != .animating, store.activeSearch == nil else { return }
             store.topEmails[store.mailbox] = store.threads.first { onScreen.ids.contains($0.id) }?.id
         }
+        .onScrollPhaseChange { _, new in if new == .idle { prefetchOnScreen() } }
+        .onChange(of: store.threads.first?.id) { prefetchOnScreen() }
         .onChange(of: store.mailbox, initial: true) { restoreScroll(list) }
         .onChange(of: store.activeSearch) { restoreScroll(list) }
         .onChange(of: store.threads.count) {

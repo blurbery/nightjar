@@ -45,7 +45,16 @@ struct ThreadView: View {
                     }
                 } else if let errorText = store.reading?.errorText {
                     ContentUnavailableView { Label("Couldn't open this email", systemImage: "wifi.exclamationmark") } description: { Text(errorText) } actions: { Button("Try again") { store.loadMessages() } }
-                } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
+                } else if let thread = store.openThread {
+                    // What the list already knows, until the rest arrives.
+                    HStack(spacing: 11) {
+                        Avatar(name: thread.sender)
+                        Text(thread.sender).fontWeight(.semibold).lineLimit(1)
+                        Spacer()
+                        ProgressView()
+                    }
+                    Text(thread.snippet).foregroundStyle(.secondary).lineSpacing(3)
+                }
             }
             .padding(.vertical, 20)
             .padding(.leading, 22)

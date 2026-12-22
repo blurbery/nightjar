@@ -28,21 +28,34 @@ struct HTMLMessage: View {
 
 @MainActor
 enum WebEngine {
-    /// No scripts, and nothing kept from one email to the next.
-    static var configuration: WKWebViewConfiguration {
+    private static var configuration: WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
+        // Its own, in memory only, so nothing one email's images leave behind can be read by another.
         config.websiteDataStore = .nonPersistent()
         return config
     }
 
-    private static var spare: WKWebView?
+    private static var spares: [MeasuringWebView] = []
 
-    /// Starting the web engine takes a moment, so do it before the first designed email is opened.
+    /// Starting a web view takes a second or so. Two are kept ready, so opening an email doesn't have to wait.
     static func warmUp() {
-        guard spare == nil else { return }
-        spare = WKWebView(frame: .zero, configuration: configuration)
-        spare?.loadHTMLString("", baseURL: nil)
+        while spares.count < 2 {
+            let view = MeasuringWebView(frame: CGRect(x: 0, y: 0, width: 360, height: 100), configuration: configuration)
+            view.loadHTMLString("<!doctype html><html><body></body></html>", baseURL: nil)
+            spares.append(view)
+        }
+    }
+
+    static func take() -> MeasuringWebView {
+        if spares.isEmpty { warmUp() }
+        let view = spares.removeFirst()
+        // Replaced once this email has had its turn to draw.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            warmUp()
+        }
+        return view
     }
 }
 
@@ -55,7 +68,7 @@ private struct WebContent: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MeasuringWebView {
-        let view = MeasuringWebView(frame: .zero, configuration: WebEngine.configuration)
+        let view = WebEngine.take()
         view.navigationDelegate = context.coordinator
         view.scrollView.isScrollEnabled = false
         view.allowsLinkPreview = false
@@ -72,7 +85,9 @@ private struct WebContent: UIViewRepresentable {
         view.loadHTMLString(page.html.page(loadsImages: page.loadsImages), baseURL: nil)
     }
 
-    static func dismantleUIView(_ view: MeasuringWebView, coordinator: Coordinator) { view.stopMeasuring() }
+    static func dismantleUIView(_ view: MeasuringWebView, coordinator: Coordinator) {
+        view.stopMeasuring()
+    }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var page: Page?
