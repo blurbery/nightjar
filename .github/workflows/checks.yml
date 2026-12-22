@@ -1,0 +1,76 @@
+name: Checks
+
+# Runs on every pull request. No job is given a secret or can write to the repository.
+# "Security" is quick and runs on Linux. "Build and test" needs a Mac, which uses the monthly allowance about ten
+# times faster, so it waits for Security, skips drafts and skips changes that only touch documents or designs.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: Security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.changes.outputs.app }}
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the scanners
+        run: |
+          mkdir "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          curl -fsSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          curl -fsSL -o zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          sha256sum -c - <<'SUMS'
+          551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz
+          3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tar.gz
+          SUMS
+          tar xzf gitleaks.tar.gz && tar xzf zizmor.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Look for passwords, keys and tokens in every commit
+        run: gitleaks git --no-banner --redact --log-opts="$BASE..$HEAD" .
+      - name: Check the project's own privacy rules
+        run: scripts/check-privacy.sh "$BASE" "$HEAD"
+      - name: Check the workflows themselves
+        run: zizmor --offline .github
+      - name: See whether the app changed
+        id: changes
+        run: |
+          files=$(git diff --name-only "$BASE...$HEAD")
+          if grep -qvE '^design/|\.md$' <<< "$files"; then echo "app=true"; else echo "app=false"; fi >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Build and test
+    needs: security
+    if: needs.security.outputs.app == 'true' && !github.event.pull_request.draft
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build and test on iPhone Duo
+        run: |
+          xcodebuild test -scheme OpalMail -destination "platform=iOS Simulator,name=iPhone Duo,OS=27.2" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -quiet
