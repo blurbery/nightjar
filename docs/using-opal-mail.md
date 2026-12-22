@@ -251,7 +251,7 @@ Open the menu (or sidebar) and tap **Settings**, the gear beside your address. C
 
 If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu, sidebar and compact top bar. Without it, you see your initial or a person icon.
 
-To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
+If Google asks you to sign in again, use the same account, so changes still waiting are sent. To use another one, sign out first. To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
 
 ## Layouts
 

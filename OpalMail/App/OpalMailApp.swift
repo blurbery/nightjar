@@ -78,6 +78,11 @@ final class Session {
         SignInRequest(config: config, asksForRules: address != nil && (allowingRules || keepsRules))
     }
 
+    /// For when Google ended the sign-in. It has to be the same account, or changes still waiting would be lost without
+    /// a word. Someone who wants another one signs out first, which says so.
+    func signInAgain(using browser: WebAuthenticationSession) async { await signIn(using: browser, as: againAs) }
+    var againAs: String? { store.flatMap { isSample || $0.address.isEmpty ? nil : $0.address } }
+
     /// `address` is the only account to accept, for when an unfinished email would be lost by changing to another.
     func signIn(using browser: WebAuthenticationSession, as address: String? = nil, allowingRules: Bool = false) async {
         guard let config = GoogleConfig.bundled else {

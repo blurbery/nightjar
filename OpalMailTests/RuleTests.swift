@@ -281,6 +281,55 @@ struct RuleTests {
         #expect(await service.labels(of: "b0") == inbox)
     }
 
+    /// The second is asked for while the first is still looking, and both finish. Then the first is undone.
+    @Test func undoingAMoveLeavesALaterMoveAlone() async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox)]), store = await opened(service)
+        await service.finding.close()
+        store.moveAll(from: sam, to: .social)
+        let first = try #require(store.toast)
+        await service.finding.waitForArrival()
+        store.moveAll(from: sam, to: .promotions)
+        await service.finding.open()
+        await store.settle()
+        #expect(store.toast?.text == "2 emails moved to Promotions")
+        first.undo?()
+        await store.settle()
+        #expect(await labels(service) == [["INBOX", "CATEGORY_PROMOTIONS"], ["INBOX", "CATEGORY_PROMOTIONS"]])
+    }
+
+    /// Only part of the later one went through, so only that part is left alone.
+    @Test func undoingAMoveReversesWhatALaterOneNeverReached() async throws {
+        let service = ControlledService((0..<1200).map { thread("t\($0)-", inbox) })
+        await service.page(size: 20, error: nil)
+        let store = await opened(service)
+        await service.finding.close()
+        store.moveAll(from: sam, to: .social)
+        let first = try #require(store.toast)
+        await service.finding.waitForArrival()
+        store.moveAll(from: sam, to: .promotions)
+        // The first takes two requests, and the second fails on its last.
+        await service.failChange(4)
+        await service.finding.open()
+        await store.settle()
+        first.undo?()
+        await store.settle()
+        let now = await labels(service)
+        #expect(now.count { $0 == ["INBOX", "CATEGORY_PROMOTIONS"] } == 1000 && now.count { $0 == inbox } == 200)
+    }
+
+    @Test func rulesAndLabelsBeingChangedCountBeforeSigningOut() async throws {
+        let service = await mixed(), store = await opened(service)
+        await service.ruling.close()
+        let saving = Task { await store.setRule(for: sam, to: work, movingExisting: false) }
+        await service.ruling.waitForArrival()
+        #expect(store.unconfirmedChanges == 1)
+        await service.ruling.open()
+        #expect(await saving.value == nil)
+        _ = try await store.createLabel("New")
+        await store.settle()
+        #expect(store.unconfirmedChanges == 0)
+    }
+
     @Test func aRuleMadeSinceARemovalStands() async throws {
         let service = await mixed(), old = rule("old", "id-Home"), later = rule("later", "CATEGORY_SOCIAL")
         await service.setRules(old)

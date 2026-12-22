@@ -165,7 +165,7 @@ private struct ListHeader: View {
             }
             if showsTitle { Text(title).font(.title.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
             if store.needsSignIn {
-                Button("Sign in again to carry on", systemImage: "person.crop.circle.badge.exclamationmark") { Task { await session.signIn(using: browser) } }
+                Button("Sign in again to carry on", systemImage: "person.crop.circle.badge.exclamationmark") { Task { await session.signInAgain(using: browser) } }
                     .fontWeight(.semibold).foregroundStyle(Color.opalOrangeText).frame(minHeight: 44)
             } else if store.waitingChanges > 0 {
                 Label("\(store.waitingChanges) \(store.waitingChanges == 1 ? "change" : "changes") waiting for Gmail", systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(Color.opalGrey)
@@ -270,7 +270,7 @@ private struct ListStatus: View {
             if store.isLoading { ProgressView() }
             else if let error = store.errorText {
                 ContentUnavailableView { Label("Couldn't load your email", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: {
-                    if store.needsSignIn { Button("Sign in again") { Task { await session.signIn(using: browser) } }.buttonStyle(.glassProminent).tint(.opalButton) }
+                    if store.needsSignIn { Button("Sign in again") { Task { await session.signInAgain(using: browser) } }.buttonStyle(.glassProminent).tint(.opalButton) }
                     else { Button("Try again") { Task { await store.refresh() } } }
                 }
             }
