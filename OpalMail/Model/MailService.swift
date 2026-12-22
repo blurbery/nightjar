@@ -29,6 +29,8 @@ protocol MailService: Sendable {
     func deleteRule(_ id: String) async throws
     /// Every email in the conversation. Long ones may still need `finish`.
     func messages(in threadID: String) async throws -> [MailMessage]
+    /// The same before anyone has asked for it, so it waits if Gmail's allowance is needed for something else.
+    func messagesAhead(in threadID: String) async throws -> [MailMessage]
     /// Fetches the rest of a long email.
     func finish(_ message: MailMessage) async throws -> MailMessage
     /// An attached file, exactly as it was sent. `progress` hears how much has arrived, from 0 to 1.
@@ -56,6 +58,7 @@ extension MailService {
     func deleteDraft(messageID: String) async throws -> Bool { false }
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage { try await threads(in: mailbox, pageToken: pageToken) }
     func finish(_ message: MailMessage) async throws -> MailMessage { message }
+    func messagesAhead(in threadID: String) async throws -> [MailMessage] { try await messages(in: threadID) }
 }
 
 enum MailError: LocalizedError, Equatable {

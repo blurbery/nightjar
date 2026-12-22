@@ -9,18 +9,27 @@ final class UnfinishedEmail: Sendable {
     private struct Kept: Codable { let address: String, draft: Draft }
     private let folder: URL
     private var file: URL { folder.appending(path: "email", directoryHint: .notDirectory) }
-    /// The last email that was finished with. Saving takes a moment, and mustn't bring one back that has been sent since.
-    private let finished = Mutex(0)
+    /// How many times it has been saved or cleared. Saving takes a moment, so an earlier one mustn't replace a newer one,
+    /// or bring back an email that has been sent since. Counted here, because this outlives signing out and in again.
+    private let latest = Mutex(0)
 
     init(folder: URL) { self.folder = folder }
 
-    /// `turn` goes up with each email that is finished with.
+    /// To ask for before keeping an email, at the moment it is as it should be kept.
+    func nextTurn() -> Int {
+        latest.withLock { last in
+            last += 1
+            return last
+        }
+    }
+
+    /// Does nothing if there has been another turn since.
     @concurrent func keep(_ draft: Draft, of address: String, turn: Int) async {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         guard let data = try? encoder.encode(Kept(address: address, draft: draft)) else { return }
-        finished.withLock { last in
-            guard turn > last else { return }
+        latest.withLock { last in
+            guard turn == last else { return }
             var folder = folder
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
             var values = URLResourceValues()
@@ -41,9 +50,9 @@ final class UnfinishedEmail: Sendable {
         return kept.draft
     }
 
-    func clear(through turn: Int = 0) {
-        finished.withLock { last in
-            last = max(last, turn)
+    func clear() {
+        latest.withLock { last in
+            last += 1
             try? FileManager.default.removeItem(at: file)
         }
     }
