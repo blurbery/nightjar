@@ -31,6 +31,6 @@ checkout (`git worktree list`). Never copy it into a tracked file.
 
 ### Privacy and security
 
-- Flag a token, email address or message content that could be logged, stored outside the Keychain, or sent anywhere
-  but Google. Access tokens go only to Google's API hosts.
+- Flag a token, email address or message content that could be logged, written to storage outside the Keychain, or sent
+  anywhere but Google. Access tokens go only to Google's API hosts.
 - HTML email must never run scripts, or load remote content before the person asks.
