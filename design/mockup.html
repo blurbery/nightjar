@@ -28,8 +28,8 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .ips{height:54px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 32px 0;font-weight:600;font-size:16px;position:relative}.ips .isl{position:absolute;left:50%;top:12px;width:112px;height:33px;margin-left:-56px;border-radius:20px;background:#000}.ips .batt{margin:0}
 .tr{position:absolute;right:14px;top:58px;display:flex;gap:8px;z-index:2}.phone .head{padding-top:4px}.phone .head h1{line-height:52px}.phone .head .link[data-a=all]{min-height:52px}
 .bot{position:absolute;left:0;right:0;bottom:0;padding:14px 18px 26px;display:flex;gap:10px;align-items:center;z-index:3;background:linear-gradient(transparent,var(--bg) 45%)}.bot .grp{flex-direction:row}.bot .wide{flex:1;height:52px}.bot .wide button{display:flex;width:100%;gap:10px;padding:0 16px;align-items:center;color:var(--dim);border-radius:28px}.phone .scroll{padding-bottom:96px}.phone .toast{bottom:98px}.phone .drawer .scroll{padding-bottom:0}.phone .drawer{top:50px}
-.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;padding:0 8px 12px;letter-spacing:-.01em}#dev .lg,.lg{width:26px;height:26px;border-radius:6.500px;fill:initial;stroke:none;flex:none}
-.top{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:14px;font-size:26px;font-weight:700;letter-spacing:-.02em}.top .lg{width:44px;height:44px;border-radius:10px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;padding:0 8px 12px;letter-spacing:-.01em}#dev .lg,.lg{width:28px;height:28px;fill:initial;stroke:none;flex:none}
+.top{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:14px;font-size:26px;font-weight:700;letter-spacing:-.02em}.top .lg{width:48px;height:48px}
 .batt{width:24px;height:11px;border:1.5px solid;border-radius:4px;margin:4px auto 0;padding:1.5px}.batt i{display:block;height:100%;width:75%;background:currentColor;border-radius:1px}
 .grp{background:var(--glass);border-radius:28px;box-shadow:0 0 0 1px var(--line),0 4px 14px #0000000f;display:flex;flex-direction:column;padding:3px}
 .grp button,.ib{width:46px;height:46px;display:grid;place-items:center;border-radius:50%}
@@ -88,11 +88,7 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .cmp{padding:22px 20px;display:flex;flex-direction:column;flex:1}.cmp h2{margin:0 0 8px;font-size:26px}
 .cmp label{display:flex;gap:10px;border-bottom:1px solid var(--line);color:var(--dim)}.cmp input{flex:1;height:46px;outline:0;color:var(--ink);font-size:16px}.cmp textarea{flex:1;resize:none;outline:0;padding:14px 0;font-size:16.5px}
 </style></head><body>
-<svg width="0" height="0" style="position:absolute"><symbol id="logo" viewBox="0 0 1024 1024"><defs><linearGradient id="lb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#23252f"/><stop offset="1" stop-color="#0d0e13"/></linearGradient>
-<linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="212" y1="292" x2="812" y2="732"><stop offset="0" stop-color="#4f8dff"/><stop offset="1" stop-color="#b05cff"/></linearGradient></defs>
-<rect width="1024" height="1024" fill="url(#lb)"/>
-<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="62"><rect x="212" y="292" width="600" height="440" rx="80" stroke="url(#lg)"/><path d="M330 420L466 528A74 74 0 0 0 558 528L694 420" stroke="#ff7a4d"/></g>
-</symbol></svg>
+<svg width="0" height="0" style="position:absolute"><symbol id="logo" viewBox="0 0 1024 1024"><defs><linearGradient id="astra-pocketm" gradientUnits="userSpaceOnUse" x1="120" y1="387" x2="904" y2="837"><stop offset="0" stop-color="#529AFF"/><stop offset=".55" stop-color="#805BFA"/><stop offset="1" stop-color="#B467FF"/></linearGradient></defs><path fill="#FF7A4D" d="M470 155Q512 131 554 155L762 277Q804 302 762 327L554 449Q512 473 470 449L262 327Q220 302 262 277Z"/><path fill="none" stroke="url(#astra-pocketm)" stroke-width="88" stroke-linejoin="round" d="M120 428Q120 366 174 397L464 568Q512 596 560 568L850 397Q904 366 904 428V713C904 781.5 848.5 837 780 837H244C175.5 837 120 781.5 120 713Z"/></symbol></svg>
 <div class="top"><svg class="lg" aria-hidden="true"><use href="#logo"/></svg>Opal Mail</div>
 <div class="ctl" role="group" aria-label="Device"><button data-d="closed">Duo closed</button><button data-d="open">Duo open</button><button data-d="iphone">iPhone</button><button data-d="ipad">iPad</button><button id="dk">Dark</button></div>
 <div id="stage"><div id="hw"><div id="hx"></div><div id="dev"></div></div></div>

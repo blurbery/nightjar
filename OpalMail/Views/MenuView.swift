@@ -10,7 +10,7 @@ struct MenuView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 9) {
-                    Image(.logo).resizable().frame(width: 26, height: 26).clipShape(.rect(cornerRadius: 6.5)).accessibilityHidden(true)
+                    Image(.logo).resizable().scaledToFit().frame(width: 30, height: 30).accessibilityHidden(true)
                     Text("Opal Mail").font(.headline)
                 }
                 .padding(.horizontal, 10)
