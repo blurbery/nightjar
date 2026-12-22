@@ -45,6 +45,7 @@ struct MailAttachment: Identifiable, Hashable, Sendable {
     enum Opening { case here, webContent, unsupported }
 
     private static let office = ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key"].compactMap { UTType(filenameExtension: $0) }
+    private static let excel = ["xls", "xlsx"].compactMap { UTType(filenameExtension: $0) }
     /// Kinds that only show what is in the file itself. Office files aren't among them: they can refer to pictures on
     /// the internet, and Apple doesn't say whether Quick Look fetches those.
     private static let shown: [UTType] = [.image, .pdf, .text, .audio, .movie]
@@ -66,7 +67,7 @@ struct MailAttachment: Identifiable, Hashable, Sendable {
             || types.contains(where: { Self.isAny($0, of: Self.refused) }) { return .webContent }
         guard let named, !Self.isAny(named, of: Self.office), !named.conforms(to: .text) || Self.isAny(named, of: Self.texts) else { return .unsupported }
         // Windows calls a list of values an Excel file.
-        let isList = named.conforms(to: .delimitedText) && declared.map { Self.isAny($0, of: Self.office) } == true
+        let isList = named.conforms(to: .delimitedText) && declared.map { Self.isAny($0, of: Self.excel) } == true
         // The name and the declared type have to be of one kind. A picture that says it is a document may be neither.
         return Self.shown.contains { kind in named.conforms(to: kind) && (isList || declared.map { $0.conforms(to: kind) } ?? true) } ? .here : .unsupported
     }
