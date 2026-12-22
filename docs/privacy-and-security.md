@@ -21,9 +21,26 @@ When you sign in, Opal Mail requests two Google scopes:
 ## What is stored on your device
 
 - **Keychain only**: Opal Mail saves only your Google refresh token and Gmail address, stored in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. That protection keeps the sign-in encrypted on this device and prevents it from being synced to iCloud or restored to another device.
+- **Files you open or save**: see [Attachments you receive](#attachments-you-receive). This is the only part of an email that is ever written to disk.
 - **In memory only**: thread lists, message bodies, search results, unread counts, your profile photo and pending offline edits live in memory and are cleared when the app closes or you sign out. The app's network connection keeps no copies on disk.
 - **Web view isolation**: HTML emails use `WKWebsiteDataStore.nonPersistent()`, which writes nothing to disk and is separate for each email, so nothing one email's images leave behind can be read by another.
-- **Signing out**: tapping **Sign out** deletes the Keychain entry first (so sign-out works even when offline), clears the active store and cancels running requests, then sends a revocation request to `oauth2.googleapis.com/revoke`.
+- **Signing out**: tapping **Sign out** deletes the Keychain entry first (so sign-out works even when offline), clears the active store, cancels running requests and deletes any temporary files, then sends a revocation request to `oauth2.googleapis.com/revoke`.
+
+## Attachments you receive
+
+Nothing is downloaded until you ask to open, save or share a file. Quick Look and Apple's pickers need a real file, so Opal Mail writes one:
+
+- It goes in one temporary folder of the app's own, with iOS's complete file protection, so it can't be read while the device is locked. Temporary folders are not backed up.
+- It is deleted when you close Quick Look, the picker or the share sheet, or as soon as Photos has it. Stopping a download, or a download that fails, leaves nothing behind.
+- The folder is also emptied each time the app starts, each time another file is opened, and when you sign out, in case something such as a crash left a file there.
+- File names from an email are cleaned first: folder separators, leading dots, control characters and marks that reverse text are removed, long names are cut and two files never share a name.
+- File names and contents are never logged.
+
+Files that can load remote content or run scripts are never previewed. Opal Mail checks both the type the sender declared and the ending of the name, shows only kinds on a short list, and refuses Office files that aren't really Office files inside. You can still save them or share them, and what happens then is up to the app you choose.
+
+Office documents, PDFs and other allowed kinds are drawn by Apple's Quick Look, outside Opal Mail's control. A link in one opens outside the app, and only if it is an `https`, `http`, `mailto` or `tel` link.
+
+**Save to Photos** uses iOS's add-only permission, so Opal Mail can't see your library. Copies you save to Photos, Files or another app are yours, and stay after signing out.
 
 ## Photos, camera and files you send
 

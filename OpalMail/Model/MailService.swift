@@ -14,6 +14,8 @@ protocol MailService: Sendable {
     func messages(in threadID: String) async throws -> [MailMessage]
     /// Fetches the rest of a long email.
     func finish(_ message: MailMessage) async throws -> MailMessage
+    /// An attached file, exactly as it was sent. `progress` hears how much has arrived, from 0 to 1.
+    func attachment(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data
     func unreadCount(in mailbox: Mailbox) async throws -> UnreadCount
     /// Every unread message in the mailbox that had arrived by then, including those not yet loaded.
     func unreadMessageIDs(in mailbox: Mailbox, before date: Date) async throws -> [String]
@@ -47,6 +49,8 @@ enum MailError: LocalizedError, Equatable {
     case otherAccount(String)
     /// Gmail said no, but an earlier try at the same thing got no answer and may have worked.
     case refusedAfterTrying(Int)
+    /// An attached file that has gone, or that Gmail doesn't hand over.
+    case fileUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -58,6 +62,7 @@ enum MailError: LocalizedError, Equatable {
         case .offline: "You appear to be offline."
         case .server(let code), .refusedAfterTrying(let code): "Gmail had a problem (error \(code)). Try again shortly."
         case .badResponse: "Gmail sent something Opal Mail couldn't read."
+        case .fileUnavailable: "Gmail no longer has this file, or doesn't give it to Opal Mail. Try opening the email in Gmail."
         case .draftChanged: "This draft was changed, sent or deleted somewhere else."
         case .draftUnreadable: "This draft has a layout Opal Mail can't edit. Open it in Gmail instead."
         case .otherAccount(let address): "That's a different account. Sign in as \(address) to finish this email."
@@ -79,7 +84,7 @@ enum MailError: LocalizedError, Equatable {
     var isRefusal: Bool {
         switch self {
         case .server(let code): code < 500 && code != 429 && code != 403
-        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount: true
+        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount, .fileUnavailable: true
         case .signInExpired, .missingPermission, .offline, .noAnswer: false
         }
     }

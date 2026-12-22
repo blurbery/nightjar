@@ -19,9 +19,9 @@ flowchart LR
 ```
 
 - **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore`.
-- **`OpalMail/Model/`**: value models (`Mail`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`), the `MailService` protocol, `SampleMailService`, `Reading` and `MailStore`.
-- **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
-- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `ActionItems`, `ComposeView`, `HTMLMessage` and `Style`.
+- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf` and `MailStore`.
+- **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache), `Download` (files) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
+- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `ComposeView`, `HTMLMessage` and `Style`.
 
 ## MailStore
 
@@ -65,6 +65,15 @@ flowchart LR
 - **Prefetching**: once scrolling settles (`ThreadListView` waits 300 ms, `MailStore.prefetch` waits 250 ms), up to 8 visible conversations are fetched 3 at a time. Opening a conversation also prefetches its neighbours (`+1`, `-1`, `+2`). It fetches at most 60 conversations a minute, to leave room in Gmail's limits for what you ask for. Prefetching never marks messages read and pauses while changes are waiting or sign-in is needed.
 - **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection or the composer. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
 - **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
+
+## Attachments
+
+- `MailAttachment` ([MailAttachment.swift](../OpalMail/Model/MailAttachment.swift)) describes a file without its contents. It decides on `safeName`, on whether Quick Look may show it (`opening`, from its declared type and its ending, then `canShow(_:)` once the contents are known) and on whether it belongs in Photos (`media`).
+- Gmail's attachment IDs change between fetches. `GmailService.attachment` uses the one it has, and if Gmail refuses it, loads the message again and finds the same file by `position`, name, type and size. It does that once.
+- `Download` and `FileDecoder` ([Download.swift](../OpalMail/Gmail/Download.swift)) decode Gmail's answer as it arrives, so a 25 MB file is held once and not as text as well. An answer that stops short is an error, never a shorter file. The usual rules for retrying and signing in again apply.
+- `ReceivedFiles` ([ReceivedFiles.swift](../OpalMail/Model/ReceivedFiles.swift)) belongs to `MailStore`, so folding doesn't interrupt it. It runs one request at a time, and `cancel()` is called when the email is left or something else covers it.
+- `FileShelf` ([FileShelf.swift](../OpalMail/Model/FileShelf.swift)) is the only code that writes received files to disk. Each request has its own folder inside one that is cleared at launch, at sign-out and whenever a file is finished with.
+- `FilePresenter` ([FilePresenter.swift](../OpalMail/Views/FilePresenter.swift)) shows Quick Look, the export picker or the share sheet from outside the layouts, and reports when each has really gone.
 
 ## Writing
 

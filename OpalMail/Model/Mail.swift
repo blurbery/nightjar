@@ -80,11 +80,6 @@ struct LabelEdit: Hashable, Sendable {
     var inverse: LabelEdit { LabelEdit(messageIDs: messageIDs, change: change.inverse) }
 }
 
-struct MailAttachment: Hashable, Sendable {
-    let name: String
-    let size: Int
-}
-
 /// A single message with its body, loaded when a conversation opens.
 struct MailMessage: Identifiable, Hashable, Sendable {
     let id: String

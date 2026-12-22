@@ -26,6 +26,8 @@
 	<string>Take photos and videos, and scan documents or text, to put in an email.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record sound with a video you take for an email.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save pictures and videos from your email to your photos.</string>
 	<key>OpalGoogleClientID</key>
 	<string>$(OPAL_GOOGLE_CLIENT_ID)</string>
 	<key>UIApplicationSceneManifest</key>

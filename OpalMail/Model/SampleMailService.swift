@@ -65,7 +65,18 @@ actor SampleMailService: MailService {
         guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.badResponse }
         return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())] + (thread.sender == "Maya Fernandes" ? [MailContact(name: "Sam", address: "sam@example.com")] : []),
                             date: thread.date, snippet: thread.snippet, text: bodies[threadID],
-                            linkedText: bodies[threadID].map(HTMLBody.linked), html: thread.sender == "Fern & Field" ? HTMLBody(Self.newsletter) : nil)]
+                            linkedText: bodies[threadID].map(HTMLBody.linked), html: thread.sender == "Fern & Field" ? HTMLBody(Self.newsletter) : nil,
+                            attachments: SampleFiles.attachments(of: thread.sender))]
+    }
+
+    /// Takes a moment, so its progress can be seen.
+    func attachment(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        guard let sender = threads.first(where: { $0.id == messageID })?.sender, let files = SampleFiles.all[sender], files.indices.contains(file.position) else { throw MailError.fileUnavailable }
+        for step in 1...5 {
+            try await Task.sleep(for: .milliseconds(100))
+            progress(Double(step) / 5)
+        }
+        return files[file.position].data
     }
 
     func unreadCount(in mailbox: Mailbox) -> UnreadCount { UnreadCount(value: unreadMessageIDs(in: mailbox, before: .distantFuture).count) }
