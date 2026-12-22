@@ -157,7 +157,9 @@ actor ControlledService: MailService {
     /// What goes wrong with each kind of request about rules: "list", "create" or "delete".
     private var ruleFailures: [String: MailError] = [:]
     func failRules(_ kind: String, with error: MailError?) { ruleFailures[kind] = error }
-    func rules() throws -> [SenderRule] {
+    let checkingRules = Gate()
+    func rules() async throws -> [SenderRule] {
+        await checkingRules.pass()
         if let error = ruleFailures["list"] { throw error }
         return senderRules
     }
