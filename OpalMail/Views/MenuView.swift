@@ -6,6 +6,13 @@ struct MenuView: View {
     let onPick: () -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            list
+            SettingsRow { onPick(); store.isShowingSettings = true }.padding(.horizontal, 9).padding(.bottom, 14)
+        }
+    }
+
+    private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 9) {
@@ -16,8 +23,6 @@ struct MenuView: View {
                 HStack(spacing: 10) {
                     ProfilePhoto(photo: store.photo, address: store.address)
                     Text(store.address).font(.subheadline).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    SettingsButton { onPick(); store.isShowingSettings = true }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
@@ -52,11 +57,23 @@ struct MenuView: View {
     }
 }
 
-/// Beside the account at the top, because the end of a long list of labels is far away.
-private struct SettingsButton: View {
+/// Stays at the bottom while the list above it scrolls, so it is in reach of a thumb and never lost below the labels.
+private struct SettingsRow: View {
     let action: () -> Void
+
     var body: some View {
-        Button("Settings", systemImage: "gearshape", action: action).labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3).frame(width: 44, height: 44).contentShape(.rect)
+        VStack(spacing: 4) {
+            Divider()
+            Button(action: action) {
+                HStack(spacing: 11) {
+                    Image(systemName: "gearshape").foregroundStyle(.tint).frame(width: 24)
+                    Text("Settings")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(minHeight: 48).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -91,17 +108,10 @@ struct SidebarView: View {
     var body: some View {
         List(selection: Binding<Mailbox?> { store.mailbox } set: { if let box = $0, box != store.mailbox { store.show(box) } }) {
             Section {
-                // The whole row opens Settings, because there isn't room here for a button of its own.
-                Button { store.isShowingSettings = true } label: {
-                    HStack(spacing: 8) {
-                        ProfilePhoto(photo: store.photo, address: store.address)
-                        Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        Image(systemName: "gearshape").foregroundStyle(.tint)
-                    }
-                    .contentShape(.rect)
+                HStack(spacing: 10) {
+                    ProfilePhoto(photo: store.photo, address: store.address)
+                    Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Settings, \(store.address)")
                 .selectionDisabled()
                 rows(Mailbox.main)
             }
@@ -116,6 +126,7 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom, spacing: 0) { SettingsRow { store.isShowingSettings = true }.padding(.horizontal, 24).background(Color.opalSide) }
         .background(Color.opalSide)
         .navigationTitle("Opal Mail")
         .navigationBarTitleDisplayMode(.inline)
