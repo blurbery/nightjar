@@ -200,7 +200,8 @@ struct Draft: Identifiable, Codable, Sendable {
         let references = [message.references, message.messageID].compactMap { $0 }.joined(separator: " ")
         draft.references = references.isEmpty ? nil : references
         if let text = message.text {
-            let quoted = text.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n")
+            // Email ends its lines with two characters, which Swift counts as one that isn't "\n".
+            let quoted = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { "> \($0)" }.joined(separator: "\n")
             draft.quoted = "On \(message.date.formatted(date: .long, time: .shortened)), \(message.from.name) wrote:\n\(quoted)"
         }
         return draft
