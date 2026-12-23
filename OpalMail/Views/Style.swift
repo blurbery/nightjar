@@ -3,17 +3,17 @@ import SwiftUI
 /// The app's tones. Email sits on the brightest surface, or the darkest at night, and what is beside it is quieter.
 /// Every pairing used for text has a contrast of at least 4.5:1.
 extension Color {
-    /// The list and the open email.
-    static let opalBase = Color(light: 0xFFFFFF, dark: 0x0E0D12)
+    /// The list and the open email. Pure black at night, and the surfaces on it are plain greys. An email redrawn for dark mode uses the same black.
+    static let opalBase = Color(light: 0xFFFFFF, dark: 0x000000)
     /// The sidebar and menu.
-    static let opalSide = Color(light: 0xF5F4FA, dark: 0x17161D)
+    static let opalSide = Color(light: 0xF5F4FA, dark: 0x141414)
     /// Fields and buttons that sit on the page.
-    static let opalRaised = Color(light: 0xEEEDF5, dark: 0x22202A)
+    static let opalRaised = Color(light: 0xEEEDF5, dark: 0x212121)
     /// The email that is open or ticked, and label tags.
     static let opalSelected = Color(light: 0xECE7FF, dark: 0x2A2350)
     /// The page for writing an email, and the card for its addresses, always one step apart.
-    static let opalSheet = Color(light: 0xFFFFFF, dark: 0x17161D)
-    static let opalCard = Color(light: 0xF5F4FA, dark: 0x22202A)
+    static let opalSheet = Color(light: 0xFFFFFF, dark: 0x141414)
+    static let opalCard = Color(light: 0xF5F4FA, dark: 0x212121)
     /// An address that has been entered.
     static let opalPill = Color(light: 0xE4DCFF, dark: 0x352C63)
     /// Previews, times and other quieter words.
@@ -26,8 +26,8 @@ extension Color {
     /// Behind white symbols and text, so it stays deep enough to read in dark mode.
     static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)
 
-    /// The menu's own tones. It is nearly black at night, and has no tint, so it reads as dark glass and not as purple.
-    static let opalMenu = Color(light: 0xF5F4FA, dark: 0x0A0A0D)
+    /// The menu's own tones. It is black at night. Its only colour is the glow in a corner.
+    static let opalMenu = Color(light: 0xF5F4FA, dark: 0x000000)
     static let opalMenuInk = Color(light: 0x1C1B22, dark: 0xEDEDF0)
     static let opalMenuQuiet = Color(light: 0x62606E, dark: 0x9E9EA6)
 
@@ -72,6 +72,8 @@ struct TipRow: View {
     let settings: AppSettings
     /// Always as tall as two lines, where its width changes, so what is below doesn't hop as the words wrap.
     var keepsHeight = false
+    /// In an email on a wide screen, how this slides when the email changes width.
+    var slide = Moved()
 
     var body: some View {
         if !settings.doneTips.contains(tip) {
@@ -84,10 +86,10 @@ struct TipRow: View {
                 .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Close tip", systemImage: "xmark") { withAnimation(.snappy) { settings.finish(tip) } }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).frame(width: 44, height: 44).contentShape(.rect)
+                    .labelStyle(.iconOnly).buttonStyle(.plain).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).frame(width: 44, height: 44).contentShape(.rect).modifier(slide.undone)
             }
             .padding(.leading, 14)
-            .background(Color.opalSelected, in: .rect(cornerRadius: 14))
+            .background { RoundedRectangle(cornerRadius: 14).fill(Color.opalSelected).modifier(slide.stretched) }
         }
     }
 }

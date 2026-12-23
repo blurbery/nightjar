@@ -5,6 +5,10 @@ struct ThreadListView: View {
     let store: MailStore
     let session: Session
     let isWide: Bool
+    /// Whether the open email fills the screen, with this out of sight.
+    var isCovered = false
+    /// On a wide screen, what its edge does to its parts while it moves.
+    var edge = ListEdge()
     /// On a wide screen, whether the menu is beside this.
     var showsMenu = false
     /// From the top of the screen to the menu button there, and how much of that the system already keeps free.
@@ -79,7 +83,7 @@ struct ThreadListView: View {
     private func content(_ list: ScrollViewProxy) -> some View {
         List {
             ForEach(store.threads) { thread in
-                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isOpen(thread), previewLines: store.settings.previewLines,
+                ThreadRow(thread: thread, labels: store.labelNames(on: thread), isChecked: store.selection.contains(thread.id), isOpen: isOpen(thread), previewLines: store.settings.previewLines, edge: edge,
                           onStar: { store.toggleStar(thread) }, onCheck: { store.toggleSelection(thread) })
                     .contentShape(.rect)
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
@@ -91,17 +95,17 @@ struct ThreadListView: View {
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
                     .alignmentGuide(.listRowSeparatorLeading) { [inset = textSize.isAccessibilitySize ? 0 : 49.0] _ in inset }
                     .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
-                    .listRowBackground(RoundedRectangle(cornerRadius: 14).fill(isMarked(thread) ? Color.opalSelected : .clear).padding(.horizontal, 6).padding(.vertical, 1))
+                    .listRowBackground(RowBackground(isMarked: isMarked(thread), edge: edge))
                     .listRowSeparator(isMarked(thread) ? .hidden : .automatic)
             }
-            if store.isFillingIn { ProgressView().frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear) }
+            if store.isFillingIn { ProgressView().frame(maxWidth: .infinity, minHeight: 44).modifier(edge.fitted).listRowSeparator(.hidden).listRowBackground(Color.clear) }
             // A row of its own, so loading carries on even when every email above it has been archived.
             if let page = store.nextPage, !store.loadMoreFailed {
-                ProgressView().id(page).frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                ProgressView().id(page).frame(maxWidth: .infinity, minHeight: 44).modifier(edge.fitted).listRowSeparator(.hidden).listRowBackground(Color.clear)
                     .task(id: page) { await store.loadMore() }
             }
             if store.loadMoreFailed {
-                Button("Couldn't load more. Try again", systemImage: "arrow.clockwise") { Task { await store.loadMore() } }.frame(maxWidth: .infinity, minHeight: 44).listRowSeparator(.hidden)
+                Button("Couldn't load more. Try again", systemImage: "arrow.clockwise") { Task { await store.loadMore() } }.frame(maxWidth: .infinity, minHeight: 44).modifier(edge.fitted).listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -127,12 +131,13 @@ struct ThreadListView: View {
         }
         .sensoryFeedback(.selection, trigger: store.isSelecting) { !$0 && $1 }
         .refreshable { await store.refresh() }
-        .overlay { if store.openingDraft != nil { ProgressView().controlSize(.large).accessibilityLabel("Opening draft") } }
-        .overlay { ListStatus(store: store, session: session) }
-        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: isWide ? menuButtonTop - topInset + 65 : 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
+        // Everything but the rows fits the part that shows.
+        .overlay { if store.openingDraft != nil { ProgressView().controlSize(.large).accessibilityLabel("Opening draft").modifier(edge.fitted) } }
+        .overlay { ListStatus(store: store, session: session).modifier(edge.fitted) }
+        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: isWide ? menuButtonTop - topInset + 65 : 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)).modifier(edge.fitted) }
         // Over the header, not in it, because on an open Duo held upright this is above the space the header is given.
-        .overlay(alignment: .topLeading) { if isWide { menuRow.modifier(ClearOfWindowButtons()).padding(.top, menuButtonTop).padding(.horizontal, margin).ignoresSafeArea(edges: .top).accessibilitySortPriority(1) } }
-        .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }
+        .overlay(alignment: .topLeading) { if isWide { menuRow.modifier(ClearOfWindowButtons()).padding(.top, menuButtonTop).padding(.horizontal, margin).modifier(edge.fitted).ignoresSafeArea(edges: .top).accessibilitySortPriority(1) } }
+        .overlay(alignment: .bottom) { if !isCovered { ToastView(store: store).padding(.bottom, 12).modifier(edge.fitted) } }
         .navigationTitle(store.title(of: store.mailbox))
         .navigationBarTitleDisplayMode(.inline)
         // On a wide screen the menu button and title are drawn over the list's header. In the bar, iOS swaps them for a "…"
@@ -155,7 +160,7 @@ struct ThreadListView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(action: openMenu) { Label { Text("Profile and menu") } icon: { ProfilePhoto.barIcon(store.photo) } } }
                 if store.isSelecting {
                     if dockEdge != nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-                    ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: dockEdge == nil ? .bottomBar : .topBarTrailing, isSelection: true)
+                    ActionItems.forSelection(in: store, placement: dockEdge == nil ? .bottomBar : .topBarTrailing)
                 } else {
                     ToolbarItem(placement: .bottomBar) { Button("Search", systemImage: "magnifyingglass") { store.isSearching = true } }
                     if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
@@ -168,7 +173,7 @@ struct ThreadListView: View {
 }
 
 /// An iPad window has its own buttons in the corner, where the menu button would be when there is no menu beside it.
-private struct ClearOfWindowButtons: ViewModifier {
+struct ClearOfWindowButtons: ViewModifier {
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad { content.containerCornerOffset(.leading) } else { content }
     }
@@ -325,6 +330,7 @@ private struct ListStatus: View {
 struct ToastView: View {
     let store: MailStore
     /// Longer when it has to be heard first, and then found.
+    private static var announced: Toast.ID?
     private var lasts: TimeInterval { UIAccessibility.isVoiceOverRunning ? 25 : 10 }
 
     var body: some View {
@@ -340,7 +346,8 @@ struct ToastView: View {
             .glassEffect()
             .padding(.horizontal, 12)
             .task(id: toast.id) {
-                AccessibilityNotification.Announcement(toast.text).post()
+                // Once, though it moves to the email when that fills the screen, and to the other layout on folding.
+                if Self.announced != toast.id { Self.announced = toast.id; AccessibilityNotification.Announcement(toast.text).post() }
                 try? await Task.sleep(for: .seconds(toast.timeLeft(of: lasts)))
                 if !Task.isCancelled { store.dismissToast(toast.id) }
             }
@@ -375,6 +382,16 @@ private struct Countdown: View {
     }
 }
 
+/// Behind a row that is open or chosen. It ends where the list does.
+private struct RowBackground: View {
+    let isMarked: Bool
+    let edge: ListEdge
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 14).fill(isMarked ? Color.opalSelected : .clear).padding(.horizontal, 6).padding(.vertical, 1).modifier(edge.fitted)
+    }
+}
+
 /// Each mark has its own place: a blue dot for unread, an orange ! for important, a tag for your labels, and the star.
 private struct ThreadRow: View {
     let thread: MailThread
@@ -382,6 +399,8 @@ private struct ThreadRow: View {
     let isChecked: Bool
     let isOpen: Bool
     let previewLines: Int
+    /// While the list moves, the star and the date move in with its edge and the words are cut short there.
+    let edge: ListEdge
     let onStar: () -> Void
     let onCheck: () -> Void
 
@@ -398,9 +417,9 @@ private struct ThreadRow: View {
                     senderLine
                     dateLabel
                 } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) { senderLine; Spacer(minLength: 2); dateLabel }
+                    HStack(alignment: .firstTextBaseline, spacing: 14) { senderLine.frame(maxWidth: .infinity, alignment: .leading).modifier(edge.faded); dateLabel.modifier(edge.kept) }
                 }
-                HStack(alignment: .top, spacing: 2) {
+                HStack(alignment: .top, spacing: 4) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(thread.subject).font(.subheadline).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                         if previewLines > 0 || !labels.isEmpty {
@@ -413,7 +432,7 @@ private struct ThreadRow: View {
                             }
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading).modifier(edge.faded)
                     Button(action: onStar) {
                         Image(systemName: thread.isStarred ? "star.fill" : "star").foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(Color.opalGrey))
                             .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
@@ -421,6 +440,7 @@ private struct ThreadRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(thread.isStarred ? "Remove star" : "Add star")
                     .padding(.init(top: -4, leading: -10, bottom: -8, trailing: 0))
+                    .modifier(edge.kept)
                 }
             }
             .fontWeight(thread.isUnread ? .bold : .regular)

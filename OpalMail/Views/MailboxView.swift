@@ -100,60 +100,114 @@ private struct CompactLayout: View {
 struct WideLayout: View {
     let store: MailStore
     let session: Session
-    /// One movement for the menu and the page beside it. It starts as gently as it stops, and never bounces.
-    private static let glide = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
     @State private var showsMenu = true
     @State private var showsMenuOver = false
-    /// Whether the menu has stopped moving.
-    @State private var isSettled = true
+    /// Whether the open email was asked to fill the screen.
+    @State private var expands = false
+    /// Slides the menu, the list and the email.
+    @State private var mover = Mover()
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         GeometryReader { screen in
             // The largest text needs more room than there is beside a list.
-            let hasRoom = screen.size.width >= 820 && !textSize.isAccessibilitySize, shows = hasRoom ? showsMenu : showsMenuOver, width: CGFloat = hasRoom ? 230 : 300
+            let isPad = UIDevice.current.userInterfaceIdiom == .pad, room = screen.size.width - (isPad ? SideDock.width : 0)
+            let hasRoom = Self.hasRoomForMenu(in: room) && !textSize.isAccessibilitySize, width: CGFloat = hasRoom ? 230 : 300
+            // Only an open email can fill the screen. The list and menu wait off its left side, as they were.
+            let canExpand = store.openThread != nil && !store.isSelecting, isExpanded = expands && canExpand
+            let shows = !isExpanded && (hasRoom ? showsMenu : showsMenuOver)
+            let top = Self.menuButtonTop(inset: screen.safeAreaInsets.top, isPad: isPad, isShort: height == .compact)
+            let fold = Self.fold(in: screen), line = 1 / displayScale
+            let places = { (menu: Bool, expanded: Bool) in
+                var places = Self.places(in: room, menu: hasRoom && menu ? width + MenuPanel.gap * 2 : 0, fold: fold, isExpanded: expanded, line: line)
+                places.menuX = !expanded && (hasRoom ? menu : showsMenuOver) ? 0 : -width - 60
+                return places
+            }
+            // Where everything rests, and how it is laid out, which is different while it moves.
+            let now = places(showsMenu, isExpanded), laid = mover.laid ?? Laid(now)
+            // With a bar along the top, the email's page is moved by laying it out, so that the bar keeps beside the list.
+            let carries = !isPad && dockEdge == nil
+            let heldWidth = carries && mover.isMoving ? room - laid.emailX : nil
+            let slide = carries ? Moved() : Moved(mover: mover, idle: now.emailX, rest: laid.emailX)
+            let toggleMenu = {
+                if hasRoom { move(from: now, to: places(!shows, false)) { showsMenu = !shows } }
+                else { move(from: now, to: Places(menuX: shows ? -width - 60 : 0, listX: now.listX, listWidth: now.listWidth, emailX: now.emailX)) { showsMenuOver = !shows } }
+            }
+            let hideMenuOver = { if !hasRoom, shows { toggleMenu() } }
             ZStack(alignment: .topLeading) {
-                GeometryReader { proxy in
-                    HStack(spacing: 0) {
-                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenu: hasRoom && shows, menuButtonTop: Self.menuButtonTop(inset: screen.safeAreaInsets.top, isPad: UIDevice.current.userInterfaceIdiom == .pad, isShort: height == .compact), topInset: screen.safeAreaInsets.top) { show(!shows, hasRoom) } }.frame(width: listWidth(proxy))
-                        Divider().ignoresSafeArea()
-                        NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+                NavigationStack { ThreadListView(store: store, session: session, isWide: true, isCovered: isExpanded, edge: ListEdge(mover: mover), showsMenu: hasRoom && shows, menuButtonTop: top, topInset: screen.safeAreaInsets.top, openMenu: toggleMenu) }
+                    .frame(width: laid.listWidth)
+                    // Its edge passes over the rows. They are cut to fit once, when it stops.
+                    .modifier(ListEdge.Cut(mover: mover))
+                    .padding(.leading, laid.listX)
+                    .modifier(Moved(mover: mover, part: \.listX, idle: now.listX, rest: laid.listX))
+                    .disabled(isExpanded && !mover.isMoving).accessibilityHidden(isExpanded || !hasRoom && shows)
+                    // Beside a camera there is room at the edge where the end of the list would still show.
+                    .opacity(isExpanded && !mover.isMoving && screen.safeAreaInsets.leading > 0 ? 0 : 1)
+                    .zIndex(1)
+                Rectangle().fill(Color(.separator)).frame(width: line).ignoresSafeArea().modifier(Moved(mover: mover, part: \.listEnd, idle: now.listEnd)).opacity(isExpanded ? 0 : 1).zIndex(1).accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    NavigationStack {
+                        detail(isExpanded, buttonTop: isPad || dockEdge != nil ? top : nil, topInset: screen.safeAreaInsets.top, hasSideDock: isPad, inset: carries ? 0 : laid.emailX - laid.pageX, slide: slide, heldWidth: heldWidth) {
+                            move(from: now, to: places(showsMenu, !isExpanded && canExpand)) { expands = !isExpanded }
+                        }
+                        .toolbar { if !isPad { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+                        .toolbarVisibility(isPad ? .hidden : .automatic, for: .navigationBar)
+                    }
+                    if isPad {
+                        // Laid over its place, so that a short window or a keyboard can't make the whole row taller.
+                        Color.clear.frame(width: SideDock.width).overlay { SideDock(store: store, top: max(top - screen.safeAreaInsets.top, 0)) }.ignoresSafeArea(.keyboard)
                     }
                 }
-                .padding(.leading, hasRoom && shows ? width + MenuPanel.gap * 2 : 0)
+                .modifier(PageEdge(mover: carries ? mover : nil, rest: carries ? now.emailX : laid.pageX))
                 .accessibilityHidden(!hasRoom && shows)
-                if !hasRoom, shows { Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { show(false, hasRoom) }.transition(.opacity).accessibilityHidden(true) }
-                // Always there, so it only has to slide. Making it each time is what would make it stutter.
-                MenuView(store: store, session: session, place: .wide(isTight: hasRoom)) { show(false, hasRoom) } done: { if !hasRoom { show(false, hasRoom) } }
-                    .padding(.top, topRoom(screen.safeAreaInsets.top))
-                    .modifier(MenuPanel())
-                    // On a tall screen it is no longer than it would be on a wide one.
-                    .frame(width: width).frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
-                    .padding(MenuPanel.gap)
-                    .ignoresSafeArea(edges: [.vertical, .leading])
-                    .offset(x: shows ? 0 : -width - 60)
-                    .allowsHitTesting(shows).accessibilityHidden(!shows)
-                    // Out of a keyboard's reach too, once it has gone. Any sooner would show it fading as it leaves.
-                    .disabled(!shows && isSettled)
-                    .accessibilityAddTraits(!hasRoom && shows ? .isModal : [])
-                    .accessibilityAction(.escape) { if !hasRoom { show(false, hasRoom) } }
-                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { show(false, hasRoom) } })
-            }
-            .task(id: shows) {
-                isSettled = false
-                try? await Task.sleep(for: .seconds(0.5))
-                if !Task.isCancelled { isSettled = true }
+                Group {
+                    if !hasRoom { MenuShade(mover: mover, idle: now.menuX, hidden: -width - 60).onTapGesture(perform: hideMenuOver).allowsHitTesting(shows) }
+                    // Always there, so it only has to slide. Making it each time is what would make it stutter.
+                    MenuView(store: store, session: session, place: .wide(isTight: hasRoom)) { if shows { toggleMenu() } } done: { hideMenuOver() }
+                        .padding(.top, topRoom(screen.safeAreaInsets.top))
+                        .modifier(MenuPanel())
+                        // On a tall screen it is no longer than it would be on a wide one.
+                        .frame(width: width).frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
+                        .padding(MenuPanel.gap)
+                        .ignoresSafeArea(edges: [.vertical, .leading])
+                        .modifier(Moved(mover: mover, part: \.menuX, idle: now.menuX))
+                        .allowsHitTesting(shows).accessibilityHidden(!shows)
+                        // Out of a keyboard's reach too, once it has gone. Any sooner would show it fading as it leaves.
+                        .disabled(!shows && !mover.isMoving)
+                        .accessibilityAddTraits(!hasRoom && shows ? .isModal : [])
+                        .accessibilityAction(.escape) { hideMenuOver() }
+                        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60, shows { toggleMenu() } })
+                }
+                .zIndex(2)
             }
             // Turned, so it has a place of its own again.
             .onChange(of: hasRoom) { showsMenuOver = false }
+            // Back to the list once there is no email to fill the screen, so the next one opens beside it.
+            .onChange(of: isExpanded) { if !isExpanded { expands = false } }
         }
         .background(Color.opalBase)
         .onAppear { store.isBesideList = true }
+        .onDisappear { mover.stop() }
     }
 
-    private func show(_ shows: Bool, _ hasRoom: Bool) { withAnimation(Self.glide) { if hasRoom { showsMenu = shows } else { showsMenuOver = shows } } }
+    /// Sets everything sliding to where `change` puts it. With Reduce Motion it is there at once.
+    private func move(from now: Places, to: Places, _ change: () -> Void) {
+        mover.move(from: now, to: to, scale: displayScale, isInstant: reducesMotion)
+        change()
+    }
+
+    /// Where the list and the email are with a menu this wide beside them, or with the email filling the screen. `line` is
+    /// the width of the line between them.
+    static func places(in width: CGFloat, menu: CGFloat, fold: CGFloat?, isExpanded: Bool, line: CGFloat) -> Places {
+        let list = listWidth(in: width, menu: menu, fold: fold)
+        return Places(menuX: 0, listX: isExpanded ? -list : menu, listWidth: list, emailX: isExpanded ? line : menu + list + line)
+    }
+
     /// An iPad shows the time at the top. An open Duo leaves far more room there than the menu needs.
     private func topRoom(_ inset: CGFloat) -> CGFloat { min(max(inset - MenuPanel.gap - 8, 0), 20) }
 
@@ -161,24 +215,43 @@ struct WideLayout: View {
     /// the space at the top. On an iPad the time is above the list. A large iPhone on its side is short, with its bar at the top.
     static func menuButtonTop(inset: CGFloat, isPad: Bool, isShort: Bool) -> CGFloat { isPad || isShort ? inset + 4 : 27 }
 
-    /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
-    private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
-        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 225, fold.midX <= proxy.size.width - 240 {
-            return fold.midX
-        }
-        return min(340, max(260, proxy.size.width * 0.42))
+    /// Whether the menu fits beside a list and an email, without squeezing the email.
+    static func hasRoomForMenu(in width: CGFloat) -> Bool { width >= 820 }
+
+    /// Beside the menu, the list ends at the Duo's fold. Without the menu it stops a little sooner, so the email gets more of
+    /// the room. Where there is no fold, it takes a comfortable share of the space.
+    static func listWidth(in width: CGFloat, menu: CGFloat, fold: CGFloat?) -> CGFloat {
+        let room = width - menu
+        if let fold, fold - menu >= 225, fold <= width - 240 { return menu > 0 ? fold - menu : fold * 0.88 }
+        return min(340, max(260, room * 0.42))
     }
 
-    @ViewBuilder private var detail: some View {
+    /// Where an upright fold crosses the page.
+    private static func fold(in screen: GeometryProxy) -> CGFloat? {
+        screen.reservedRegions(kind: .division, options: .includeInactive).first.map(\.frame).flatMap { $0.height > $0.width ? $0.midX : nil }
+    }
+
+    @ViewBuilder private func detail(_ isExpanded: Bool, buttonTop: CGFloat?, topInset: CGFloat, hasSideDock: Bool, inset: CGFloat, slide: Moved, heldWidth: CGFloat?, toggleExpanded: @escaping () -> Void) -> some View {
         if store.isSelecting {
             ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
+                .padding(.leading, inset).modifier(slide)
                 .background(Color.opalBase)
-                .toolbar { ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: .topBarTrailing, isSelection: true) }
+                .toolbar { if !hasSideDock { ActionItems.forSelection(in: store, placement: .topBarTrailing) } }
         } else if let thread = store.openThread {
-            ThreadView(store: store, isWide: true).id(thread.id)
+            ThreadView(store: store, isWide: true, isExpanded: isExpanded, toggleExpanded: toggleExpanded, expandButtonTop: buttonTop, topInset: topInset, hasSideDock: hasSideDock, inset: inset, slide: slide, heldWidth: heldWidth).id(thread.id)
         } else {
-            EmptyScreen(title: "No email open", text: "Choose one from the list.").background(Color.opalBase)
+            EmptyScreen(title: "No email open", text: "Choose one from the list.").padding(.leading, inset).modifier(slide).background(Color.opalBase)
         }
+    }
+}
+
+/// Dims the page behind a menu that comes over it, by as much as the menu is in.
+private struct MenuShade: View {
+    let mover: Mover
+    let idle: CGFloat, hidden: CGFloat
+
+    var body: some View {
+        Color.black.opacity(0.4 * (1 - (mover.shown?.menuX ?? idle) / hidden)).ignoresSafeArea().accessibilityHidden(true)
     }
 }
 
@@ -238,18 +311,21 @@ private struct MenuPanel: ViewModifier {
                 ZStack {
                     if isDark { shape.fill(.ultraThinMaterial) } else { shape.fill(.regularMaterial) }
                     // Enough to read over anything, and still let a little of it through.
-                    shape.fill(Color.opalMenu.opacity(isDark ? 0.8 : 0.72))
+                    shape.fill(Color.opalMenu.opacity(isDark ? 0.9 : 0.72))
                     if isDark {
                         // Something for the glass to catch where there is nothing behind it.
-                        shape.fill(LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .center))
-                        shape.fill(RadialGradient(colors: [.opalButton.opacity(0.1), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 260))
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.03), .clear], startPoint: .topLeading, endPoint: .center))
+                        shape.fill(RadialGradient(colors: [.opalButton.opacity(0.24), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 300))
                         shape.fill(RadialGradient(colors: [.opalOrange.opacity(0.05), .clear], center: .topTrailing, startRadius: 0, endRadius: 200))
                     }
                 }
                 .shadow(color: .black.opacity(isDark ? 0.5 : 0.12), radius: isDark ? 24 : 20, y: isDark ? 10 : 8)
             }
             .overlay {
-                shape.stroke(LinearGradient(colors: isDark ? [.white.opacity(0.22), .white.opacity(0.07), .white.opacity(0.12)] : [.black.opacity(0.07), .black.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                // Cut out of a gradient, not drawn with one. A line drawn with a gradient is painted again in every frame that the
+                // menu moves, which was most of the work of sliding it.
+                LinearGradient(colors: isDark ? [.white.opacity(0.22), .white.opacity(0.07), .white.opacity(0.12)] : [.black.opacity(0.07), .black.opacity(0.1)], startPoint: .top, endPoint: .bottom)
+                    .mask { shape.stroke(lineWidth: 1) }
                     .allowsHitTesting(false)
             }
     }
