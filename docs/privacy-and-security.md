@@ -68,6 +68,10 @@ PDFs and other allowed kinds are drawn by Apple's Quick Look, outside Opal Mail'
 - **Forwarding**: the original's HTML is sent on as it was, so it can still have remote images that tell its sender when your recipient loads them. Opal Mail never displays that copy or loads anything from it: the write page shows only its words. Its files are held in memory, not written to disk. **Bcc** is never passed on.
 - **Safe reply and header handling**: `MailContact.parse(_:)` ignores addresses hidden inside display names or comments and flags malformed headers instead of guessing who to reply to. `Draft.encoded` strips line breaks from headers to prevent header injection, including the names, types and content IDs of forwarded files.
 
+## Apple's privacy manifest
+
+[PrivacyInfo.xcprivacy](../OpalMail/PrivacyInfo.xcprivacy) tells Apple that Opal Mail doesn't track you, that its developer collects no data, and that it uses `UserDefaults` only for its own settings. Update it if any of that changes.
+
 ## What Opal Mail never does
 
 - No ads, paid tier, upgrade prompts, analytics, crash reporting or AI features.
