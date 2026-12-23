@@ -283,11 +283,14 @@ private struct ListStatus: View {
 
 struct ToastView: View {
     let store: MailStore
+    /// Longer when it has to be heard first, and then found.
+    private var lasts: TimeInterval { UIAccessibility.isVoiceOverRunning ? 25 : 10 }
 
     var body: some View {
         if let toast = store.toast {
             HStack(spacing: 6) {
                 Text(toast.text).font(.subheadline)
+                if toast.undo != nil { Countdown(toast: toast, lasts: lasts).padding(.leading, 4) }
                 if let undo = toast.undo { Button("Undo") { store.dismissToast(toast.id); undo() }.fontWeight(.bold).tint(.opalOrangeText).frame(minWidth: 52, minHeight: 44) }
             }
             .padding(.leading, 18)
@@ -297,10 +300,36 @@ struct ToastView: View {
             .padding(.horizontal, 12)
             .task(id: toast.id) {
                 AccessibilityNotification.Announcement(toast.text).post()
-                // Longer when it has to be heard first, and then found.
-                try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 25 : 10))
+                try? await Task.sleep(for: .seconds(toast.timeLeft(of: lasts)))
                 if !Task.isCancelled { store.dismissToast(toast.id) }
             }
+        }
+    }
+}
+
+/// How long there is left to undo: the seconds, in a ring that empties. Both come from the clock, so they always agree.
+private struct Countdown: View {
+    let toast: Toast
+    let lasts: TimeInterval
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        Group {
+            // Without motion, it goes down a step each second.
+            if reducesMotion { TimelineView(.periodic(from: toast.began, by: 1)) { dial($0.date) } }
+            else { TimelineView(.animation(minimumInterval: 1 / 30)) { dial($0.date) } }
+        }
+        .frame(width: 26, height: 26)
+        // VoiceOver says what happened, and Undo is right beside this.
+        .accessibilityHidden(true)
+    }
+
+    private func dial(_ now: Date) -> some View {
+        let left = toast.timeLeft(of: lasts, at: now)
+        return ZStack {
+            Circle().stroke(Color.opalGrey.opacity(0.3), lineWidth: 2.5)
+            Circle().trim(from: 0, to: left / lasts).stroke(Color.opalOrange, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+            Text(Int(left.rounded(.up)), format: .number).font(.caption2.weight(.bold)).monospacedDigit().dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
     }
 }

@@ -5,6 +5,10 @@ struct Toast: Identifiable {
     let id = UUID()
     let text: String
     var undo: (@MainActor () -> Void)?
+    /// When it came up. Kept here, because opening an email or folding draws it again, and that mustn't start its time over.
+    fileprivate(set) var began = Date.now
+
+    func timeLeft(of lasts: TimeInterval, at now: Date = .now) -> TimeInterval { min(max(began.addingTimeInterval(lasts).timeIntervalSince(now), 0), lasts) }
 }
 
 /// The conversation on screen. It lives here, not in a view, so folding the Duo keeps your place.
@@ -1343,6 +1347,8 @@ final class MailStore {
     func dismissToast(_ id: UUID) {
         guard toast?.id == id else { return }
         toast = laterToast
+        // It has only been waiting until now.
+        toast?.began = .now
         toastOperation = nil
         laterToast = nil
     }

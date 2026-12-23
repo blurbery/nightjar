@@ -128,7 +128,7 @@ There is no permanent delete button. As noted in the **Bin** and **Spam** header
 
 ## Undo
 
-Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 10 seconds (25 with VoiceOver) with an **Undo** button.
+Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 10 seconds (25 with VoiceOver) with an **Undo** button. The ring beside it counts down the seconds left.
 
 Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answered yet or your connection dropped. Starring and sending an email do not have an Undo button.
 
