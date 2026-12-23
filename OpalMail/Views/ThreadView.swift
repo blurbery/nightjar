@@ -75,7 +75,8 @@ struct ThreadView: View {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             let newest = store.replyTarget
             ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar,
-                        replyAll: newest.flatMap { last in store.canReplyAll(to: last) ? { store.reply(to: last, all: true) } : nil })
+                        replyAll: newest.flatMap { last in store.canReplyAll(to: last) ? { store.reply(to: last, all: true) } : nil },
+                        forward: newest.flatMap { last in last.unfinished == nil ? { store.forward(last) } : nil })
             if let last = newest {
                 if isWide { ToolbarSpacer(.fixed, placement: .topBarTrailing) } else if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
                 ToolbarItem(placement: isWide ? .topBarTrailing : .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }

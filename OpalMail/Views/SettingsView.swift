@@ -123,7 +123,7 @@ private struct WritingSettings: View {
     let isFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        SettingsSection(title: "Writing", note: "Added to new emails and replies, where you can still change it. It's kept on this device and removed when you sign out.") {
+        SettingsSection(title: "Writing", note: "Added to new emails, replies and forwards, where you can still change it. It's kept on this device and removed when you sign out.") {
             Toggle("Signature", isOn: $settings.usesSignature)
             if settings.usesSignature {
                 TextField("Signature", text: $settings.signature, prompt: Text("Your signature").foregroundStyle(Color.opalGrey), axis: .vertical)

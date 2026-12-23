@@ -9,7 +9,9 @@ struct HTMLBody: Hashable, Sendable {
 
     init(_ html: String) {
         // These tags can contact a server, or redirect the page, without counting as loading an image.
-        cleaned = html.replacing(/<\/?(?:link|meta|base|iframe|object|embed)\b[^>]*>/.ignoresCase(), with: "")
+        let safe = html.replacing(/<\/?(?:link|meta|base|iframe|object|embed)\b[^>]*>/.ignoresCase(), with: "")
+        // The original is kept too, for forwarding, and this way the two can share memory.
+        cleaned = safe == html ? html : safe
         hasRemoteImages = html.firstMatch(of: /<(?:img|source)[^>]+srcset\s*=[^>]*(?:https?:)?\/\/|<(?:img|source)[^>]+src(?:set)?\s*=\s*["']?\s*(?:https?:)?\/\/|background\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//.ignoresCase()) != nil
         followsDarkMode = html.firstMatch(of: /<style|<[^>]+(?:bgcolor|color|background)(?:-color)?\s*[:=]/.ignoresCase()) == nil
     }

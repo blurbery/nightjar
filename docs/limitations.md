@@ -8,10 +8,9 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Offline mail storage**: emails are kept in memory only and are not saved to disk for offline reading. Offline label changes wait in memory while the app stays open, not across app restarts.
 - **Automatic drafts**: an email is saved as a draft only when you choose to. Several drafts can't be changed at once.
 - **Inline (`cid:`) images**: embedded `cid:` images inside HTML emails are not fetched or displayed.
-- **Forwarding**: only **Reply** and **Reply all** are supported.
 - **Undo send**: sending an email cannot be undone once tapped.
 - **Snooze and mute**: you can view Gmail's **Snoozed** folder, but you cannot snooze or mute a conversation from Opal Mail.
-- **Bcc and links**: you can't add **Bcc** to a new email, though one already on a draft is kept. Formatting can't include links or pictures within the text. Quoted reply text cannot be edited before sending.
+- **Bcc and links**: you can't add **Bcc** to a new email, though one already on a draft is kept. Formatting can't include links or pictures within the text. Quoted or forwarded text cannot be edited before sending.
 - **Removing or managing labels**: **More > Label as** can add an existing Gmail label, but cannot remove a label or create, rename or delete labels.
 - **Multiple accounts**: only one Google account can be signed in at a time.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
@@ -19,6 +18,7 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 
 ## Known limits
 
+- **Forwarding**: **Forward** passes on the same email that **Reply** answers, not an earlier one in the conversation. The write page shows the original's words, not its design. A forward can't be saved as a draft while its files are still downloading. Attached emails are passed on as `.eml` files.
 - **Attachments**: a file is downloaded again each time you open or save it, because no copy is kept. One download runs at a time, and asking for another file stops the first. ZIP files, contacts, calendar files, web pages and attached emails can be saved but not opened.
 - **iOS version**: requires iOS 27.1 or later.
 - **Unread badge cap**: unread counts request up to 99 messages per view, so larger totals appear as `99+`.

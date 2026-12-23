@@ -108,6 +108,8 @@ final class MailStore {
     var draftToDelete: MailThread?
     @ObservationIgnored private var fetchedAhead: [Date] = []
     @ObservationIgnored private var checkTask: Task<Void, Never>?
+    /// A long email being made ready to forward.
+    @ObservationIgnored private var forwardTask: Task<Void, Never>?
     /// Whether the app is on screen. Nothing is marked read while it isn't.
     @ObservationIgnored var isInFront = true {
         didSet { if isInFront, !oldValue { markShownAsRead() } }
@@ -934,6 +936,32 @@ final class MailStore {
     func reply(to message: MailMessage, all: Bool) {
         guard let openThread, reading?.isOutdated == false else { return }
         draft = .reply(to: message, subject: openThread.subject, threadID: openThread.id, ownAddress: address, all: all).signed(settings.signatureToAdd)
+    }
+
+    /// Starts a new conversation with this email's words, design and files in it.
+    func forward(_ message: MailMessage) {
+        guard let openThread, reading?.isOutdated == false, message.unfinished == nil else { return }
+        let subject = openThread.subject, isLong = (message.source?.utf8.count ?? 0) > 40_000
+        guard isLong else { return draft = .forward(message, subject: subject).signed(settings.signatureToAdd) }
+        guard forwardTask == nil else { return }
+        forwardTask = Task { [reading] in
+            let ready = await Draft.prepareForward(message, subject: subject)
+            forwardTask = nil
+            // Only if nothing else has been opened meanwhile.
+            guard !isStopped, draft == nil, !isShowingSettings, self.reading === reading else { return }
+            draft = ready.signed(settings.signatureToAdd)
+        }
+    }
+
+    var isPreparingForward: Bool { forwardTask != nil }
+
+    /// A file for the email being written.
+    func fetch(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        guard !isStopped else { throw MailError.signInExpired }
+        do { return try await service.attachment(file, of: messageID, progress: progress) } catch {
+            if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
+            throw error
+        }
     }
 
     func canReplyAll(to message: MailMessage) -> Bool {

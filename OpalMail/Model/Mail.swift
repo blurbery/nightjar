@@ -93,7 +93,13 @@ struct MailMessage: Identifiable, Hashable, Sendable {
     /// The text with its links found, ready to show.
     var linkedText: AttributedString?
     var html: HTMLBody?
+    /// The HTML exactly as it was sent, for forwarding it. Never shown: `html` is the safe version.
+    var source: String?
     var attachments: [MailAttachment] = []
+    /// Files that aren't listed with the email, such as pictures inside it that have no name.
+    var embedded: [MailAttachment] = []
+    /// This email's own subject. The conversation shows the first one's.
+    var subject: String?
     var messageID: String?
     var references: String?
     var isDraft = false

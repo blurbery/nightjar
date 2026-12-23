@@ -13,6 +13,8 @@ struct ActionItems: ToolbarContent {
     var isSelection = false
     /// Set for an open email that went to more than one person.
     var replyAll: (() -> Void)?
+    /// Nil while the open email is still loading.
+    var forward: (() -> Void)?
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: placement) {
@@ -26,6 +28,7 @@ struct ActionItems: ToolbarContent {
             if isSelection, let title = store.markReadTitle { Button(title, systemImage: "envelope.open") { withAnimation(.snappy) { store.markSelectedRead() } } } else { readButton }
             Menu("More", systemImage: "ellipsis") {
                 if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
+                if !isSelection { Button("Forward", systemImage: "arrowshape.turn.up.right") { forward?() }.disabled(forward == nil) }
                 let hasReceived = store.hasReceived(targets)
                 if hasReceived {
                     Menu("Move to", systemImage: "folder") {

@@ -228,6 +228,17 @@ struct SettingsTests {
         await store.settle()
     }
 
+    @Test func forwardsAreSignedAboveTheOriginal() async throws {
+        let store = await opened(ControlledService([thread("a", inbox)]), signing())
+        store.open(try #require(store.threads.first))
+        await store.settle()
+        let newest = try #require(store.replyTarget)
+        store.forward(newest)
+        let draft = try #require(store.draft)
+        #expect(draft.isForward && draft.body == "\n\nMe\n+44" && draft.quoted.hasPrefix("---------- Forwarded message"))
+        #expect(draft.fullBody.hasPrefix(draft.body) && !draft.hasChanges(since: draft))
+    }
+
     @Test func aSavedDraftIsNotSignedAgain() async throws {
         let saved = MailThread(id: "d", sender: "", subject: "", snippet: "", date: .now, messages: [MessageRef(id: "d0", labels: ["DRAFT"])], drafts: ["d0"])
         let store = await opened(ControlledService([saved]), signing(), .drafts)

@@ -14,6 +14,11 @@ struct Draft: Identifiable, Sendable {
     var files: [DraftFile] = []
     /// The email being answered, added below the reply when it is sent.
     var quoted = ""
+    var isForward = false
+    /// The email being forwarded, if it had a design to keep. `quoted` has its words either way.
+    var original: ForwardedHTML?
+    /// Its files, until they have been fetched.
+    var incoming: Incoming?
     /// Something to check before sending.
     var warning: String?
     /// It began with the person's signature.
@@ -48,6 +53,12 @@ struct Draft: Identifiable, Sendable {
         field.split(whereSeparator: { ",;\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
+    /// The formatted version of the whole email. Nil if plain text says it all.
+    var html: String? {
+        if let original { return original.page(after: rich ?? RichText(body)) }
+        return rich.map { RichText(paragraphs: $0.paragraphs + (quoted.isEmpty ? [] : RichText("\n" + quoted).paragraphs)).html }
+    }
+
     /// The finished email in the standard internet format. Gmail adds the sender and date.
     var encoded: String {
         var lines = from.map { ["From: \(Self.sender($0))"] } ?? []
@@ -62,22 +73,37 @@ struct Draft: Identifiable, Sendable {
         lines.append("MIME-Version: 1.0")
         func part(_ type: String, _ text: String) -> [String] { ["Content-Type: \(type); charset=utf-8", "Content-Transfer-Encoding: base64", "", Self.base64(Data(text.utf8))] }
         var text = part("text/plain", fullBody)
-        if let rich {
+        if let html {
             // Both, so an app that can't show formatting still has the words.
-            let choice = "opal-text-\(id.uuidString)", quote = quoted.isEmpty ? [] : RichText("\n" + quoted).paragraphs
+            let choice = "opal-text-\(id.uuidString)"
             text = ["Content-Type: multipart/alternative; boundary=\"\(choice)\"", "", "--\(choice)"] + text + ["--\(choice)"]
-                + part("text/html", RichText(paragraphs: rich.paragraphs + quote).html) + ["--\(choice)--"]
+                + part("text/html", html) + ["--\(choice)--"]
+        }
+        if let pictures = original?.pictures, !pictures.isEmpty {
+            // Kept with the design, under the names it knows them by.
+            let set = "opal-set-\(id.uuidString)"
+            text = ["Content-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"\(set)\"", "", "--\(set)"] + text + pictures.flatMap { file in
+                ["--\(set)", "Content-Type: \(Self.type(file))", "Content-ID: <\(Self.contentID(file.contentID ?? ""))>", "Content-Disposition: inline; \(Self.fileName(file.name))", "Content-Transfer-Encoding: base64", "", Self.base64(file.data)]
+            } + ["--\(set)--"]
         }
         guard !files.isEmpty else { return (lines + text).joined(separator: "\r\n") }
         let edge = "opal-\(id.uuidString)"
         lines += ["Content-Type: multipart/mixed; boundary=\"\(edge)\"", "", "--\(edge)"] + text
         for file in files {
-            lines += ["--\(edge)", "Content-Type: \(file.type)", "Content-Disposition: attachment; \(Self.fileName(file.name))", "Content-Transfer-Encoding: base64", "", Self.base64(file.data)]
+            lines += ["--\(edge)", "Content-Type: \(Self.type(file))", "Content-Disposition: attachment; \(Self.fileName(file.name))", "Content-Transfer-Encoding: base64", "", Self.base64(file.data)]
         }
         return (lines + ["--\(edge)--", ""]).joined(separator: "\r\n")
     }
 
     private static func base64(_ data: Data) -> String { data.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed]) }
+
+    /// A received file's type is whatever its sender wrote, so only a plain one goes in a header. An attached email can't
+    /// be sent encoded under its own type, and any other way could change it.
+    private static func type(_ file: DraftFile) -> String {
+        file.type.wholeMatch(of: /[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+/) != nil && !["message/", "multipart/"].contains(where: file.type.lowercased().hasPrefix) ? file.type : "application/octet-stream"
+    }
+
+    private static func contentID(_ id: String) -> String { oneLine(id).filter { $0.isASCII && !"<> ".contains($0) } }
 
     /// The name twice: simply for older apps, and in full for any language.
     private static func fileName(_ name: String) -> String {
@@ -171,17 +197,27 @@ extension Draft {
     init(_ message: GmailMessage, savedID: String, files: [DraftFile], fetched: [String: Data]) throws {
         guard let payload = message.payload, payload.hasWholeBody(fetched: fetched) else { throw MailError.badResponse }
         let to = MailContact.parse(message.header("To")), cc = MailContact.parse(message.header("Cc")), bcc = MailContact.parse(message.header("Bcc"))
-        let content = payload.content(fetched: fetched), formatted = content.html.flatMap { RichText(html: $0) }
+        let content = payload.content(fetched: fetched), forwarded = content.html.flatMap(ForwardedHTML.read).flatMap { found in content.text.map { found.rest(of: $0) != nil } ?? true ? found : nil }
+        let formatted = forwarded?.own ?? content.html.flatMap { RichText(html: $0) }
         self.init(to: Self.list(to.contacts), cc: Self.list(cc.contacts), bcc: Self.list(bcc.contacts), subject: message.header("Subject") ?? "")
         let text = content.text ?? content.html.flatMap(SimpleHTML.text).map { String($0.characters) } ?? ""
         body = text.replacing("\r\n", with: "\n").trimmingCharacters(in: .newlines)
-        if body.allSatisfy(\.isWhitespace), content.html != nil {
+        if let forwarded {
+            // Only your own words can be changed. The rest goes back where it was.
+            let names = ForwardedHTML.pictures(in: forwarded.original.html)
+            body = forwarded.own.plain
+            quoted = content.text.flatMap(forwarded.rest)?.replacing("\r\n", with: "\n") ?? forwarded.original.header + "\n\n" + HTMLText.plain(forwarded.original.html)
+            isForward = true
+            original = forwarded.original
+            original?.pictures = files.filter { ForwardedHTML.shows($0.contentID, type: $0.type, name: $0.name, in: names) }
+            self.files = files.filter { !ForwardedHTML.shows($0.contentID, type: $0.type, name: $0.name, in: names) }
+        } else if body.allSatisfy(\.isWhitespace), content.html != nil {
             guard let formatted else { throw MailError.draftUnreadable }
             body = formatted.plain
         }
         from = MailContact.list(message.header("From")).first
         savedMessageID = message.id
-        self.files = files
+        if forwarded == nil { self.files = files }
         self.savedID = savedID
         inReplyTo = message.header("In-Reply-To")
         references = message.header("References")

@@ -65,9 +65,12 @@ struct GmailPart: Decodable, Hashable, Sendable {
     /// The files to list with the email.
     var attachments: [MailAttachment] { filesOfDraft.enumerated().filter(\.element.isFile).map { $1.attachment(at: $0) } }
 
+    /// The rest, such as pictures that only its design refers to.
+    var embedded: [MailAttachment] { filesOfDraft.enumerated().filter { !$1.isFile }.map { $1.attachment(at: $0) } }
+
     private func attachment(at position: Int) -> MailAttachment {
         MailAttachment(name: (filename ?? "").isEmpty ? (type == "message/rfc822" ? "Attached email" : "Attachment") : filename ?? "", size: body?.size ?? 0,
-                       type: type.isEmpty ? "application/octet-stream" : type, position: position, attachmentID: body?.attachmentId, data: body?.data)
+                       type: type.isEmpty ? "application/octet-stream" : type, position: position, attachmentID: body?.attachmentId, data: body?.data, contentID: header("Content-ID"))
     }
 
     /// The message itself as plain text and, if it has any, HTML. `fetched` holds bodies that had to be asked for.
@@ -76,7 +79,8 @@ struct GmailPart: Decodable, Hashable, Sendable {
     }
 
     private static func join(_ segments: [(text: String?, html: String?)]) -> (text: String?, html: String?) {
-        let texts = segments.compactMap(\.text)
+        // A piece that is only HTML still has words, which the plain version would be missing.
+        let texts = segments.contains { $0.text != nil } ? segments.compactMap { $0.text ?? $0.html.map(HTMLText.plain) }.filter { !$0.isEmpty } : []
         let html = segments.contains { $0.html != nil } ? segments.map { $0.html ?? paragraph($0.text ?? "") }.joined() : nil
         return (texts.isEmpty ? nil : texts.joined(separator: "\n\n"), html)
     }
@@ -157,7 +161,8 @@ extension MailMessage {
         self.init(id: message.id, from: MailContact.list(message.header("From")).first ?? .unknown, to: to.contacts,
                   cc: cc.contacts, replyTo: replyTo.contacts, date: message.date,
                   snippet: (message.snippet ?? "").unescapingHTML, text: content?.text,
-                  linkedText: simple ?? (content?.html == nil ? content?.text.map(HTMLBody.linked) : nil), html: simple == nil ? content?.html.map(HTMLBody.init) : nil, attachments: message.payload?.attachments ?? [],
+                  linkedText: simple ?? (content?.html == nil ? content?.text.map(HTMLBody.linked) : nil), html: simple == nil ? content?.html.map(HTMLBody.init) : nil, source: content?.html,
+                  attachments: message.payload?.attachments ?? [], embedded: message.payload?.embedded ?? [], subject: message.header("Subject"),
                   messageID: message.header("Message-ID"), references: message.header("References"), isDraft: message.isDraft, labels: message.labelIds.map(Set.init),
                   unreadableReplyTo: replyTo.isComplete ? nil : message.header("Reply-To"), hasUnreadableRecipients: !to.isComplete || !cc.isComplete,
                   unfinished: (message.payload?.missingBodyIDs ?? []).allSatisfy { fetched[$0] != nil } ? nil : message)

@@ -5,6 +5,8 @@ actor SampleMailService: MailService {
     private var threads: [MailThread]
     private var bodies: [String: String] = [:]
     private var drafts: [String: Draft] = [:]
+    /// Emails you wrote here, sent or not.
+    private var written: [String: Draft] = [:]
     private let userLabels = [UserLabel(id: "L_home", name: "Home"), UserLabel(id: "L_travel", name: "Travel"), UserLabel(id: "L_work", name: "Work")]
 
     private static let rows: [(String, String, String, String, String)] = [
@@ -63,14 +65,21 @@ actor SampleMailService: MailService {
 
     func messages(in threadID: String) throws -> [MailMessage] {
         guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.badResponse }
+        if let draft = written[threadID] {
+            let page = draft.original == nil ? nil : draft.html
+            let files = draft.files.enumerated().map { MailAttachment(name: $1.name, size: $1.data.count, type: $1.type, position: $0, attachmentID: "sample") }
+            return [MailMessage(id: thread.id, from: MailContact(name: "You", address: address()), to: draft.recipients(draft.to).map { MailContact(name: $0, address: $0) }, date: thread.date, snippet: thread.snippet,
+                                text: bodies[threadID], linkedText: bodies[threadID].map(HTMLBody.linked), html: page.map(HTMLBody.init), source: page, attachments: files)]
+        }
         return [MailMessage(id: thread.id, from: MailContact(name: thread.sender, address: "hello@example.com"), to: [MailContact(name: "You", address: address())] + (thread.sender == "Maya Fernandes" ? [MailContact(name: "Sam", address: "sam@example.com")] : []),
                             date: thread.date, snippet: thread.snippet, text: bodies[threadID],
-                            linkedText: bodies[threadID].map(HTMLBody.linked), html: thread.sender == "Fern & Field" ? HTMLBody(Self.newsletter) : nil,
+                            linkedText: bodies[threadID].map(HTMLBody.linked), html: thread.sender == "Fern & Field" ? HTMLBody(Self.newsletter) : nil, source: thread.sender == "Fern & Field" ? Self.newsletter : nil,
                             attachments: SampleFiles.attachments(of: thread.sender))]
     }
 
     /// Takes a moment, so its progress can be seen.
     func attachment(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        if let files = written[messageID]?.files, files.indices.contains(file.position) { return files[file.position].data }
         guard let sender = threads.first(where: { $0.id == messageID })?.sender, let files = SampleFiles.all[sender], files.indices.contains(file.position) else { throw MailError.fileUnavailable }
         for step in 1...5 {
             try await Task.sleep(for: .milliseconds(100))
@@ -101,8 +110,13 @@ actor SampleMailService: MailService {
         var saved = draft
         let id = draft.savedID ?? draft.id.uuidString
         saved.savedID = id
-        saved.body = draft.fullBody
-        saved.quoted = ""
+        // As Gmail gives them back: a design is kept apart, and plain words become one text.
+        if draft.original == nil {
+            saved.body = draft.fullBody
+            saved.quoted = ""
+            saved.isForward = false
+        }
+        saved.incoming = nil
         saved.isSigned = false
         drafts[id] = saved
         add(draft, id: id, as: GmailLabel.draft)
@@ -118,11 +132,13 @@ actor SampleMailService: MailService {
     private func remove(_ id: String?) {
         guard let id else { return }
         drafts[id] = nil
+        written[id] = nil
         threads.removeAll { $0.id == id }
     }
 
     private func add(_ draft: Draft, id: String, as label: String) {
         bodies[id] = draft.fullBody
+        written[id] = draft
         threads.insert(MailThread(id: id, sender: "To: \(draft.to)", subject: draft.subject.isEmpty ? MailThread.noSubject : draft.subject, snippet: draft.body, date: .now,
                                   messages: [MessageRef(id: id, labels: [label])], drafts: label == GmailLabel.draft ? [id] : []), at: 0)
     }

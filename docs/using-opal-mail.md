@@ -39,7 +39,9 @@ To answer the newest email in an open conversation (in **Bin** or **Spam**, the 
 - Tap **Reply** to reply to the sender, or to the address they asked for replies at if that is different. If the newest message is your own, it goes to the people you sent it to.
 - Open **More** and tap **Reply all** when there is more than one person on the email.
 
-If a newer reply arrives in the conversation while it is open, Opal Mail loads it automatically and hides **Reply** until the new email finishes loading so you do not answer the wrong message.
+To pass the same email on to someone else, open **More** and tap **Forward**. See [Forwarding](#forwarding).
+
+If a newer reply arrives in the conversation while it is open, Opal Mail loads it automatically, hides **Reply** and turns off **Forward** until the new email finishes loading so you do not answer the wrong message.
 
 ## Attachments
 
@@ -126,7 +128,7 @@ Tap **Write an email** to open the composer.
 2. Add a **Subject** and write your email.
 3. Tap **Send**.
 
-If you have a [signature](#settings), it is already in new emails and replies, with an empty line above it to write on. Change or delete it there for that email only.
+If you have a [signature](#settings), it is already in new emails, replies and forwards, with an empty line above it to write on. Change or delete it there for that email only.
 
 A small bar sits above the keyboard:
 
@@ -136,6 +138,15 @@ A small bar sits above the keyboard:
 Photos are made smaller before they are sent, and lose the place they were taken and other camera details. Moving GIFs keep moving and lose any hidden details. Files you attach are sent exactly as they are. One email holds about 18 MB, because Gmail's limit is 25 MB and files grow on the way.
 
 When replying, the original email appears in a block below your text and is included when sent. An email that came only as a designed page, with no plain text, isn't quoted. If Opal Mail cannot safely read a sender's reply address or a recipient on a **Reply all**, it shows a warning at the top so you can check **To** and **Cc** before sending.
+
+### Forwarding
+
+**More > Forward** opens a new email with the original below your own words, under who it was from, when, its subject and who it went to. It starts a new conversation, and works on emails you sent as well. It is off until the original has loaded.
+
+- The original keeps its design, including the pictures inside it. You see its words here, and **Sent with its original design** below them. Remote images aren't loaded.
+- Its attachments come along, exactly as they were. They download while you write, and **Send** is off until they are ready. Tap the cross on one to leave it out.
+- If a file can't be downloaded, or doesn't fit in one email, Opal Mail says so. You can try again or leave it out, and it asks before sending or saving without it.
+- A saved forward keeps its design, pictures and files when you open it again from **Drafts**. If another app has changed it since, Opal Mail tells you when the design can't be kept.
 
 ### Drafts
 
@@ -191,7 +202,7 @@ Open the menu (or sidebar) and tap **Settings**, the gear beside your address. C
 - **Load images**: loading images can tell senders you opened their email. **Always** never applies to emails in **Spam** or **Bin**.
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
 - **After archiving or deleting** is for when the list and the open email are side by side, as on an open iPhone Duo and iPad. It also applies after moving an email or reporting spam. Otherwise you always go back to the list.
-- **Signature** is plain text, added to new emails and replies above the quoted email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Signing out removes it.
+- **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Signing out removes it.
 - **Privacy** says how your email is handled, and **About** shows the app's version.
 
 ## Your profile photo and signing out
