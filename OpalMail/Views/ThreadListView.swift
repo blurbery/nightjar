@@ -105,6 +105,9 @@ struct ThreadListView: View {
             }
         }
         .listStyle(.plain)
+        // Without this the list reaches under a closed Duo's dock, and iOS slides a row by the dock's width as well as the
+        // button's, which leaves a wide gap between them. The least there can be is enough to make it stop at the dock.
+        .padding(.horizontal, hasDock ? 0.5 : 0)
         .scrollContentBackground(.hidden)
         .background(Color.opalBase)
         // Only when a person has scrolled. The list also moves by itself when the view changes.

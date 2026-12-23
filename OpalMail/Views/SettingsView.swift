@@ -176,19 +176,21 @@ private struct ListSettings: View {
         SettingsSection {
             Picker("Appearance", selection: $settings.appearance) { ForEach(Appearance.allCases, id: \.self) { Text($0.title) } }
         }
-        SettingsSection(title: "Email list", note: "Swiping all the way across does what you choose here. Archive has Delete beside it. Bin, Spam and Drafts keep their own swipes.") {
+        SettingsSection(title: "Email list", note: "The first button is nearest the edge, and is what swiping all the way across does. Bin, Spam and Drafts keep their own swipes.") {
             Picker("Preview", selection: $settings.previewLines) {
                 Text("None").tag(0)
                 Text("1 line").tag(1)
                 Text("2 lines").tag(2)
             }
-            swipePicker("Swipe left", $settings.swipeLeft)
-            swipePicker("Swipe right", $settings.swipeRight)
+            swipePickers("Swipe left", $settings.swipeLeft)
+            swipePickers("Swipe right", $settings.swipeRight)
         }
     }
 
-    private func swipePicker(_ title: String, _ choice: Binding<SwipeAction>) -> some View {
-        Picker(title, selection: choice) { ForEach(SwipeAction.choices, id: \.self) { Text($0.title) } }
+    @ViewBuilder private func swipePickers(_ title: String, _ swipe: Binding<Swipe>) -> some View {
+        Picker(title, selection: swipe.first) { ForEach(SwipeAction.choices, id: \.self) { Text($0.title) } }
+        Picker("Second button", selection: swipe.second) { ForEach(SwipeAction.choices.filter { $0 != swipe.wrappedValue.first || $0 == .nothing }, id: \.self) { Text($0.title) } }
+            .accessibilityLabel("\(title), second button")
     }
 }
 

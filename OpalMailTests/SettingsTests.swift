@@ -27,7 +27,7 @@ struct SettingsTests {
     }
     private func expectUsual(_ settings: AppSettings) {
         #expect(settings.appearance == .device && settings.previewLines == 1)
-        #expect(settings.swipeLeft == .archive && settings.swipeRight == .read)
+        #expect(settings.swipeLeft == Swipe(first: .archive, second: .delete) && settings.swipeRight == Swipe(first: .read, second: .nothing))
         #expect(settings.images == .ask && settings.marksReadWhenOpened && settings.afterMoving == .next && settings.afterMovingAlone == .list && !settings.darkensEmails)
         #expect(!settings.allowsRules && !settings.usesSignature && settings.signature.isEmpty && settings.signatureToAdd == nil)
     }
@@ -44,8 +44,8 @@ struct SettingsTests {
             let settings = AppSettings(defaults: defaults)
             settings.appearance = .dark
             settings.previewLines = 0
-            settings.swipeLeft = .nothing
-            settings.swipeRight = .star
+            settings.swipeLeft = Swipe(first: .nothing, second: .nothing)
+            settings.swipeRight = Swipe(first: .star, second: .archive)
             settings.images = .always
             settings.marksReadWhenOpened = false
             settings.darkensEmails = true
@@ -59,13 +59,13 @@ struct SettingsTests {
             #expect(again.trustsImages(from: "shop@example.com") && !again.trustsImages(from: "shop@example.org"))
             // The address itself is never written.
             #expect(!defaults.dictionaryRepresentation().description.lowercased().contains("shop@example"))
-            #expect(again.appearance == .dark && again.previewLines == 0 && again.swipeLeft == .nothing && again.swipeRight == .star)
+            #expect(again.appearance == .dark && again.previewLines == 0 && again.swipeLeft == Swipe(first: .nothing, second: .nothing) && again.swipeRight == Swipe(first: .star, second: .archive))
             #expect(again.images == .always && !again.marksReadWhenOpened && again.darkensEmails && again.afterMoving == .list && again.afterMovingAlone == .next && again.signatureToAdd == "Me" && again.allowsRules)
         }
     }
 
     @Test func valuesItDoesNotKnowCountAsTheUsualOnes() throws {
-        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "darkensEmails", "afterMoving", "afterMovingAlone", "usesSignature", "signature", "allowsRules"].map { "settings." + $0 }
+        let keys = ["appearance", "previewLines", "swipeLeft", "swipeLeftSecond", "swipeRight", "swipeRightSecond", "images", "marksReadWhenOpened", "darkensEmails", "afterMoving", "afterMovingAlone", "usesSignature", "signature", "allowsRules", "trustedSenders"].map { "settings." + $0 }
         for bad in ["purple", 7, -1, Data([1]), ["x"]] as [Any] {
             try withDefaults { defaults in
                 // Any words at all are a good signature.
@@ -94,15 +94,38 @@ struct SettingsTests {
         #expect(Set(Mailbox.groups.joined()) == Set(Mailbox.main + Mailbox.folders) && Mailbox.groups.joined().count == Mailbox.main.count + Mailbox.folders.count)
         for box in Mailbox.main + Mailbox.folders where box != .drafts { #expect(settings.leftSwipe(in: box).first != .delete && settings.rightSwipe(in: box).first != .delete) }
         for (left, right) in [(SwipeAction.archive, SwipeAction.read), (.delete, .archive), (.nothing, .nothing), (.star, .delete)] {
-            settings.swipeLeft = left
-            settings.swipeRight = right
+            settings.swipeLeft = Swipe(first: left, second: .nothing)
+            settings.swipeRight = Swipe(first: right, second: .nothing)
             #expect(settings.leftSwipe(in: .bin) == [.restore] && settings.rightSwipe(in: .bin) == [.read])
             #expect(settings.leftSwipe(in: .spam) == [.restore, .delete] && settings.rightSwipe(in: .spam) == [.read])
             #expect(settings.leftSwipe(in: .drafts) == [.deleteDraft] && settings.rightSwipe(in: .drafts).isEmpty)
         }
         #expect(settings.leftSwipe(in: .allMail) == [.star] && settings.rightSwipe(in: .allMail) == [.delete])
-        settings.swipeLeft = .nothing
+        settings.swipeLeft = Swipe(first: .nothing, second: .nothing)
         #expect(settings.leftSwipe(in: .primary).isEmpty)
+        settings.swipeLeft = Swipe(first: .nothing, second: .star)
+        #expect(settings.leftSwipe(in: .primary) == [.star])
+    }
+
+    @Test func aSwipeNeverHasTheSameButtonTwice() {
+        var swipe = Swipe(first: .archive, second: .delete)
+        swipe.first = .delete
+        #expect(swipe.buttons == [.delete, .archive])
+        swipe.first = .star
+        #expect(swipe.buttons == [.star, .archive])
+        swipe.first = .nothing
+        #expect(swipe.buttons == [.archive])
+        #expect(Swipe(first: .read, second: .read).buttons == [.read])
+    }
+
+    /// There was one choice each way, and Archive always had Delete beside it.
+    @Test func swipesChosenInAnEarlierVersionStay() throws {
+        for (saved, buttons) in [("archive", [.archive, .delete]), ("delete", [.delete]), ("star", [.star]), ("nothing", [])] as [(String, [SwipeAction])] {
+            try withDefaults { defaults in
+                defaults.set(saved, forKey: "settings.swipeRight")
+                #expect(AppSettings(defaults: defaults).swipeRight.buttons == buttons)
+            }
+        }
     }
 
     // MARK: Reading
