@@ -77,3 +77,7 @@ Any change people can see must update the documentation in the same pull request
 - Adding, removing or renaming a button, menu item, folder or layout behaviour: update [Using Opal Mail](using-opal-mail.md) and, if a gap was closed or introduced, [Limitations](limitations.md).
 - Changing Google OAuth scopes, sign-in errors or build configuration: update [Set up Google sign-in](set-up-google.md) and [Privacy and security](privacy-and-security.md).
 - Adding or reorganising core types or source files: update [Architecture](architecture.md) and the source file map in [docs/README.md](README.md).
+
+## Licensing of contributions
+
+Opal Mail is licensed under [GPL-3.0-only](../LICENSE) with the [Apple distribution permission](../LICENSE-APPLE-EXCEPTION). Unless you say otherwise, anything you submit for inclusion is licensed on the same terms. Submit only work you have the right to license that way, and point out any code that came from somewhere else.
