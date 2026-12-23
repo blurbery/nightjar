@@ -18,7 +18,10 @@ struct SenderView: View {
                 Group {
                     Section { header }.listRowBackground(Color.clear).listRowInsets(.init())
                     Section { Button("New email", systemImage: "square.and.pencil") { store.composeToSender() } }
-                    if !store.isOwn(profile) { moving }
+                    if !store.isOwn(profile) {
+                        images
+                        moving
+                    }
                     Section { recent } header: { Text("Recent emails").foregroundStyle(Color.opalGrey) }
                 }
                 .listRowBackground(Color.opalCard)
@@ -57,6 +60,12 @@ struct SenderView: View {
             .accessibilityHint("Copies the address")
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var images: some View {
+        Section {
+            Toggle("Always load images", isOn: Binding { store.settings.trustsImages(from: profile.contact.address) } set: { store.settings.trustImages(from: profile.contact.address, $0) })
+        } footer: { Text("Turns on by itself when you load images in one of their emails. Never in Spam or Bin.").foregroundStyle(Color.opalGrey) }
     }
 
     /// A rule for what is still to come, and a move for what is already here, kept clearly apart.

@@ -1379,10 +1379,31 @@ final class MailStore {
 
     /// Whether an email's images load without asking. Never for one in Spam or Bin, even inside another conversation.
     func loadsImagesUnasked(in message: MailMessage) -> Bool {
-        guard settings.images == .always, !openScope.includesSpamAndBin else { return false }
         // Either can be the older one, so both have to agree, and there has to be at least one.
         let known = [confirmedLabels[message.id], message.labels].compactMap(\.self)
-        return !known.isEmpty && known.allSatisfy { $0.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash]) }
+        guard isOutsideSpamAndBin(known) else { return false }
+        if settings.trustsImages(from: message.from.address) { return true }
+        switch settings.images {
+        case .ask: return false
+        case .always: return true
+        case .important:
+            // As in Primary, but an email that has been archived since is still one that came there.
+            let elsewhere = GmailLabel.otherCategories.subtracting((tabs ?? [:]).filter(\.value).keys)
+            return known.allSatisfy { $0.contains(GmailLabel.important) || $0.isDisjoint(with: elsewhere) }
+        }
+    }
+
+    private func isOutsideSpamAndBin(_ known: [Set<String>]) -> Bool {
+        !openScope.includesSpamAndBin && !known.isEmpty && known.allSatisfy { $0.isDisjoint(with: [GmailLabel.spam, GmailLabel.trash]) }
+    }
+
+    /// Someone asked for this email's images. That is for its sender from now on, except in Spam or Bin, where it is only for
+    /// this one.
+    func loadImages(in message: MailMessage) {
+        reading?.imagesAllowed.insert(message.id)
+        guard isOutsideSpamAndBin([confirmedLabels[message.id], message.labels].compactMap(\.self)), MailContact.isAddress(message.from.address), !settings.trustsImages(from: message.from.address) else { return }
+        settings.trustImages(from: message.from.address)
+        if toast?.undo == nil { show(Toast(text: "Images from \(message.from.name) will load from now on")) }
     }
 
     // MARK: Messages in passing

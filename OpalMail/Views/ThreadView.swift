@@ -137,8 +137,8 @@ private struct MessageView: View {
                     if canDarken || !loadsImages && html.hasRemoteImages {
                         HStack {
                             if !loadsImages && html.hasRemoteImages {
-                                Button("Load images", systemImage: "photo") { reading.imagesAllowed.insert(message.id) }
-                                    .accessibilityHint("Images can tell the sender you opened this email")
+                                Button("Load images", systemImage: "photo") { store.loadImages(in: message) }
+                                    .accessibilityHint("Images can tell the sender you opened this email. The next ones from them load by themselves.")
                             }
                             if canDarken {
                                 Button(isDarkened ? "Original colours" : "Dark colours", systemImage: isDarkened ? "sun.max" : "moon") { reading.keepsColours.formSymmetricDifference([message.id]) }

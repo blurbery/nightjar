@@ -71,6 +71,7 @@ In an open email, tap the sender's circle. For the open email or one selected em
 
 - The full address is under the name. Check it if something seems odd, because anyone can write any name. Tap it to copy it.
 - **New email** opens the write page with their address filled in.
+- **Always load images** is on once you have loaded images in one of their emails. Turn it off to be asked again.
 - **Recent emails** shows up to 10 of the latest from that address, wherever they are except **Spam** and **Bin**. A blue dot means unread. Looking at them here doesn't mark them read. Tap one to close the profile and open its conversation.
 
 ### Moving a sender's emails
@@ -212,8 +213,10 @@ If your connection drops while sending, Opal Mail does not retry automatically a
 Remote images in HTML emails are blocked by default so senders cannot tell when you open a message.
 
 - When an email has remote images, a **Load images** button appears above it.
-- Tapping **Load images** loads HTTPS images for that message during this visit only. Closing the conversation or opening another one blocks them again.
-- To load them without asking, set **Load images** to **Always** in [Settings](#settings). Emails in **Spam** and **Bin** still wait for you to tap **Load images**.
+- Tapping **Load images** loads HTTPS images, and trusts that sender: images in their other emails, and the next ones they send, load by themselves. Trust is for one exact address in one account.
+- To change your mind, tap the sender's circle and turn off **Always load images**. **Forget trusted senders** in [Settings](#settings) does it for all of them at once.
+- To be asked less, set **Load images** in Settings to **Primary and Important**, or to **Always**.
+- Emails in **Spam** and **Bin** always wait for you to tap **Load images**. There it is only for that email, during that visit, and trusts nobody.
 - Links inside emails always open outside Opal Mail.
 
 For technical details, see [Privacy and security](privacy-and-security.md).
@@ -248,7 +251,7 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 | **Preview** | **None**, **1 line**, **2 lines** | **1 line** |
 | **Swipe left** | **Archive**, **Delete**, **Mark read or unread**, **Star**, **None** | **Archive** |
 | **Swipe right** | The same | **Mark read or unread** |
-| **Load images** | **Ask each time**, **Always** | **Ask each time** |
+| **Load images** | **Ask for each sender**, **Primary and Important**, **Always** | **Ask for each sender** |
 | **Mark as read when opened** | On or off | On |
 | **After archiving or deleting**: **Closed or iPhone** | **Next email**, **Back to the list** | **Back to the list** |
 | **After archiving or deleting**: **Open or iPad** | **Next email**, **Back to the list** | **Next email** |
@@ -261,11 +264,11 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 - **Appearance** covers the whole app. Emails that choose their own colours stay on white.
 - **Preview** is how much of each email the list shows under its subject. At the largest text sizes it shows one line more than you choose, unless you choose **None**.
 - **Swipe left** and **Swipe right**: swiping all the way across does what you choose. **Archive** has **Delete** beside it. If you choose **Delete**, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.
-- **Load images**: loading images can tell senders you opened their email. **Always** never applies to emails in **Spam** or **Bin**.
+- **Load images**: loading images can tell senders you opened their email. **Primary and Important** covers everything Gmail puts in Primary, even after you archive it, and anything it marks important. None of the choices apply to emails in **Spam** or **Bin**. **Forget trusted senders** shows once you have trusted someone. See [Images in emails](#images-in-emails).
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
 - **After archiving or deleting** also applies after moving an email or reporting spam.
 - **Dark emails**, under **Experimental**, is off until you turn it on. In dark mode it redraws emails designed on white on black instead. Photos, strong colours and anything over a picture stay as designed. Tap **Original colours** above an email to see it as it was sent, and **Dark colours** to go back.
-- **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Each account has its own, and signing out removes it. Your other settings are the same for every account, apart from whether sender rules are allowed.
+- **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Each account has its own, and signing out removes it. Your other settings are the same for every account, apart from the senders you trust with images and whether sender rules are allowed.
 - **Privacy** says how your email is handled, and **About** shows the app's version.
 
 ## More than one account
