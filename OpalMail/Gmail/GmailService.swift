@@ -9,8 +9,12 @@ struct GmailService: MailService {
     /// The first wait after Gmail asks for a pause. It doubles each time.
     var retryDelay: Duration = .seconds(1)
     private let summaries = SummaryCache()
+    /// For checking each of a sender's emails, and for conversations fetched ahead. Gmail allows 6,000 units a minute and
+    /// each email costs 20, so together they leave a third for what the person does meanwhile.
+    private let pace: Pace
 
-    init(auth: GoogleAuth, session: URLSession = .shared, retryDelay: Duration = .seconds(1)) {
+    init(auth: GoogleAuth, session: URLSession = .shared, retryDelay: Duration = .seconds(1), pace: Pace = Pace(200, in: .seconds(60))) {
+        self.pace = pace
         self.auth = auth
         self.session = session
         self.retryDelay = retryDelay
@@ -25,11 +29,36 @@ struct GmailService: MailService {
 
     /// Conversations already fetched. Gmail gives each a new history ID when it changes, so unchanged ones needn't be asked for again.
     private actor SummaryCache {
-        private var saved: [String: (historyID: String, thread: MailThread)] = [:]
+        private var saved: [String: (historyID: String, thread: MailThread)] = [:], order: [String] = []
         func thread(_ id: String, historyID: String?) -> MailThread? { saved[id].flatMap { $0.historyID == historyID ? $0.thread : nil } }
         func save(_ thread: MailThread, historyID: String?) {
-            if saved.count > 1000 { saved.removeAll() }
-            if let historyID { saved[thread.id] = (historyID, thread) }
+            guard let historyID else { return }
+            if saved.updateValue((historyID, thread), forKey: thread.id) == nil { order.append(thread.id) }
+            // The oldest go first, a few at a time. Forgetting them all would mean asking for every one again.
+            if order.count > 1000 {
+                for id in order.prefix(100) { saved[id] = nil }
+                order.removeFirst(100)
+            }
+        }
+        var count: Int { saved.count }
+    }
+
+    /// Spreads out a long run of requests, so it can't use up what Gmail allows in a minute and stop everything else.
+    actor Pace {
+        private let most: Int, window: Duration
+        private var used: [ContinuousClock.Instant] = []
+        init(_ most: Int, in window: Duration) { (self.most, self.window) = (most, window) }
+
+        /// `cost` is how many it counts as.
+        func wait(for cost: Int = 1) async throws {
+            let cost = min(cost, most)
+            while true {
+                try Task.checkCancellation()
+                let start = ContinuousClock.now - window
+                used.removeAll { $0 < start }
+                guard used.count + cost > most, let first = used.first else { return used += Array(repeating: .now, count: cost) }
+                try await Task.sleep(for: first - start + .milliseconds(5))
+            }
         }
     }
 
@@ -127,6 +156,12 @@ struct GmailService: MailService {
         (try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? []).map { MailMessage($0) }
     }
 
+    func messagesAhead(in threadID: String) async throws -> [MailMessage] {
+        // A whole conversation costs as much as six emails.
+        try await pace.wait(for: 6)
+        return try await messages(in: threadID)
+    }
+
     func finish(_ message: MailMessage) async throws -> MailMessage {
         guard let unfinished = message.unfinished else { return message }
         var fetched: [String: Data] = [:]
@@ -208,6 +243,7 @@ struct GmailService: MailService {
 
     /// Nil if it is from someone else, or has gone.
     private func labels(of id: String, ifFrom address: String) async throws -> Set<String>? {
+        try await pace.wait()
         do {
             let message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "From"), .init(name: "fields", value: "id,labelIds,payload/headers")])
             return Self.isFrom(address, message) ? Set(message.labelIds ?? []) : nil

@@ -76,11 +76,23 @@ struct GmailServiceTests {
     static let token = "{\"access_token\":\"fresh\",\"expires_in\":3600}"
     private static let photoToken = "{\"access_token\":\"fresh\",\"expires_in\":3600,\"scope\":\"\(GoogleConfig.scope) \(GoogleConfig.photoScope)\"}"
 
-    func service(token: String = Self.token, _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
+    func service(token: String = Self.token, pace: GmailService.Pace = .init(10_000, in: .seconds(60)), _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
         let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: token) : handler($0) }
-        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1))
+        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1), pace: pace)
     }
     private var gmailCalls: [FakeServer.Call] { FakeServer.calls.filter { $0.url.host() == "gmail.googleapis.com" } }
+
+    /// Fetching ahead and checking a sender's emails share one allowance, or together they could use up Gmail's.
+    @Test func backgroundWorkSharesOneAllowance() async throws {
+        let service = service(pace: .init(13, in: .milliseconds(400))) { call in
+            call.url.path().hasSuffix("/messages") ? .init(body: "{\"messages\":[{\"id\":\"a\"},{\"id\":\"b\"}]}") : .init(body: "{\"id\":\"t\"}")
+        }
+        let clock = ContinuousClock(), start = clock.now
+        for id in ["1", "2"] { _ = try await service.messagesAhead(in: id) }
+        _ = try? await service.messages(from: "sam@example.com", before: .now, inInbox: false, knowing: [])
+        // Twelve are used, so only one of the two emails can be checked before the first has passed.
+        #expect(clock.now - start >= .milliseconds(400))
+    }
 
     @Test func categoriesWithoutATabAreFound() async throws {
         let folded = try await service { call in
@@ -274,6 +286,18 @@ struct GmailServiceTests {
         let wanted: [String] = (0..<450).filter { $0 != 7 && $0 != 440 }.map { String($0) }
         #expect(found.map(\.id) == wanted)
         #expect(gmailCalls.filter { $0.url.path().hasSuffix("/messages") }.allSatisfy { $0.url.query()?.contains("labelIds=INBOX") == true })
+    }
+
+    /// Gmail stops everything for a while if too much is asked for at once.
+    @Test func checkingASendersEmailsIsSpreadOut() async throws {
+        let all = (0..<25).map { "{\"id\":\"\($0)\"}" }.joined(separator: ","), clock = ContinuousClock()
+        let gmail = service(pace: .init(10, in: .milliseconds(300))) { call in
+            call.url.path().hasSuffix("/messages") ? .init(body: "{\"messages\":[\(all)]}") : .init(body: "{\"id\":\"x\",\"labelIds\":[],\"payload\":{\"headers\":[{\"name\":\"From\",\"value\":\"a@example.com\"}]}}")
+        }
+        var found = 0
+        let time = try await clock.measure { found = try await gmail.messages(from: "a@example.com", before: .now, inInbox: false, knowing: []).count }
+        // Ten, ten more after a wait, then the rest.
+        #expect(found == 25 && time >= .milliseconds(600))
     }
 
     @Test func anEmailWithImagesIsUploadedOnce() async throws {

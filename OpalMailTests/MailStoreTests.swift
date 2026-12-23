@@ -365,30 +365,30 @@ struct MailStoreTests {
     @Test func fetchingAheadLeavesRoomForWhatYouAskFor() async throws {
         let names = (0..<100).map { "t\($0)" }
         let service = ControlledService(names.map { thread($0, inbox) })
-        let store = await opened(service), before = await service.reads
+        let store = await opened(service), before = await service.reads, most = MailStore.mostFetchedAhead
         for start in stride(from: 0, to: 96, by: 8) {
             let already = await service.reads
             store.prefetch(Array(names[start..<(start + 8)]))
-            if already - before < 60 { await eventually { await service.reads >= min(before + 60, already + 8) } }
+            if already - before < most { await eventually { await service.reads >= min(before + most, already + 8) } }
         }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(await service.reads - before == 60)
+        #expect(await service.reads - before == most)
     }
 
     @Test func replacingAFetchAheadNearTheLimitIsSafe() async throws {
-        let names = (0..<80).map { "t\($0)" }
+        let names = (0..<60).map { "t\($0)" }
         let service = ControlledService(names.map { thread($0, inbox) })
-        let store = await opened(service), before = await service.reads
-        for start in stride(from: 0, to: 56, by: 8) {
+        let store = await opened(service), before = await service.reads, most = MailStore.mostFetchedAhead
+        for start in stride(from: 0, to: 16, by: 8) {
             store.prefetch(Array(names[start..<(start + 8)]))
             await eventually { await service.reads == before + start + 8 }
         }
         // Each replaces the last while it is still waiting to start.
-        for start in 56..<76 { store.prefetch(Array(names[start..<(start + 4)])) }
+        for start in 16..<36 { store.prefetch(Array(names[start..<(start + 4)])) }
         try await Task.sleep(for: .milliseconds(400))
-        store.prefetch(Array(names[70..<78]))
+        store.prefetch(Array(names[40..<48]))
         try await Task.sleep(for: .milliseconds(400))
-        #expect(await service.reads - before == 60)
+        #expect(await service.reads - before == most)
     }
 
     @Test func markingUnreadWinsOverAConversationStillLoading() async throws {

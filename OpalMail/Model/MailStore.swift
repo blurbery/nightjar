@@ -851,7 +851,8 @@ final class MailStore {
 
     /// Fetches conversations before they are asked for, so opening one is instant. Never marks anything read.
     func prefetch(_ ids: [String]) {
-        guard !needsSignIn, waitingChanges == 0, mailbox != .drafts else { return }
+        // Moving everything from a sender needs most of what Gmail allows.
+        guard !needsSignIn, waitingChanges == 0, mailbox != .drafts, !operations.contains(where: \.isSenderMove) else { return }
         let candidates = ids.filter { id in
             guard let thread = threads.first(where: { $0.id == id }), !thread.messages.isEmpty else { return false }
             return readings[id]?.messages.map { Set($0.map(\.id)) != Set(confirmedMessageIDs(id)) } ?? true
@@ -867,20 +868,23 @@ final class MailStore {
                 var waiting = Array(wanted)[...]
                 for _ in 0..<3 {
                     guard !waiting.isEmpty, mayFetchAhead(), let id = waiting.popFirst() else { break }
-                    group.addTask { (id, (try? await service.messages(in: id)) ?? []) }
+                    group.addTask { (id, (try? await service.messagesAhead(in: id)) ?? []) }
                 }
                 while let (id, messages) = await group.next(), !Task.isCancelled {
                     keep(messages.filter { !$0.isDraft }, for: id)
-                    if !waiting.isEmpty, mayFetchAhead(), let next = waiting.popFirst() { group.addTask { (next, (try? await service.messages(in: next)) ?? []) } }
+                    if !waiting.isEmpty, mayFetchAhead(), let next = waiting.popFirst() { group.addTask { (next, (try? await service.messagesAhead(in: next)) ?? []) } }
                 }
             }
         }
     }
 
-    /// Gmail limits how much can be asked for each minute, and what you ask for yourself comes first.
+    /// Gmail allows 6,000 units a minute, and a whole conversation costs 120. This uses well under half, because what you
+    /// ask for yourself comes first.
+    static let mostFetchedAhead = 20
+
     private func mayFetchAhead() -> Bool {
         fetchedAhead.removeAll { $0 < .now - 60 }
-        guard !Task.isCancelled, fetchedAhead.count < 60 else { return false }
+        guard !Task.isCancelled, fetchedAhead.count < Self.mostFetchedAhead else { return false }
         fetchedAhead.append(.now)
         return true
     }
@@ -1150,6 +1154,8 @@ final class MailStore {
     private func findMoves(_ id: Int, from address: String, to box: Mailbox, pressed: Date) async throws {
         guard let change = box.move else { return }
         let known = change.add.union(change.remove).union([GmailLabel.inbox, GmailLabel.unread])
+        // Nothing should be fetched ahead meanwhile. This needs most of what Gmail allows.
+        prefetchTask?.cancel()
         let found = try await service.messages(from: address, before: pressed, inInbox: box.category != nil, knowing: known)
         guard !isStopped else { return }
         for message in found { confirmedLabels[message.id] = (confirmedLabels[message.id] ?? []).subtracting(known).union(message.labels.intersection(known)) }
