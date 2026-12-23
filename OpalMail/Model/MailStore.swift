@@ -472,7 +472,12 @@ final class MailStore {
             guard !Task.isCancelled else { return }
             let isHere = messages.contains { message in !message.isDraft && box.contains(MessageRef(id: message.id, labels: message.labels ?? []), folded: folded) }
             // Unless it was changed here again meanwhile.
-            if !isHere, moved[id]?.sortedAt == item.sortedAt { moved[id]?.sortedAt = nil }
+            guard !isHere, let known = moved[id], known.sortedAt == item.sortedAt, known.lastChange == item.lastChange else { continue }
+            guard ids(operations.flatMap(\.steps)).isDisjoint(with: known.thread.messages.map(\.id)) else { continue }
+            moved[id]?.sortedAt = nil
+            // What it had here no longer holds, or it would still be counted, and marked as read with the rest.
+            let labels = Dictionary(messages.map { ($0.id, $0.labels ?? []) }) { first, _ in first }
+            for message in known.thread.messages { confirmedLabels[message.id] = labels[message.id] ?? [] }
         }
     }
 
