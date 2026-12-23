@@ -126,6 +126,12 @@ actor ControlledService: MailService {
         if let failure { throw failure.error }
         return label
     }
+    private var broken: String?
+    func breakLookingUp(_ id: String) { broken = id }
+    func thread(_ id: String) throws -> MailThread? {
+        if id == broken { throw MailError.server(500) }
+        return threads.first { $0.id == id }
+    }
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage {
         // The reply is decided when asked, then delayed, as on a slow connection.
         let found = threads.filter { has(mailbox, $0) }, start = pageToken.flatMap(Int.init) ?? 0
@@ -1583,6 +1589,183 @@ struct MailStoreTests {
         store.markSelectedRead()
         await store.settle()
         #expect(await service.unread(in: .primary) == ["new0"])
+    }
+
+    /// The same when every email had loaded, where only a reply in a chosen conversation can be new.
+    @Test func selectAllLeavesAReplyThatCameLater() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
+        store.toggleSelection(try find("a", store))
+        store.toggleSelectAll()
+        await service.setThreads([thread("a", unread, unread), thread("b", unread)])
+        await store.refresh()
+        #expect(store.allSelected)
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["a1"])
+    }
+
+    /// Undo stands alone when you saw what it is for, and never when something went wrong.
+    @Test func undoHasWordsOnlyWhenTheyAreNeeded() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
+        store.archive([try find("a", store)])
+        #expect(store.toast?.isObvious == true && store.toast?.undo != nil)
+        await store.settle()
+        await service.setOffline(true)
+        store.archive([try find("b", store)])
+        await store.settle()
+        #expect(store.toast?.isObvious == false && store.toast?.text.hasPrefix("Can't reach Gmail") == true)
+        await service.setOffline(false)
+        await store.refresh()
+        await store.settle()
+        store.dismissToast(try #require(store.toast).id)
+        store.moveAll(from: MailContact(name: "A", address: "a@example.com"), to: .social)
+        #expect(store.toast?.isObvious == false)
+        await store.settle()
+    }
+
+    /// Finding every unread email can take a while. Until then it mustn't look as if nothing happened.
+    @Test func markingAllReadShowsAtOnce() async throws {
+        let service = ControlledService(["a", "b", "c"].map { thread($0, unread) })
+        await service.page(size: 2, error: nil)
+        let store = await opened(service)
+        await service.setOffline(true)
+        store.toggleSelection(try find("a", store))
+        store.toggleSelectAll()
+        store.markSelectedRead()
+        #expect(store.threads.filter(\.isUnread).isEmpty)
+        await store.settle()
+        #expect(store.waitingChanges == 1 && !store.threads.contains(where: \.isUnread))
+        await service.setOffline(false)
+        await store.refresh()
+        await store.settle()
+        #expect(await service.unread(in: .primary).isEmpty)
+        #expect(store.toast?.text == "3 marked as read")
+    }
+
+    /// Gmail's search can miss an email that has only just come, though it is there to see.
+    @Test func markingAllReadIncludesEmailsThatSearchMissed() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread, at: .now.addingTimeInterval(60))]), store = await opened(service)
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary).isEmpty)
+        store.toast?.undo?()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["a0", "b0"])
+    }
+
+    /// Read, or put in Bin, somewhere else since the list was loaded. Neither is this change's to make, or to undo.
+    @Test func markingAllReadLeavesWhatChangedElsewhere() async throws {
+        let service = ControlledService(["a", "b", "c"].map { thread($0, unread) }), store = await opened(service)
+        await service.setThreads([thread("a", inbox), thread("b", ["TRASH", "UNREAD"]), thread("c", unread)])
+        store.markAllRead()
+        await store.settle()
+        #expect(store.toast?.text == "1 marked as read")
+        #expect(await service.labels(of: "b0") == ["TRASH", "UNREAD"])
+        store.toast?.undo?()
+        await store.settle()
+        #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "c0") == unread)
+    }
+
+    /// Moved into Primary here, and then to Bin somewhere else, before Gmail's search had noticed either.
+    @Test func markingAllReadChecksWhatWasJustMovedIn() async throws {
+        let service = ControlledService([thread("s", ["INBOX", "CATEGORY_SOCIAL", "UNREAD"]), thread("a", unread)]), store = await opened(service, .social)
+        store.move([try find("s", store)], to: .primary)
+        await store.settle()
+        store.show(.primary)
+        await store.settle()
+        await service.setThreads([thread("s", ["TRASH", "UNREAD"]), thread("a", unread)])
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.labels(of: "s0") == ["TRASH", "UNREAD"])
+        #expect(await service.labels(of: "a0") == inbox)
+        // The list has caught up as well.
+        #expect(ids(store) == ["a"])
+    }
+
+    /// Many at once, before Gmail's search has noticed any of them.
+    @Test func markingAllReadIncludesManyJustMovedIn() async throws {
+        let service = ControlledService((0..<120).map { thread("s\($0)-", ["INBOX", "CATEGORY_SOCIAL", "UNREAD"]) })
+        await service.page(size: 200, error: nil)
+        let store = await opened(service, .social)
+        #expect(store.threads.count == 120)
+        await service.freezeSearch(true)
+        store.move(store.threads, to: .primary)
+        await store.settle()
+        store.show(.primary)
+        await store.settle()
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.unread(in: .allMail).isEmpty)
+    }
+
+    @Test func oneThatCannotBeLookedUpDoesNotStopTheRest() async throws {
+        let late = Date.now.addingTimeInterval(60), service = ControlledService([thread("a", unread, at: late), thread("b", unread, at: late), thread("c", unread)]), store = await opened(service)
+        await service.breakLookingUp("a")
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["a0"])
+        #expect(store.threads.filter(\.isUnread).map(\.id) == ["a"])
+    }
+
+    /// Dealt with on another device. They are left alone, and the list shows it.
+    @Test func markingAllReadCatchesUpWithManyReadElsewhere() async throws {
+        let all = (0..<40).map { "t\($0)-" }, service = ControlledService(all.map { thread($0, unread) }), store = await opened(service)
+        await service.setThreads(all.map { thread($0, inbox) } + [thread("z", unread)])
+        store.markAllRead()
+        await store.settle()
+        #expect(store.toast?.text == "1 marked as read" && store.threads.filter(\.isUnread).isEmpty)
+        store.toast?.undo?()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["z0"])
+    }
+
+    @Test func undoGetsItsWordsBackInAnotherView() async throws {
+        let service = ControlledService([thread("a", unread)]), store = await opened(service)
+        store.archive([try find("a", store)])
+        #expect(store.toast?.isObvious == true)
+        store.show(.social)
+        #expect(store.toast?.isObvious == false)
+        await store.settle()
+    }
+
+    /// Away from the list it was for, a lone Undo wouldn't say what it undoes.
+    @Test func markingAllReadSaysSoInAnotherView() async throws {
+        let service = ControlledService([thread("a", unread)]), store = await opened(service)
+        await service.changing.close()
+        store.markAllRead()
+        store.show(.social)
+        await service.changing.open()
+        await store.settle()
+        #expect(store.toast?.text == "1 marked as read" && store.toast?.isObvious == false)
+    }
+
+    /// A change can have to wait for a while, and new mail shouldn't have to wait with it.
+    @Test func newMailShowsWhileAChangeWaits() async throws {
+        let service = ControlledService([thread("a", unread)]), store = await opened(service)
+        for number in 1...3 { await service.failChange(number, with: .busy) }
+        store.setRead(true, store.threads)
+        await store.settle()
+        #expect(store.waitingChanges == 1)
+        await service.setThreads([thread("new", unread), thread("a", unread)])
+        store.checkForMail()
+        await store.settle()
+        #expect(store.threads.map(\.id) == ["new", "a"] && store.threads.filter(\.isUnread).map(\.id) == ["new"])
+    }
+
+    /// Gmail's limit passes by itself, however long it takes, so nothing is given up on because of it.
+    @Test func beingLimitedNeverLosesAChange() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
+        for number in 1...8 { await service.failChange(number, with: .busy) }
+        store.setRead(true, store.threads)
+        for _ in 0..<8 {
+            await store.settle()
+            #expect(store.waitingChanges == 1 && !store.threads.contains(where: \.isUnread))
+            await store.refresh()
+        }
+        await store.settle()
+        #expect(store.waitingChanges == 0)
+        #expect(await service.unread(in: .primary).isEmpty)
     }
 
     @Test func aSecondViewCanBeMarkedReadBeforeTheFirstFinishes() async throws {

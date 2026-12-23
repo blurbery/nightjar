@@ -61,6 +61,8 @@ struct LabelChange: Hashable, Sendable {
     var add: Set<String> = []
     var remove: Set<String> = []
 
+    static let read = LabelChange(remove: [GmailLabel.unread])
+
     /// Leaves out anything already true of these labels, so undo restores only what really changed.
     func effective(on labels: Set<String>) -> LabelChange { LabelChange(add: add.subtracting(labels), remove: remove.intersection(labels)) }
     func applied(to labels: Set<String>) -> Set<String> { labels.subtracting(remove).union(add) }

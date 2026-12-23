@@ -12,8 +12,11 @@ struct GmailService: MailService {
     /// For checking each of a sender's emails, or of those you sent, and for conversations fetched ahead. Gmail allows 6,000 units a minute and
     /// each email costs 20, so together they leave a third for what the person does meanwhile.
     private let pace: Pace
+    /// Everything this account asks for.
+    private let budget: Budget
 
-    init(auth: GoogleAuth, session: URLSession = .shared, retryDelay: Duration = .seconds(1), pace: Pace = Pace(200, in: .seconds(60))) {
+    init(auth: GoogleAuth, session: URLSession = .shared, retryDelay: Duration = .seconds(1), pace: Pace = Pace(200, in: .seconds(60)), budget: Budget = Budget()) {
+        self.budget = budget
         self.pace = pace
         self.auth = auth
         self.session = session
@@ -22,26 +25,156 @@ struct GmailService: MailService {
 
     private struct Profile: Decodable { let emailAddress: String }
     private struct LabelList: Decodable { struct Item: Decodable { let id: String, name: String, type: String? }; let labels: [Item]? }
-    private struct ThreadList: Decodable { struct Item: Decodable { let id: String, historyId: String? }; let threads: [Item]?, nextPageToken: String? }
+    private struct ThreadList: Decodable { struct Item: Decodable { let id: String }; let threads: [Item]?, nextPageToken: String? }
     private struct MatchList: Decodable { struct Item: Decodable { let id: String, threadId: String }; let messages: [Item]?, nextPageToken: String? }
     private struct MessageList: Decodable { struct Item: Decodable { let id: String }; let messages: [Item]?, nextPageToken: String? }
     private struct AttachmentBody: Decodable { let data: String? }
     private struct Modify: Encodable { let ids: [String], addLabelIds: [String], removeLabelIds: [String] }
 
-    /// Conversations already fetched. Gmail gives each a new history ID when it changes, so unchanged ones needn't be asked for again.
+    /// Conversations already fetched. Gmail's history says what has changed since, so the rest needn't be asked for again.
     private actor SummaryCache {
-        private var saved: [String: (historyID: String, thread: MailThread)] = [:], order: [String] = []
-        func thread(_ id: String, historyID: String?) -> MailThread? { saved[id].flatMap { $0.historyID == historyID ? $0.thread : nil } }
-        func save(_ thread: MailThread, historyID: String?) {
-            guard let historyID else { return }
-            if saved.updateValue((historyID, thread), forKey: thread.id) == nil { order.append(thread.id) }
+        private var saved: [String: MailThread] = [:], order: [String] = []
+        /// The point in Gmail's history that everything saved is up to date with. Nil until it is known.
+        private(set) var point: String?
+        /// Goes up with every change, to spot a conversation that was asked for before one and arrived after it.
+        private(set) var version = 0
+        /// What was asked for here lately, or is on its way. Gmail's history can be a little behind, or have a newer change from somewhere else.
+        private var recent: [String: (change: LabelChange, at: ContinuousClock.Instant)] = [:]
+        private var writing: Set<String> = []
+        /// What `recent` had for those being written, to go back to if Gmail refuses.
+        private var before: [String: (change: LabelChange, at: ContinuousClock.Instant)] = [:]
+        /// Messages whose history disagreed with a change on its way, so its answer says nothing about how they are now.
+        private var disturbed: Set<String> = []
+
+        /// Nil too if it lacks any of these emails, which Gmail has just said are in it.
+        func thread(_ id: String, having emails: Set<String>) -> MailThread? {
+            saved[id].flatMap { emails.subtracting($0.drafts).isSubset(of: $0.messages.map(\.id)) ? $0 : nil }
+        }
+
+        func save(_ thread: MailThread, askedAt version: Int) {
+            guard version == self.version, point != nil else { return }
+            if saved.updateValue(thread, forKey: thread.id) == nil { order.append(thread.id) }
             // The oldest go first, a few at a time. Forgetting them all would mean asking for every one again.
-            if order.count > 1000 {
-                for id in order.prefix(100) { saved[id] = nil }
-                order.removeFirst(100)
+            // More than anyone scrolls through, because going through a longer list than this would never find one that is still here.
+            if order.count > 5000 {
+                for id in order.prefix(500) { saved[id] = nil }
+                order.removeFirst(500)
             }
         }
-        var count: Int { saved.count }
+
+        /// Starts again from a new point, because what happened before it isn't known.
+        func restart(at point: String?, insteadOf old: String?) {
+            guard self.point == old else { return }
+            (saved, order, self.point) = ([:], [], point)
+            version += 1
+        }
+
+        /// Takes in everything that has happened since `start`. Returns false if something else has moved on from there meanwhile.
+        func update(with changes: [History.Change], from start: String, to point: String) -> Bool {
+            guard self.point == start else { return false }
+            self.point = point
+            guard !changes.isEmpty else { return true }
+            version += 1
+            recent = recent.filter { writing.contains($0.key) || .now - $0.value.at < .seconds(120) }
+            // Only how each message ended up matters, so something done and undone needn't be asked for again.
+            var results: [String: (thread: String, change: LabelChange)] = [:], renewed: Set<String> = []
+            for change in changes {
+                renewed.formUnion(((change.messagesAdded ?? []) + (change.messagesDeleted ?? [])).map(\.message.threadId))
+                for (items, isAdded) in [(change.labelsAdded, true), (change.labelsRemoved, false)] {
+                    for item in items ?? [] {
+                        let labels = Set(item.labelIds ?? [])
+                        var result = results[item.message.id]?.change ?? LabelChange()
+                        result = LabelChange(add: isAdded ? result.add.union(labels) : result.add.subtracting(labels), remove: isAdded ? result.remove.subtracting(labels) : result.remove.union(labels))
+                        results[item.message.id] = (item.message.threadId, result)
+                    }
+                }
+            }
+            for (id, result) in results {
+                if let own = recent[id]?.change, !own.add.isDisjoint(with: result.change.remove) || !own.remove.isDisjoint(with: result.change.add) {
+                    // Which of the two came last isn't known.
+                    if writing.contains(id) { disturbed.insert(id) }
+                    renewed.insert(result.thread)
+                } else { _ = saved[result.thread]?.apply([LabelEdit(messageIDs: [id], change: result.change)]) }
+            }
+            forget(renewed)
+            return true
+        }
+
+        /// A change made here is about to be sent.
+        func willChange(_ messageIDs: Set<String>, _ change: LabelChange) {
+            writing = messageIDs
+            disturbed = []
+            before = recent.filter { messageIDs.contains($0.key) }
+            for id in messageIDs {
+                // The last thing asked for each label, because a star says nothing about whether it was read.
+                let known = recent[id]?.change ?? LabelChange()
+                recent[id] = (LabelChange(add: known.add.subtracting(change.remove).union(change.add), remove: known.remove.subtracting(change.add).union(change.remove)), .now)
+            }
+        }
+
+        enum Outcome { case done, refused, unknown }
+        func didChange(_ messageIDs: Set<String>, _ change: LabelChange, _ outcome: Outcome) {
+            writing = []
+            // Nothing happened, so everything saved is still right.
+            if outcome == .refused { return messageIDs.forEach { recent[$0] = before[$0] } }
+            version += 1
+            for id in messageIDs { recent[id]?.at = .now }
+            let unsure = outcome == .unknown ? messageIDs : disturbed
+            forget(Set(saved.values.filter { !unsure.isEmpty && $0.messages.contains { unsure.contains($0.id) } }.map(\.id)))
+            for id in saved.filter({ $0.value.messages.contains { messageIDs.contains($0.id) } }).keys { _ = saved[id]?.apply([LabelEdit(messageIDs: messageIDs, change: change)]) }
+        }
+
+        private func forget(_ threads: Set<String>) {
+            let gone = threads.filter { saved.removeValue(forKey: $0) != nil }
+            if !gone.isEmpty { order.removeAll(where: gone.contains) }
+        }
+    }
+
+    /// What has happened in the account, oldest first.
+    private struct History: Decodable {
+        struct Message: Decodable { let id: String, threadId: String }
+        struct Item: Decodable { let message: Message, labelIds: [String]? }
+        struct Change: Decodable { let messagesAdded: [Item]?, messagesDeleted: [Item]?, labelsAdded: [Item]?, labelsRemoved: [Item]? }
+        let history: [Change]?, historyId: String?, nextPageToken: String?
+    }
+
+    /// Brings the conversations already fetched up to date. It costs 2 of Gmail's units however many there are, and fetching each one again would cost 40.
+    ///
+    /// Returns what went wrong, if it did, so a list that loaded isn't lost over it.
+    private func updateSummaries() async throws -> MailError? {
+        do { try await followHistory() } catch let error as MailError where !error.needsSignIn { return error }
+        return nil
+    }
+
+    /// For when that went wrong. The list has loaded since, so it may well work now.
+    private func recoverSummaries() async throws {
+        // With nothing fetched yet there is nothing to save, and mail comes first.
+        guard let point = await summaries.point, let error = try await updateSummaries() else { return }
+        // Asking for everything again is the last thing to do then, and what is on screen can stay.
+        if error == .busy || error == .offline { throw error }
+        // This only saves asking. Without it, every conversation is asked for instead of guessing.
+        await summaries.restart(at: nil, insteadOf: point)
+    }
+
+    private func followHistory() async throws {
+        struct Now: Decodable { let historyId: String? }
+        while true {
+            guard let start = await summaries.point else { return await summaries.restart(at: try await get(Now.self, "profile", isPatient: false).historyId, insteadOf: nil) }
+            var changes: [History.Change] = [], latest: String?, token: String?, pages = 0
+            do {
+                repeat {
+                    let reply = try await get(History.self, "history", [.init(name: "startHistoryId", value: start), .init(name: "maxResults", value: "500")] + (token.map { [.init(name: "pageToken", value: $0)] } ?? []), isPatient: false)
+                    changes += reply.history ?? []
+                    (latest, token, pages) = (reply.historyId, reply.nextPageToken, pages + 1)
+                } while token != nil && pages < 10
+            // Gmail remembers changes for about a week.
+            } catch MailError.server(404) { latest = nil }
+            guard token == nil, let latest else {
+                await summaries.restart(at: nil, insteadOf: start)
+                continue
+            }
+            if await summaries.update(with: changes, from: start, to: latest) { return }
+        }
     }
 
     /// Spreads out a long run of requests, so it can't use up what Gmail allows in a minute and stop everything else.
@@ -59,6 +192,54 @@ struct GmailService: MailService {
                 used.removeAll { $0 < start }
                 guard used.count + cost > most, let first = used.first else { return used += Array(repeating: .now, count: cost) }
                 try await Task.sleep(for: first - start + .milliseconds(5))
+            }
+        }
+    }
+
+    /// Counts what is used of the 6,000 units Gmail allows in a minute. What can wait does so before they run out, so there
+    /// are always some left for what the person does, and Gmail doesn't start refusing everything.
+    actor Budget {
+        /// How much of it may be gone before each kind of request waits. Nothing the person is waiting to have done ever does.
+        static let first = 5500, lists = 5000, checks = 4000, ahead = 3000
+        private let window: Duration
+        private var used: [(at: ContinuousClock.Instant, units: Int)] = [], total = 0
+        private var pausedUntil: ContinuousClock.Instant = .now
+        init(window: Duration = .seconds(60)) { self.window = window }
+
+        func spend(_ units: Int, below most: Int?) async throws {
+            while true {
+                try Task.checkCancellation()
+                let now = ContinuousClock.now, gone = used.prefix { $0.at < now - window }
+                total -= gone.reduce(0) { $0 + $1.units }
+                used.removeFirst(gone.count)
+                var wait = Duration.zero
+                if let most {
+                    if total + units > most, let first = used.first { wait = first.at + window - now + .milliseconds(5) }
+                    wait = max(wait, pausedUntil - now)
+                }
+                if wait <= .zero {
+                    used.append((now, units))
+                    return total += units
+                }
+                try await Task.sleep(for: wait)
+            }
+        }
+
+        /// Gmail has had enough all the same, such as from another app on this account.
+        func pause() { pausedUntil = max(pausedUntil, .now + window / 6) }
+
+        /// What Gmail counts a request as.
+        static func cost(_ path: String, _ query: [URLQueryItem]) -> Int {
+            let isWhole = query.contains { $0.name == "format" && $0.value == "full" }, parts = path.split(separator: "/")
+            switch (parts.first, parts.count) {
+            case ("threads", 1): return 10
+            case ("threads", _): return isWhole ? 120 : 40
+            case ("messages", 1): return 5
+            case ("messages", _): return parts.last == "batchModify" ? 50 : parts.last == "send" ? 100 : isWhole ? 60 : 20
+            case ("history", _): return 2
+            case ("drafts", _) where isWhole: return 60
+            case ("profile", _), ("labels", 1): return 1
+            default: return parts.last == "send" ? 100 : 20
             }
         }
     }
@@ -153,14 +334,16 @@ struct GmailService: MailService {
     private static func query(from address: String) -> String { "from:\"\(address)\" -in:drafts -in:chats" }
     private static func isFrom(_ address: String, _ message: GmailMessage) -> Bool { MailContact.list(message.header("From")).contains { $0.isAt(address) } }
 
-    func messages(in threadID: String) async throws -> [MailMessage] {
-        (try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")]).messages ?? []).map { MailMessage($0) }
+    func messages(in threadID: String) async throws -> [MailMessage] { try await messages(in: threadID, below: nil) }
+
+    private func messages(in threadID: String, below most: Int?) async throws -> [MailMessage] {
+        (try await get(GmailThread.self, "threads/\(threadID)", [.init(name: "format", value: "full")], below: most).messages ?? []).map { MailMessage($0) }
     }
 
     func messagesAhead(in threadID: String) async throws -> [MailMessage] {
         // A whole conversation costs as much as six emails.
         try await pace.wait(for: 6)
-        return try await messages(in: threadID)
+        return try await messages(in: threadID, below: Budget.ahead)
     }
 
     func finish(_ message: MailMessage) async throws -> MailMessage {
@@ -241,7 +424,7 @@ struct GmailService: MailService {
         // Shares its allowance with moving a sender's emails, so the two together still leave room for everything else.
         try await pace.wait()
         do {
-            let names = ["To", "Cc", "Bcc"], message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "fields", value: "id,internalDate,payload/headers")] + names.map { .init(name: "metadataHeaders", value: $0) })
+            let names = ["To", "Cc", "Bcc"], message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "fields", value: "id,internalDate,payload/headers")] + names.map { .init(name: "metadataHeaders", value: $0) }, below: Budget.checks)
             return SentEmail(people: names.flatMap { MailContact.list(message.header($0)) }, date: message.date)
         } catch MailError.server(404) { return nil }
     }
@@ -271,7 +454,7 @@ struct GmailService: MailService {
     private func labels(of id: String, ifFrom address: String) async throws -> Set<String>? {
         try await pace.wait()
         do {
-            let message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "From"), .init(name: "fields", value: "id,labelIds,payload/headers")])
+            let message = try await get(GmailMessage.self, "messages/\(id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "From"), .init(name: "fields", value: "id,labelIds,payload/headers")], below: Budget.checks)
             return Self.isFrom(address, message) ? Set(message.labelIds ?? []) : nil
         } catch MailError.server(404) { return nil }
     }
@@ -316,7 +499,13 @@ struct GmailService: MailService {
 
     func modify(messageIDs: [String], change: LabelChange) async throws {
         let body = try JSONEncoder().encode(Modify(ids: messageIDs, addLabelIds: change.add.sorted(), removeLabelIds: change.remove.sorted()))
-        _ = try await request("messages/batchModify", method: "POST", body: body)
+        let ids = Set(messageIDs)
+        await summaries.willChange(ids, change)
+        do { _ = try await request("messages/batchModify", method: "POST", body: body) } catch {
+            await summaries.didChange(ids, change, (error as? MailError)?.mayHaveWorked == false ? .refused : .unknown)
+            throw error
+        }
+        await summaries.didChange(ids, change, .done)
     }
 
     func send(_ draft: Draft) async throws {
@@ -408,12 +597,16 @@ struct GmailService: MailService {
     }
 
     private func page(_ filter: [URLQueryItem], pageToken: String?, soFar: (@Sendable ([MailThread]) async -> Void)? = nil) async throws -> ThreadPage {
+        // Both before any conversation is fetched, so each is at least as new as the history says.
+        async let problem = updateSummaries()
         let (found, next) = try await conversations(filter, pageToken: pageToken)
+        if try await problem != nil { try await recoverSummaries() }
+        let most = pageToken == nil ? Budget.first : Budget.lists
         var loaded: [String: MailThread] = [:], finished: Set<String> = [], ready = 0
         // A few at a time, to stay well inside Gmail's per-minute limit.
         try await withThrowingTaskGroup(of: (String, MailThread?).self) { group in
             var waiting = found.makeIterator()
-            func addNext() { if let item = waiting.next() { group.addTask { (item.id, try await summary(item)) } } }
+            func addNext() { if let item = waiting.next() { group.addTask { (item.id, try await summary(item.id, having: item.emails, below: most)) } } }
             for _ in 0..<6 { addNext() }
             while let (id, thread) = try await group.next() {
                 loaded[id] = thread
@@ -428,47 +621,48 @@ struct GmailService: MailService {
         return ThreadPage(threads: found.compactMap { loaded[$0.id] }, nextPageToken: next)
     }
 
-    /// The conversations on a page, those with the newest email first.
+    /// The conversations on a page, those with the newest email first, and which of their emails Gmail said match.
     ///
     /// Gmail does that by itself for a label. With a search, which Primary is too, it goes by the oldest email that matches,
-    /// so a new reply in an old conversation could be pages down. Emails do come newest first, so those are asked for
-    /// instead. The conversations are still asked for as well, only to know which haven't changed since they were fetched.
-    private func conversations(_ filter: [URLQueryItem], pageToken: String?) async throws -> (found: [ThreadList.Item], next: String?) {
-        func ask(_ size: Int, _ token: String?) -> [URLQueryItem] { filter + [.init(name: "maxResults", value: String(size))] + (token.map { [.init(name: "pageToken", value: $0)] } ?? []) }
+    /// so a new reply in an old conversation could be pages down. Emails do come newest first, so those are asked for instead.
+    private func conversations(_ filter: [URLQueryItem], pageToken: String?) async throws -> (found: [(id: String, emails: Set<String>)], next: String?) {
+        func ask(_ size: Int) -> [URLQueryItem] { filter + [.init(name: "maxResults", value: String(size))] + (pageToken.map { [.init(name: "pageToken", value: $0)] } ?? []) }
         guard filter.contains(where: { $0.name == "q" }) else {
-            let list = try await get(ThreadList.self, "threads", ask(Self.pageSize, pageToken))
-            return (list.threads ?? [], list.nextPageToken)
+            let list = try await get(ThreadList.self, "threads", ask(Self.pageSize))
+            return ((list.threads ?? []).map { ($0.id, []) }, list.nextPageToken)
         }
-        // Each list has a place of its own to carry on from. The second is empty once there are no more conversations.
-        let tokens = pageToken?.split(separator: " ", omittingEmptySubsequences: false).map(String.init), threadToken = tokens?.last
-        async let known = threadToken == "" ? nil : try? get(ThreadList.self, "threads", ask(50, threadToken))
-        let emails = try await get(MatchList.self, "messages", ask(40, tokens?.first)), threads = await known
-        let histories = Dictionary((threads?.threads ?? []).map { ($0.id, $0.historyId) }) { first, _ in first }
+        let list = try await get(MatchList.self, "messages", ask(40)), emails = Dictionary(grouping: list.messages ?? [], by: \.threadId)
         var seen: Set<String> = []
-        let found = (emails.messages ?? []).filter { seen.insert($0.threadId).inserted }.map { ThreadList.Item(id: $0.threadId, historyId: histories[$0.threadId] ?? nil) }
-        return (found, emails.nextPageToken.map { "\($0) \(threads?.nextPageToken ?? "")" })
+        return ((list.messages ?? []).filter { seen.insert($0.threadId).inserted }.map { ($0.threadId, Set((emails[$0.threadId] ?? []).map(\.id))) }, list.nextPageToken)
     }
 
-    private func summary(_ item: ThreadList.Item) async throws -> MailThread? {
-        if let saved = await summaries.thread(item.id, historyID: item.historyId) { return saved }
+    private func summary(_ id: String, having emails: Set<String>, below most: Int) async throws -> MailThread? {
+        if let saved = await summaries.thread(id, having: emails) { return saved }
+        let version = await summaries.version
         do {
-            guard let thread = MailThread(try await metadata(item.id)) else { return nil }
-            await summaries.save(thread, historyID: item.historyId)
+            guard let thread = MailThread(try await metadata(id, below: most)) else { return nil }
+            await summaries.save(thread, askedAt: version)
             return thread
         } catch MailError.server(404) { return nil }
     }
 
     func thread(_ id: String) async throws -> MailThread? {
-        do { return MailThread(try await metadata(id)) } catch MailError.server(404) { return nil }
+        let version = await summaries.version
+        do {
+            guard let thread = MailThread(try await metadata(id)) else { return nil }
+            // As new as can be, so the list shows the same.
+            await summaries.save(thread, askedAt: version)
+            return thread
+        } catch MailError.server(404) { return nil }
     }
 
     /// A conversation without its contents.
-    private func metadata(_ id: String) async throws -> GmailThread {
-        try await get(GmailThread.self, "threads/\(id)", [.init(name: "format", value: "metadata")] + ["From", "To", "Subject", "Date"].map { .init(name: "metadataHeaders", value: $0) })
+    private func metadata(_ id: String, below most: Int? = nil) async throws -> GmailThread {
+        try await get(GmailThread.self, "threads/\(id)", [.init(name: "format", value: "metadata")] + ["From", "To", "Subject", "Date"].map { .init(name: "metadataHeaders", value: $0) }, below: most)
     }
 
-    private func get<T: Decodable>(_ type: T.Type, _ path: String, _ query: [URLQueryItem] = []) async throws -> T {
-        let data = try await request(path, query: query)
+    private func get<T: Decodable>(_ type: T.Type, _ path: String, _ query: [URLQueryItem] = [], isPatient: Bool = true, below most: Int? = nil) async throws -> T {
+        let data = try await request(path, query: query, isPatient: isPatient, below: most)
         do { return try JSONDecoder().decode(type, from: data) } catch { throw MailError.badResponse }
     }
 
@@ -483,10 +677,16 @@ struct GmailService: MailService {
     }
 
     /// `isRepeatable` is false for sending, where trying twice could send two emails. `upload` is the kind of a body
-    /// that goes to Gmail's separate address for files. `load` replaces the usual way of fetching the answer.
-    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true, upload: String? = nil,
+    /// that goes to Gmail's separate address for files. `load` replaces the usual way of fetching the answer. `isPatient`
+    /// is false for something that can be done without, which is only tried again if Gmail asks for a pause. `most` is how
+    /// much of Gmail's limit may be gone before this waits, for something that can.
+    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true, isPatient: Bool = true, below most: Int? = nil, upload: String? = nil,
                          load: ((URLRequest) async throws -> (Data, URLResponse))? = nil) async throws -> Data {
-        var token = try await auth.accessToken()
+        /// Without a sign-in nothing was sent, so a change can't have gone through, whatever happened to the request for one.
+        func signIn(replacing old: String? = nil) async throws -> String {
+            do { return try await auth.accessToken(replacing: old) } catch let error as MailError where method != "GET" && error.mayHaveWorked { throw MailError.offline }
+        }
+        var token = try await signIn()
         var retriedSignIn = false, waits = 0
         /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
         var mayHaveWorked = false
@@ -499,13 +699,15 @@ struct GmailService: MailService {
             return .noAnswer
         }
         while true {
-            try Task.checkCancellation()
+            try await budget.spend(Budget.cost(path, query), below: most)
             var url = Self.url(path, query)
             if upload != nil { url = URL(string: url.absoluteString.replacing("/gmail/v1/", with: "/upload/gmail/v1/", maxReplacements: 1))! }
             var request = URLRequest(url: url)
             request.httpMethod = method
             request.httpBody = body
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            // Three tries at the usual minute each would be a long time to look at an empty screen. Whole emails and files can take longer to start.
+            if method == "GET", load == nil, !path.contains("/attachments/"), !query.contains(where: { $0.name == "format" && $0.value == "full" }) { request.timeoutInterval = 20 }
             if body != nil { request.setValue(upload ?? "application/json", forHTTPHeaderField: "Content-Type") }
             let data: Data, response: URLResponse
             do { (data, response) = if let load { try await load(request) } else { try await session.data(for: request) } }
@@ -516,7 +718,7 @@ struct GmailService: MailService {
             catch where !isRepeatable { throw MailError.maybeSent }
             catch {
                 mayHaveWorked = true
-                guard waits < 2 else { throw MailError.noAnswer }
+                guard waits < 2, isPatient else { throw MailError.noAnswer }
                 try await Task.sleep(for: retryDelay * (1 << waits))
                 waits += 1
                 continue
@@ -525,17 +727,20 @@ struct GmailService: MailService {
             if (200..<300).contains(status) { return data }
             let reason = String(decoding: data, as: UTF8.self)
             let isLimited = status == 429 || (status == 403 && reason.localizedCaseInsensitiveContains("rateLimitExceeded"))
+            if isLimited { await budget.pause() }
             if status == 401 {
                 guard !retriedSignIn else { throw failure(.signInExpired) }
                 retriedSignIn = true
-                do { token = try await auth.accessToken(replacing: token) } catch let error as MailError { throw failure(error) }
+                do { token = try await signIn(replacing: token) } catch let error as MailError { throw failure(error) }
             } else if status >= 500, !isRepeatable {
                 throw MailError.maybeSent
-            } else if isLimited || status >= 500, waits < 5 {
+            } else if isLimited || (status >= 500 && isPatient), waits < (isPatient ? 5 : 1) {
                 if status >= 500 { mayHaveWorked = true }
                 let asked = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init).map { Duration.seconds(min($0, 60)) }
                 try await Task.sleep(for: asked ?? retryDelay * (1 << waits) + retryDelay * Double.random(in: 0...0.3))
                 waits += 1
+            } else if isLimited {
+                throw failure(.busy)
             } else if status == 403, reason.contains("insufficientPermissions") || reason.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT") {
                 throw failure(.missingPermission)
             } else { throw failure(.server(status)) }

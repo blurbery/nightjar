@@ -57,7 +57,8 @@ struct ActionItems: ToolbarContent {
     private func move(to label: UserLabel) { withAnimation(.snappy) { store.move(targets, to: label, from: box) } }
 
     private var readButton: some View {
-        let unread = targets.contains(where: \.isUnread)
+        // For a selection there is nothing left to mark as read, apart from a reply that came after "Select all".
+        let unread = !isSelection && targets.contains(where: \.isUnread)
         return Button(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge") { store.setRead(unread, targets) }
     }
 }
