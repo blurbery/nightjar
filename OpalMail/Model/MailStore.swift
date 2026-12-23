@@ -134,7 +134,7 @@ final class MailStore {
         // The open conversation comes back into view, with anything that arrived while you were writing.
         didSet {
             if oldValue != nil, draft == nil {
-                unfinished?.clear()
+                unfinished?.clear(for: address)
                 markShownAsRead()
             }
             // Nothing should open over what you are writing.
@@ -335,17 +335,36 @@ final class MailStore {
     @discardableResult func keepUnfinished(_ draft: Draft?) -> Task<Void, Never>? {
         guard let unfinished, !address.isEmpty, !isStopped, let id = self.draft?.id, id != finishedDraft else { return nil }
         guard let draft else {
-            unfinished.clear()
+            unfinished.clear(for: address)
             return nil
         }
-        let turn = unfinished.nextTurn()
+        let turn = unfinished.nextTurn(for: address)
         return Task { [address] in await unfinished.keep(draft, of: address, turn: turn) }
     }
 
     /// Sent or saved, so there is nothing to bring back, even if iOS closes the app before the page has gone.
     private func finished(_ draft: Draft) {
         finishedDraft = draft.id
-        unfinished?.clear()
+        unfinished?.clear(for: address)
+    }
+
+    /// An email is being written or sent, or is about to be.
+    var isWriting: Bool { draft != nil || nextDraft != nil || !sendingDrafts.isEmpty }
+
+    /// What to say before going somewhere that would lose changes, if there are any.
+    var lossWarning: String? { Self.lossWarning(unconfirmedChanges) }
+    static func lossWarning(_ changes: Int) -> String? {
+        guard changes > 0 else { return nil }
+        return "Gmail hasn't confirmed \(changes == 1 ? "1 change, which" : "\(changes) changes, which") could be lost. To keep \(changes == 1 ? "it" : "them"), wait a moment first."
+    }
+
+    /// Gives changes on their way a moment to reach Gmail, before going to another account. Those waiting for a connection
+    /// are tried once more.
+    func finishChanges(within limit: Duration) async {
+        if !needsSignIn { resume() }
+        let end = ContinuousClock.now + limit
+        // Once nothing is being sent, the rest can't go, and waiting longer won't help.
+        while !isStopped, runner != nil || directChanges > 0, ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     /// Waits for anything on its way to Gmail. For when the app has left the screen.
@@ -389,10 +408,10 @@ final class MailStore {
         }
     }
 
-    /// Stops everything, when signing out or changing account.
-    func stop() {
+    /// Stops everything, when signing out or changing account. Changing account keeps what belongs to this one on the device.
+    func stop(forgetting: Bool = true) {
         isStopped = true
-        unfinished?.clear()
+        if forgetting { unfinished?.clear(for: address) }
         isShowingSettings = false
         sender = nil
         naming = nil

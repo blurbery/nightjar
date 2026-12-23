@@ -34,15 +34,29 @@ actor SampleMailService: MailService {
         ("Fern & Field", "Your autumn receipt", "UPDATES", "a", "Thank you for your order. One scarf, dark green."),
     ]
 
+    /// The second made-up account, for trying to change between them.
+    private static let otherRows: [(String, String, String, String, String)] = [
+        ("Ines Duarte", "Draft agenda for Thursday", "PERSONAL", "ui", "Here is what I have so far. Add anything I missed before tomorrow.\n\nWe have the big room until noon."),
+        ("Marcus Webb", "Re: Poster proofs", "PERSONAL", "us", "The second version reads much better. Shall we send it to print?"),
+        ("Studio Bookings", "Your room is confirmed", "UPDATES", "", "Room 4, Thursday from 09:30 to 12:00."),
+        ("Print Works", "Your quote is ready", "UPDATES", "u", "Two hundred posters, delivered by Friday."),
+        ("Design Evenings", "This month's talk", "SOCIAL", "", "Doors open at half past six, and the talk starts at seven."),
+        ("Ines Duarte", "Notes from last week", "PERSONAL", "a", "I tidied these up. Tell me if something looks wrong."),
+    ]
+    static let addresses = ["you@example.com", "studio@example.com"]
+    private let ownAddress: String
+    private var isFirst: Bool { ownAddress == Self.addresses[0] }
+
     private static let newsletter = """
     <table width="600" style="background:#23344d;color:#fff"><tr><td style="padding:28px"><h1 style="margin:0">Winter sale</h1><p>Up to 40% off coats and knitwear until Sunday.</p>
     <a href="https://example.com/sale" style="color:#ffb199">See the sale</a></td></tr></table><p>Wool coats, scarves and boots are all included.</p>
     <img src="https://example.com/coat.png" width="560" alt="A wool coat"><script>document.body.innerHTML = "Scripts must not run"</script>
     """
 
-    init(now: Date = .now) {
+    init(now: Date = .now, address: String = addresses[0]) {
+        ownAddress = address
         var bodies: [String: String] = [:]
-        threads = Self.rows.enumerated().map { index, row in
+        threads = (address == Self.addresses[0] ? Self.rows : Self.otherRows).enumerated().map { index, row in
             var labels: Set<String> = ["CATEGORY_\(row.2)"]
             if !row.3.contains("a") { labels.insert(GmailLabel.inbox) }
             if row.3.contains("u") { labels.insert(GmailLabel.unread) }
@@ -56,11 +70,12 @@ actor SampleMailService: MailService {
                               date: now.addingTimeInterval(Double(-index) * 9_000 - 600), messages: [MessageRef(id: id, labels: labels)], from: MailContact(name: row.0, address: Self.address(of: row.0)))
         }
         self.bodies = bodies
+        if address != Self.addresses[0] { userLabels = [UserLabel(id: "L_clients", name: "Clients")] }
     }
 
     private static func address(of name: String) -> String { name.lowercased().split { !$0.isLetter }.joined(separator: ".") + "@example.com" }
 
-    func address() -> String { "you@example.com" }
+    func address() -> String { ownAddress }
     func labels() -> [UserLabel] { UserLabel.sorted(userLabels) }
 
     func createLabel(_ name: String) throws -> UserLabel {
@@ -105,7 +120,7 @@ actor SampleMailService: MailService {
     }
 
     func sentEmails(pageToken: String?) -> (emails: [SentEmail], next: String?) {
-        let names = ["Maya Fernandes", "Sam Okafor", "Tom Reyes", "Maya Fernandes", "Priya Shah", "Leo Marsh", "Nina Cole"]
+        let names = isFirst ? ["Maya Fernandes", "Sam Okafor", "Tom Reyes", "Maya Fernandes", "Priya Shah", "Leo Marsh", "Nina Cole"] : ["Ines Duarte", "Marcus Webb"]
         return (names.enumerated().map { SentEmail(people: [MailContact(name: $1, address: Self.address(of: $1))], date: .now.addingTimeInterval(Double(-$0) * 86_400)) }, nil)
     }
 

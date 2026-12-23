@@ -51,6 +51,9 @@ enum Tip: String, CaseIterable {
 
 /// What the person has chosen in Settings. Kept on this device, and never holds anything from an email.
 ///
+/// Most of it is the same for every account. The signature and whether rules are allowed belong to one, so each account
+/// that is opened gets an object of its own, and nothing late can change another's.
+///
 /// Anything missing or not understood counts as the usual choice, so a setting from another version can't break the app.
 @MainActor @Observable
 final class AppSettings {
@@ -64,21 +67,26 @@ final class AppSettings {
     /// Beside the list, and by itself, as on a closed Duo.
     var afterMoving: AfterMoving { didSet { save(afterMoving.rawValue, "afterMoving") } }
     var afterMovingAlone: AfterMoving { didSet { save(afterMovingAlone.rawValue, "afterMovingAlone") } }
-    var usesSignature: Bool { didSet { save(usesSignature, "usesSignature") } }
-    var signature: String { didSet { save(signature.isEmpty ? nil : signature, "signature") } }
+    var usesSignature: Bool { didSet { savePersonal(usesSignature, "usesSignature") } }
+    var signature: String { didSet { savePersonal(signature.isEmpty ? nil : signature, "signature") } }
 
     /// Google allowed sender rules, so signing in to the same account again asks for them too.
-    var allowsRules: Bool { didSet { save(allowsRules, "allowsRules") } }
+    var allowsRules: Bool { didSet { savePersonal(allowsRules, "allowsRules") } }
 
     private(set) var doneTips: Set<Tip> { didSet { save(doneTips.map(\.rawValue).sorted(), "doneTips") } }
     func finish(_ tip: Tip) { if !doneTips.contains(tip) { doneTips.insert(tip) } }
 
     private let defaults: UserDefaults?
+    /// Where the account's own choices are kept. Nil once it has signed out, so nothing can bring them back.
+    @ObservationIgnored private var personalPrefix: String?
 
     /// Without `defaults`, nothing is saved. Tests rely on that, because they run inside the real app.
-    init(defaults: UserDefaults? = nil) {
+    /// Without an account, its choices are read from where earlier versions kept them, when there was only one.
+    init(defaults: UserDefaults? = nil, account address: String? = nil) {
         self.defaults = defaults
-        func saved<Value>(_ key: String) -> Value? { defaults?.object(forKey: Self.prefix + key) as? Value }
+        let personalPrefix = address.map(Self.prefix(for:)) ?? Self.prefix
+        self.personalPrefix = personalPrefix
+        func saved<Value>(_ key: String, _ prefix: String = AppSettings.prefix) -> Value? { defaults?.object(forKey: prefix + key) as? Value }
         func choice<Value: RawRepresentable<String>>(_ key: String) -> Value? {
             guard let text: String = saved(key) else { return nil }
             return Value(rawValue: text)
@@ -92,23 +100,64 @@ final class AppSettings {
         marksReadWhenOpened = saved("marksReadWhenOpened") ?? true
         afterMoving = choice("afterMoving") ?? .next
         afterMovingAlone = choice("afterMovingAlone") ?? .list
-        usesSignature = saved("usesSignature") ?? false
-        signature = saved("signature") ?? ""
-        allowsRules = saved("allowsRules") ?? false
+        usesSignature = saved("usesSignature", personalPrefix) ?? false
+        signature = saved("signature", personalPrefix) ?? ""
+        allowsRules = saved("allowsRules", personalPrefix) ?? false
         doneTips = Set((saved("doneTips") as [String]? ?? []).compactMap(Tip.init))
     }
 
     /// The same choices, without anything personal, and never saved.
     func forSample() -> AppSettings {
         let copy = AppSettings()
-        (copy.appearance, copy.previewLines, copy.swipeLeft, copy.swipeRight) = (appearance, previewLines, swipeLeft, swipeRight)
-        (copy.images, copy.marksReadWhenOpened, copy.afterMoving, copy.afterMovingAlone) = (images, marksReadWhenOpened, afterMoving, afterMovingAlone)
-        copy.doneTips = doneTips
+        copy.takeShared(from: self)
         return copy
     }
 
+    /// Everything that is the same for every account.
+    func takeShared(from other: AppSettings) {
+        (appearance, previewLines, swipeLeft, swipeRight) = (other.appearance, other.previewLines, other.swipeLeft, other.swipeRight)
+        (images, marksReadWhenOpened, afterMoving, afterMovingAlone) = (other.images, other.marksReadWhenOpened, other.afterMoving, other.afterMovingAlone)
+        doneTips = other.doneTips
+    }
+
+    // MARK: Accounts
+
+    /// The same choices with another account's own.
+    func opened(for address: String) -> AppSettings {
+        let next = AppSettings(defaults: defaults, account: address)
+        if defaults == nil { next.takeShared(from: self) }
+        return next
+    }
+
+    /// For the account opened at launch. Earlier versions didn't say whose signature it was, because there was only one account.
+    func belong(to address: String) {
+        let prefix = Self.prefix(for: address)
+        personalPrefix = prefix
+        if let defaults, Self.personalKeys.contains(where: { defaults.object(forKey: prefix + $0) != nil }) {
+            let own = AppSettings(defaults: defaults, account: address)
+            (usesSignature, signature, allowsRules) = (own.usesSignature, own.signature, own.allowsRules)
+        } else {
+            savePersonal(usesSignature, "usesSignature")
+            savePersonal(signature.isEmpty ? nil : signature, "signature")
+            savePersonal(allowsRules, "allowsRules")
+        }
+        for key in Self.personalKeys { defaults?.removeObject(forKey: Self.prefix + key) }
+    }
+
+    /// Removes what belongs to anyone but these, such as after restoring a backup, which has settings but no sign-ins.
+    func forgetAccounts(except addresses: [String]) {
+        guard let defaults else { return }
+        let kept = addresses.map(Self.prefix(for:))
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.accountPrefix) && !kept.contains(where: key.hasPrefix) { defaults.removeObject(forKey: key) }
+        for key in Self.personalKeys { defaults.removeObject(forKey: Self.prefix + key) }
+    }
+
     private static let prefix = "settings."
+    private static let accountPrefix = prefix + "account."
+    private static let personalKeys = ["usesSignature", "signature", "allowsRules"]
+    private static func prefix(for address: String) -> String { accountPrefix + address.accountID + "." }
     private func save(_ value: Any?, _ key: String) { defaults?.set(value, forKey: Self.prefix + key) }
+    private func savePersonal(_ value: Any?, _ key: String) { if let personalPrefix { defaults?.set(value, forKey: personalPrefix + key) } }
 
     // MARK: Swipes
 
@@ -139,6 +188,8 @@ final class AppSettings {
 
     /// These belong to whoever is signed in, so they go when they do.
     func forgetAccount() {
+        if let personalPrefix { for key in Self.personalKeys { defaults?.removeObject(forKey: personalPrefix + key) } }
+        personalPrefix = nil
         allowsRules = false
         usesSignature = false
         signature = ""

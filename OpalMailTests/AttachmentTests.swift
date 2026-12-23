@@ -139,7 +139,7 @@ struct AttachmentServiceTests {
             box.value.withLock { $0.append(call.url.path().replacing("/gmail/v1/users/me/", with: "")) }
             return handler(call)
         }
-        let auth = GoogleAuth(config: GoogleConfig(clientID: "123-abc.apps.googleusercontent.com")!, saved: me, storage: SignInStorage(read: { me }, save: { _ in true }, delete: { true }), session: session)
+        let auth = GoogleAuth(config: GoogleConfig(clientID: "123-abc.apps.googleusercontent.com")!, saved: me, storage: MemoryStorage(me).storage, session: session)
         return (GmailService(auth: auth, session: session, retryDelay: .milliseconds(1)), { box.value.withLock { $0 } })
     }
     private final class Box: Sendable {
