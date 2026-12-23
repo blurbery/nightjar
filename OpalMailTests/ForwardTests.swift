@@ -2,6 +2,16 @@ import Foundation
 import Testing
 @testable import OpalMail
 
+/// Undoes quoted-printable as the standard says to, including dropping spaces at the end of a line.
+func unquoted(_ text: String) -> Data {
+    let lines = text.components(separatedBy: "\r\n").map { $0.replacing(/[ \t]+$/, with: "") }.joined(separator: "\r\n")
+    var bytes = Array(lines.replacing("=\r\n", with: "").utf8)[...], result = Data()
+    while let byte = bytes.popFirst() {
+        if byte == UInt8(ascii: "="), let code = UInt8(String(decoding: bytes.prefix(2), as: UTF8.self), radix: 16) { result.append(code); bytes = bytes.dropFirst(2) } else { result.append(byte) }
+    }
+    return result
+}
+
 /// Reads a finished email the way Gmail does, so tests see what someone else would receive.
 private func received(_ encoded: String, id: String = "m") throws -> GmailMessage {
     func part(_ text: String) throws -> GmailPart {
@@ -15,11 +25,14 @@ private func received(_ encoded: String, id: String = "m") throws -> GmailMessag
         let type = String(header("Content-Type").prefix { $0 != ";" })
         if let edge = header("Content-Type").firstMatch(of: /boundary="([^"]+)"/)?.1 {
             #expect(content.contains("--\(edge)--"))
-            let inside = String(try #require(content.components(separatedBy: "--\(edge)--").first))
+            // The line break before a boundary belongs to the boundary.
+            let inside = String(try #require(content.components(separatedBy: "\r\n--\(edge)--").first))
             let parts = try ("\r\n" + inside).components(separatedBy: "\r\n--\(edge)\r\n").dropFirst().map { try part($0) }
             return GmailPart(mimeType: type, filename: "", headers: headers, body: .init(size: 0, data: nil, attachmentId: nil), parts: parts)
         }
-        let data = try #require(Data(base64Encoded: content, options: .ignoreUnknownCharacters))
+        let isText = header("Content-Transfer-Encoding") == "quoted-printable"
+        #expect(isText == type.hasPrefix("text/"))
+        let data = isText ? unquoted(content) : try #require(Data(base64Encoded: content, options: .ignoreUnknownCharacters))
         let name = header("Content-Disposition").firstMatch(of: /filename="([^"]*)"/).map { String($0.1) }
         return GmailPart(mimeType: type, filename: name ?? "", headers: headers, body: .init(size: data.count, data: data.base64URL, attachmentId: nil), parts: nil)
     }
@@ -48,7 +61,7 @@ struct ForwardTests {
         #expect(lines[4] == "To: sam@example.com, Leo Bcc: spy@example.com <leo@example.com>" && lines[5] == "Cc: sam@example.com" && Array(lines[6...]) == ["", "Hi", "> quoted"])
         (draft.to, draft.body) = ("a@example.com", "Look")
         #expect(!draft.encoded.contains("text/html") && !draft.encoded.contains("In-Reply-To"))
-        #expect(try MailMessage(received(draft.encoded)).text == "Look\n\n" + draft.quoted)
+        #expect(try MailMessage(received(draft.encoded)).text?.replacing("\r\n", with: "\n") == "Look\n\n" + draft.quoted)
         // With formatting, everything is in both versions.
         draft.rich = RichText(paragraphs: [.init(runs: [.init(text: "Look", style: .init(isBold: true))])])
         #expect(try MailMessage(received(draft.encoded)).source?.contains("&gt; quoted") == true)
@@ -79,7 +92,7 @@ struct ForwardTests {
         let mail = MailMessage(sent), page = try #require(mail.source)
         #expect(page.hasPrefix("<!DOCTYPE html><div>Look &lt;here&gt;</div>") && page.contains("From: Maya &lt;maya@example.com&gt;"))
         #expect(page.hasSuffix(design.replacing("<!DOCTYPE html>", with: "").replacing("<meta charset=\"iso-8859-1\">", with: "")))
-        #expect(mail.text?.hasPrefix("Look <here>\n\n---------- Forwarded message") == true && mail.text?.contains("Sale & more") == true)
+        #expect(mail.text?.hasPrefix("Look <here>\r\n\r\n---------- Forwarded message") == true && mail.text?.contains("Sale & more") == true)
     }
 
     @Test func aSavedForwardComesBackWhole() throws {
@@ -148,6 +161,15 @@ struct ForwardTests {
         #expect(draft.size == 1000)
         draft.original = ForwardedHTML(header: "h", html: String(repeating: "y", count: 5000))
         #expect(draft.size > 6900)
+    }
+
+    /// A design over several lines comes back the same, though its line ends change on the way.
+    @Test func aSavedForwardOverSeveralLinesReopens() throws {
+        var draft = Draft.forward(message(text: "Sale\r\nMore", html: "<table>\n<tr><td>Sale</td></tr>\n</table>\n<p>More</p>"), subject: "")
+        draft.body = "One\n\nTwo"
+        let again = try reopened(try reopened(draft))
+        #expect(again.body == draft.body && again.quoted == draft.quoted && again.warning == nil && !again.quoted.contains("\r"))
+        #expect(again.html?.replacing("\r\n", with: "\n") == draft.html)
     }
 
     @Test func forwardingAForwardKeepsBoth() throws {
