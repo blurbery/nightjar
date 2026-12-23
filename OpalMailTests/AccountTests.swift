@@ -36,6 +36,7 @@ private final class ManyAccounts: Sendable {
                 if path.hasSuffix("/profile") { return .init(body: "{\"emailAddress\":\"\(who)\"}") }
                 if path.hasSuffix("/batchModify") { state.modified.append("\(who) \(call.body.contains("\"m\(me)\""))"); return .init(delay: state.modifyDelay) }
                 if path.hasSuffix("/threads") { state.listed.append(who); return .init(body: "{\"threads\":[{\"id\":\"\(me)\",\"historyId\":\"1\"}]}", delay: state.listDelay[who] ?? 0) }
+                if path.hasSuffix("/messages"), call.url.query()?.contains("maxResults=40") == true { return .init(body: "{\"messages\":[{\"id\":\"m\(me)\",\"threadId\":\"\(me)\"}]}", delay: state.listDelay[who] ?? 0) }
                 if path.hasSuffix("/threads/\(me)") { return .init(body: "{\"id\":\"\(me)\",\"messages\":[{\"id\":\"m\(me)\",\"labelIds\":[\"INBOX\",\"CATEGORY_PERSONAL\"]}]}") }
                 if path.hasSuffix("/labels") { return .init(body: "{\"labels\":[{\"id\":\"L\",\"name\":\"\(me)\",\"type\":\"user\"}]}") }
                 return .init()

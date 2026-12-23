@@ -676,7 +676,7 @@ final class MailStore {
         let news = newsForList()
         var below = base.dropFirst(verified).filter { news[$0.thread.id] == nil }[...]
         if token == nil { below = [] }
-        else if let last = page.last?.thread.id, let end = below.firstIndex(where: { $0.thread.id == last }) { below = below[(end + 1)...] }
+        else if let last = new.last?.thread.id, let end = below.firstIndex(where: { $0.thread.id == last }) { below = below[(end + 1)...] }
         base = above + new + below.filter { !ids.contains($0.thread.id) }
         verified = above.count + new.count
         nextPageToken = token
@@ -791,6 +791,8 @@ final class MailStore {
         threads = affected.isEmpty ? base.compactMap(\.shown) : base.compactMap { entry in
             entry.thread.messages.contains { affected.contains($0.id) } ? visible(entry, edits, in: scope) : entry.shown
         }
+        // By the time each row shows, which can be your own reply's. A draft shows the time of the email it answers.
+        if mailbox != .drafts || activeSearch != nil { threads = Self.newestFirst(threads) }
         if isSelecting {
             selection.formIntersection(threads.map(\.id))
             if selection.isEmpty { isSelecting = false }
@@ -799,6 +801,12 @@ final class MailStore {
         if openThread == nil, reading != nil { closeThread() }
         rebuildCounts()
         showSenderEmails()
+    }
+
+    /// Those from the same moment stay as they were.
+    static func newestFirst(_ threads: [MailThread]) -> [MailThread] {
+        guard zip(threads, threads.dropFirst()).contains(where: { $0.date < $1.date }) else { return threads }
+        return threads.enumerated().sorted { ($0.element.date, $1.offset) > ($1.element.date, $0.offset) }.map(\.element)
     }
 
     private func shown(_ entry: Entry) -> MailThread? { visible(entry, [], in: scope) }

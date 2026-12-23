@@ -23,6 +23,7 @@ struct GmailService: MailService {
     private struct Profile: Decodable { let emailAddress: String }
     private struct LabelList: Decodable { struct Item: Decodable { let id: String, name: String, type: String? }; let labels: [Item]? }
     private struct ThreadList: Decodable { struct Item: Decodable { let id: String, historyId: String? }; let threads: [Item]?, nextPageToken: String? }
+    private struct MatchList: Decodable { struct Item: Decodable { let id: String, threadId: String }; let messages: [Item]?, nextPageToken: String? }
     private struct MessageList: Decodable { struct Item: Decodable { let id: String }; let messages: [Item]?, nextPageToken: String? }
     private struct AttachmentBody: Decodable { let data: String? }
     private struct Modify: Encodable { let ids: [String], addLabelIds: [String], removeLabelIds: [String] }
@@ -407,10 +408,7 @@ struct GmailService: MailService {
     }
 
     private func page(_ filter: [URLQueryItem], pageToken: String?, soFar: (@Sendable ([MailThread]) async -> Void)? = nil) async throws -> ThreadPage {
-        var items = filter + [.init(name: "maxResults", value: String(Self.pageSize))]
-        if let pageToken { items.append(.init(name: "pageToken", value: pageToken)) }
-        let list = try await get(ThreadList.self, "threads", items)
-        let found = list.threads ?? []
+        let (found, next) = try await conversations(filter, pageToken: pageToken)
         var loaded: [String: MailThread] = [:], finished: Set<String> = [], ready = 0
         // A few at a time, to stay well inside Gmail's per-minute limit.
         try await withThrowingTaskGroup(of: (String, MailThread?).self) { group in
@@ -427,7 +425,28 @@ struct GmailService: MailService {
                 if ready > before, ready < found.count { await soFar?(found[..<ready].compactMap { loaded[$0.id] }) }
             }
         }
-        return ThreadPage(threads: found.compactMap { loaded[$0.id] }, nextPageToken: list.nextPageToken)
+        return ThreadPage(threads: found.compactMap { loaded[$0.id] }, nextPageToken: next)
+    }
+
+    /// The conversations on a page, those with the newest email first.
+    ///
+    /// Gmail does that by itself for a label. With a search, which Primary is too, it goes by the oldest email that matches,
+    /// so a new reply in an old conversation could be pages down. Emails do come newest first, so those are asked for
+    /// instead. The conversations are still asked for as well, only to know which haven't changed since they were fetched.
+    private func conversations(_ filter: [URLQueryItem], pageToken: String?) async throws -> (found: [ThreadList.Item], next: String?) {
+        func ask(_ size: Int, _ token: String?) -> [URLQueryItem] { filter + [.init(name: "maxResults", value: String(size))] + (token.map { [.init(name: "pageToken", value: $0)] } ?? []) }
+        guard filter.contains(where: { $0.name == "q" }) else {
+            let list = try await get(ThreadList.self, "threads", ask(Self.pageSize, pageToken))
+            return (list.threads ?? [], list.nextPageToken)
+        }
+        // Each list has a place of its own to carry on from. The second is empty once there are no more conversations.
+        let tokens = pageToken?.split(separator: " ", omittingEmptySubsequences: false).map(String.init), threadToken = tokens?.last
+        async let known = threadToken == "" ? nil : try? get(ThreadList.self, "threads", ask(50, threadToken))
+        let emails = try await get(MatchList.self, "messages", ask(40, tokens?.first)), threads = await known
+        let histories = Dictionary((threads?.threads ?? []).map { ($0.id, $0.historyId) }) { first, _ in first }
+        var seen: Set<String> = []
+        let found = (emails.messages ?? []).filter { seen.insert($0.threadId).inserted }.map { ThreadList.Item(id: $0.threadId, historyId: histories[$0.threadId] ?? nil) }
+        return (found, emails.nextPageToken.map { "\($0) \(threads?.nextPageToken ?? "")" })
     }
 
     private func summary(_ item: ThreadList.Item) async throws -> MailThread? {

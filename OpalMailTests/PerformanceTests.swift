@@ -20,6 +20,7 @@ struct PerformanceTests {
             if path.hasSuffix("/profile") { return slow("{\"emailAddress\":\"me@example.com\"}") }
             if path.hasSuffix("/labels") { return slow("{\"labels\":[{\"id\":\"L\",\"name\":\"Home\",\"type\":\"user\"}]}") }
             if path.hasSuffix("/threads") { return slow("{\"threads\":[\((0..<25).map { "{\"id\":\"t\($0)\",\"historyId\":\"1\"}" }.joined(separator: ","))]}") }
+            if path.hasSuffix("/messages"), call.url.query()?.contains("maxResults=40") == true { return slow("{\"messages\":[\((0..<25).map { "{\"id\":\"mt\($0)\",\"threadId\":\"t\($0)\"}" }.joined(separator: ","))]}") }
             if path.contains("/threads/") {
                 let id = call.url.lastPathComponent
                 return slow("{\"id\":\"\(id)\",\"messages\":[{\"id\":\"m\(id)\",\"labelIds\":[\"INBOX\",\"UNREAD\",\"CATEGORY_PERSONAL\"],\"internalDate\":\"1797894000000\",\"payload\":{\"mimeType\":\"text/plain\",\"body\":{\"data\":\"SGk\"},\"headers\":[{\"name\":\"From\",\"value\":\"A <a@example.com>\"}]}}]}")

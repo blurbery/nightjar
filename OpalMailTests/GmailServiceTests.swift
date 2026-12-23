@@ -102,6 +102,13 @@ struct GmailServiceTests {
         let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: token) : handler($0) }
         return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1), pace: pace)
     }
+    /// Primary's list, the way Gmail gives it: the emails, newest first, and the conversations they are in.
+    static func primary(_ call: FakeServer.Call, _ ids: String...) -> FakeServer.Reply? {
+        let path = call.url.path()
+        if path.hasSuffix("/threads") { return .init(body: "{\"threads\":[\(ids.map { "{\"id\":\"\($0)\",\"historyId\":\"1\"}" }.joined(separator: ","))]}") }
+        guard path.hasSuffix("/messages"), call.url.query()?.contains("maxResults=40") == true else { return nil }
+        return .init(body: "{\"messages\":[\(ids.map { "{\"id\":\"m\($0)\",\"threadId\":\"\($0)\"}" }.joined(separator: ","))]}")
+    }
     private var gmailCalls: [FakeServer.Call] { FakeServer.calls.filter { $0.url.host() == "gmail.googleapis.com" } }
 
     /// Fetching ahead and checking a sender's emails share one allowance, or together they could use up Gmail's.
@@ -162,7 +169,7 @@ struct GmailServiceTests {
             if path.hasSuffix("/batchModify") {
                 return changes.withLock { $0.append(call.body); return $0.count == 1 ? .init(error: .networkConnectionLost, delay: 0.2) : $0.count == 2 ? .init(status: 400) : .init() }
             }
-            if path.hasSuffix("/threads") { return .init(body: "{\"threads\":[{\"id\":\"t\",\"historyId\":\"9\"}]}") }
+            if let list = Self.primary(call, "t") { return list }
             if path.hasSuffix("/threads/t") { return .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"labelIds\":[\"INBOX\",\"CATEGORY_PERSONAL\"]}]}") }
             return .init()
         }
@@ -181,7 +188,7 @@ struct GmailServiceTests {
         let tries = Mutex(0)
         let page = try await service { call in
             let path = call.url.path()
-            if path.hasSuffix("/threads") { return .init(body: "{\"threads\":[{\"id\":\"gone\",\"historyId\":\"1\"},{\"id\":\"t\",\"historyId\":\"2\"}]}") }
+            if let list = Self.primary(call, "gone", "t") { return list }
             if path.hasSuffix("/threads/gone") { return tries.withLock { $0 += 1; return $0 == 1 ? .init(error: .networkConnectionLost) : .init(status: 404) } }
             return .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"labelIds\":[\"INBOX\"]}]}")
         }.threads(in: .primary, pageToken: nil)
@@ -493,9 +500,34 @@ struct GmailServiceTests {
         #expect(gmailCalls.allSatisfy { $0.url.query()?.contains("q=category:primary%20before:1000") == true })
     }
 
+    /// For a search, which Primary is, Gmail lists conversations by their oldest email. A reply mustn't be left further down,
+    /// or on a page that isn't loaded.
+    @Test func aNewReplyBringsAnOldConversationToTheTop() async throws {
+        let gmail = service { call in
+            let path = call.url.path(), query = call.url.query() ?? "", isNext = query.contains("pageToken=")
+            // "old" isn't on the first page of conversations at all.
+            if path.hasSuffix("/threads") { return .init(body: isNext ? "{\"threads\":[{\"id\":\"old\",\"historyId\":\"1\"},{\"id\":\"last\",\"historyId\":\"1\"}]}" : "{\"threads\":[{\"id\":\"new\",\"historyId\":\"1\"}],\"nextPageToken\":\"T2\"}") }
+            if path.hasSuffix("/messages") {
+                return .init(body: isNext ? "{\"messages\":[{\"id\":\"o1\",\"threadId\":\"old\"},{\"id\":\"l\",\"threadId\":\"last\"}]}"
+                    : "{\"messages\":[{\"id\":\"o2\",\"threadId\":\"old\"},{\"id\":\"n\",\"threadId\":\"new\"},{\"id\":\"o3\",\"threadId\":\"old\"}],\"nextPageToken\":\"M2\"}")
+            }
+            let id = call.url.lastPathComponent
+            return .init(body: "{\"id\":\"\(id)\",\"messages\":[{\"id\":\"\(id)1\",\"labelIds\":[\"INBOX\"]}]}")
+        }
+        for first in [try await gmail.threads(in: .primary, pageToken: nil), try await gmail.search("x", pageToken: nil)] {
+            #expect(first.threads.map(\.id) == ["old", "new"])
+            let calls = gmailCalls.count, second = try await gmail.threads(in: .primary, pageToken: first.nextPageToken)
+            // The one already shown comes again with its older email. The store leaves it where it is.
+            #expect(second.threads.map(\.id) == ["old", "last"] && second.nextPageToken == nil)
+            // Each list carries on from its own place.
+            let next = gmailCalls.dropFirst(calls).compactMap { $0.url.query() }
+            #expect(next.contains { $0.contains("pageToken=M2") } && next.contains { $0.contains("pageToken=T2") })
+        }
+    }
+
     @Test func unchangedConversationsAreNotFetchedTwice() async throws {
         let gmail = service { call in
-            call.url.path().hasSuffix("/threads") ? .init(body: "{\"threads\":[{\"id\":\"t\",\"historyId\":\"9\"}]}") : .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"labelIds\":[\"INBOX\"]}]}")
+            Self.primary(call, "t") ?? .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"labelIds\":[\"INBOX\"]}]}")
         }
         #expect(try await gmail.threads(in: .primary, pageToken: nil).threads.count == 1)
         #expect(try await gmail.threads(in: .primary, pageToken: nil).threads.count == 1)
@@ -525,7 +557,7 @@ struct GmailServiceTests {
     @Test func theFirstEmailsArriveBeforeTheRest() async throws {
         let gmail = service { call in
             let id = call.url.lastPathComponent
-            if id == "threads" { return .init(body: "{\"threads\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\"}]}") }
+            if let list = Self.primary(call, "a", "b", "c") { return list }
             return .init(body: "{\"id\":\"\(id)\",\"messages\":[{\"id\":\"\(id)\",\"labelIds\":[\"INBOX\"]}]}", delay: id == "b" ? 0.3 : 0)
         }
         let early = Mutex<[[String]]>([])
@@ -543,7 +575,7 @@ struct GmailServiceTests {
     @Test @MainActor func oneChangeThatAlwaysFailsDoesNotHoldUpTheRest() async throws {
         let gmail = service { call in
             if call.method == "POST" { return .init(status: call.body.contains("\"ma\"") ? 500 : 200) }
-            if call.url.path().hasSuffix("/threads") { return .init(body: "{\"threads\":[{\"id\":\"a\",\"historyId\":\"1\"},{\"id\":\"b\",\"historyId\":\"1\"}]}") }
+            if let list = Self.primary(call, "a", "b") { return list }
             let id = call.url.lastPathComponent
             return .init(body: "{\"id\":\"\(id)\",\"messages\":[{\"id\":\"m\(id)\",\"labelIds\":[\"INBOX\",\"CATEGORY_PERSONAL\"]}]}")
         }

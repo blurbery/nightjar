@@ -7,8 +7,10 @@ struct RuleTests {
     private let inbox: Set<String> = ["INBOX", "CATEGORY_PERSONAL"], sam = MailContact(name: "Sam", address: "a@example.com")
     private let work = Mailbox.label(id: "id-Work")
 
+    /// All from the same moment, so they stay in the order they are given.
+    private static let today = Date.now
     private func thread(_ id: String, _ labels: Set<String>...) -> MailThread {
-        MailThread(id: id, sender: id, subject: id, snippet: "", date: .now - 60, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
+        MailThread(id: id, sender: id, subject: id, snippet: "", date: Self.today - 60, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
     }
     private func opened(_ service: ControlledService, _ settings: AppSettings? = nil) async -> MailStore {
         await service.setLabels("Work", "Home")
