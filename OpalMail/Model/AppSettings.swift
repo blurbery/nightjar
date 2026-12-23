@@ -60,6 +60,8 @@ final class AppSettings {
     var swipeLeft: SwipeAction { didSet { save(swipeLeft.rawValue, "swipeLeft") } }
     var swipeRight: SwipeAction { didSet { save(swipeRight.rawValue, "swipeRight") } }
     var images: ImageLoading { didSet { save(images.rawValue, "images") } }
+    /// Being tried out, so it is off until it is asked for.
+    var darkensEmails: Bool { didSet { save(darkensEmails, "darkensEmails") } }
     var marksReadWhenOpened: Bool { didSet { save(marksReadWhenOpened, "marksReadWhenOpened") } }
     /// Beside the list, and by itself, as on a closed Duo.
     var afterMoving: AfterMoving { didSet { save(afterMoving.rawValue, "afterMoving") } }
@@ -89,6 +91,7 @@ final class AppSettings {
         swipeLeft = swipe("swipeLeft") ?? .archive
         swipeRight = swipe("swipeRight") ?? .read
         images = choice("images") ?? .ask
+        darkensEmails = saved("darkensEmails") ?? false
         marksReadWhenOpened = saved("marksReadWhenOpened") ?? true
         afterMoving = choice("afterMoving") ?? .next
         afterMovingAlone = choice("afterMovingAlone") ?? .list
@@ -103,6 +106,7 @@ final class AppSettings {
         let copy = AppSettings()
         (copy.appearance, copy.previewLines, copy.swipeLeft, copy.swipeRight) = (appearance, previewLines, swipeLeft, swipeRight)
         (copy.images, copy.marksReadWhenOpened, copy.afterMoving, copy.afterMovingAlone) = (images, marksReadWhenOpened, afterMoving, afterMovingAlone)
+        copy.darkensEmails = darkensEmails
         copy.doneTips = doneTips
         return copy
     }

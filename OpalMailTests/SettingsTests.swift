@@ -28,7 +28,7 @@ struct SettingsTests {
     private func expectUsual(_ settings: AppSettings) {
         #expect(settings.appearance == .device && settings.previewLines == 1)
         #expect(settings.swipeLeft == .archive && settings.swipeRight == .read)
-        #expect(settings.images == .ask && settings.marksReadWhenOpened && settings.afterMoving == .next && settings.afterMovingAlone == .list)
+        #expect(settings.images == .ask && settings.marksReadWhenOpened && settings.afterMoving == .next && settings.afterMovingAlone == .list && !settings.darkensEmails)
         #expect(!settings.allowsRules && !settings.usesSignature && settings.signature.isEmpty && settings.signatureToAdd == nil)
     }
 
@@ -48,6 +48,7 @@ struct SettingsTests {
             settings.swipeRight = .star
             settings.images = .always
             settings.marksReadWhenOpened = false
+            settings.darkensEmails = true
             settings.afterMoving = .list
             settings.afterMovingAlone = .next
             settings.usesSignature = true
@@ -55,12 +56,12 @@ struct SettingsTests {
             settings.allowsRules = true
             let again = AppSettings(defaults: defaults)
             #expect(again.appearance == .dark && again.previewLines == 0 && again.swipeLeft == .nothing && again.swipeRight == .star)
-            #expect(again.images == .always && !again.marksReadWhenOpened && again.afterMoving == .list && again.afterMovingAlone == .next && again.signatureToAdd == "Me" && again.allowsRules)
+            #expect(again.images == .always && !again.marksReadWhenOpened && again.darkensEmails && again.afterMoving == .list && again.afterMovingAlone == .next && again.signatureToAdd == "Me" && again.allowsRules)
         }
     }
 
     @Test func valuesItDoesNotKnowCountAsTheUsualOnes() throws {
-        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "afterMoving", "afterMovingAlone", "usesSignature", "signature", "allowsRules"].map { "settings." + $0 }
+        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "darkensEmails", "afterMoving", "afterMovingAlone", "usesSignature", "signature", "allowsRules"].map { "settings." + $0 }
         for bad in ["purple", 7, -1, Data([1]), ["x"]] as [Any] {
             try withDefaults { defaults in
                 // Any words at all are a good signature.

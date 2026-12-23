@@ -27,6 +27,8 @@ final class Reading {
     /// Long emails whose text couldn't be fetched, and why.
     fileprivate(set) var failedBodies: [String: String] = [:]
     var imagesAllowed: Set<String> = []
+    /// Emails shown as they were designed, although dark mode would redraw them.
+    var keepsColours: Set<String> = []
     /// Emails to mark read once you've seen them: those unread when you opened the conversation, or that came
     /// in since. One you mark unread yourself is taken out, so it stays unread.
     @ObservationIgnored fileprivate var markWhenSeen: Set<String> = []

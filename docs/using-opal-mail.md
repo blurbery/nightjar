@@ -252,6 +252,7 @@ Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while
 - **Load images**: loading images can tell senders you opened their email. **Always** never applies to emails in **Spam** or **Bin**.
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
 - **After archiving or deleting** also applies after moving an email or reporting spam.
+- **Dark emails**, under **Experimental**, is off until you turn it on. In dark mode it redraws emails designed on white on black instead. Photos, strong colours and anything over a picture stay as designed. Tap **Original colours** above an email to see it as it was sent, and **Dark colours** to go back.
 - **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Signing out removes it.
 - **Privacy** says how your email is handled, and **About** shows the app's version.
 

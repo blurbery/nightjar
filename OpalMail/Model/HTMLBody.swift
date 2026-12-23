@@ -68,7 +68,8 @@ struct HTMLBody: Hashable, Sendable {
         if let start = bad { unsafe(start..<html.endIndex) }
     }
 
-    func page(loadsImages: Bool) -> String {
+    /// Only emails designed on white are ever darkened. The rest follow dark mode by themselves.
+    func page(loadsImages: Bool, isDarkened: Bool = false) -> String {
         let colors = followsDarkMode ? "color-scheme:light dark;background:transparent" : "color-scheme:light;background:#fff;color:#111"
         return """
         <!doctype html><html><head><meta charset="utf-8">
@@ -76,7 +77,7 @@ struct HTMLBody: Hashable, Sendable {
         <meta http-equiv="x-dns-prefetch-control" content="off">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html,body{\(colors);margin:0;font:17px/1.45 -apple-system,sans-serif;overflow-wrap:break-word}body{padding:8px;box-sizing:border-box}img{max-width:100%;height:auto}</style>
-        </head><body>\(cleaned)<style>html,body{height:auto!important;min-height:0!important}
+        \(isDarkened && !followsDarkMode ? DarkEmail.waiting : "")</head><body>\(cleaned)<style>html,body{height:auto!important;min-height:0!important}
         html.narrow table{width:100%!important;min-width:0!important;max-width:100%!important}
         html.narrow td,html.narrow th{width:auto!important;min-width:0!important}
         html.narrow div{min-width:0!important;max-width:100%!important}

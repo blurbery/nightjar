@@ -102,6 +102,7 @@ private struct MessageView: View {
     let showSender: () -> Void
     let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorScheme) private var scheme
     @State private var showsEveryone = false
     /// On two lines when it is long or the text is large, to leave room for who sent it.
     private var date: String {
@@ -132,11 +133,20 @@ private struct MessageView: View {
                         }
                     } else { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
                 } else if let html = message.html {
-                    if !loadsImages && html.hasRemoteImages {
-                        Button("Load images", systemImage: "photo") { reading.imagesAllowed.insert(message.id) }.font(.subheadline).buttonStyle(.bordered)
-                            .accessibilityHint("Images can tell the sender you opened this email")
+                    let canDarken = scheme == .dark && store.settings.darkensEmails && !html.followsDarkMode, isDarkened = canDarken && !reading.keepsColours.contains(message.id)
+                    if canDarken || !loadsImages && html.hasRemoteImages {
+                        HStack {
+                            if !loadsImages && html.hasRemoteImages {
+                                Button("Load images", systemImage: "photo") { reading.imagesAllowed.insert(message.id) }
+                                    .accessibilityHint("Images can tell the sender you opened this email")
+                            }
+                            if canDarken {
+                                Button(isDarkened ? "Original colours" : "Dark colours", systemImage: isDarkened ? "sun.max" : "moon") { reading.keepsColours.formSymmetricDifference([message.id]) }
+                            }
+                        }
+                        .font(.subheadline).buttonStyle(.bordered)
                     }
-                    HTMLMessage(messageID: message.id, html: html, loadsImages: loadsImages, reading: reading)
+                    HTMLMessage(messageID: message.id, html: html, loadsImages: loadsImages, isDarkened: isDarkened, reading: reading)
                 } else {
                     Text(message.linkedText ?? AttributedString(message.text ?? "")).textSelection(.enabled).lineSpacing(3)
                 }
