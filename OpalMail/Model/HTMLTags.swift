@@ -65,7 +65,10 @@ enum HTMLTags {
             guard !isEnd else { continue }
             // Inside these, a "<" is only a letter.
             if ["style", "script", "title", "textarea"].contains(tag.name) {
-                let inside = min(at + 1, bytes.count), end = find("</\(tag.name)", from: inside) ?? bytes.count
+                let inside = min(at + 1, bytes.count), close = "</\(tag.name)"
+                var end = find(close, from: inside) ?? bytes.count
+                // Only its own name ends it, not a longer one that starts the same, such as "</stylesheet>".
+                while end + close.utf8.count < bytes.count, case let next = bytes[end + close.utf8.count], !isSpace(next), next != UInt8(ascii: ">"), next != UInt8(ascii: "/") { end = find(close, from: end + 1) ?? bytes.count }
                 if tag.name == "style" { tag.styles = text(inside..<end) }
                 at = end
             }
