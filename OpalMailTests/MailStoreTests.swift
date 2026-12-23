@@ -983,6 +983,13 @@ struct MailStoreTests {
         #expect(!store.hasJustClosed)
         store.closeThread()
         #expect(store.hasJustClosed && store.toast == nil)
+        // It passes, and changing view with nothing open doesn't count as closing an email.
+        try await Task.sleep(for: .seconds(0.85))
+        #expect(!store.hasJustClosed)
+        store.show(.social)
+        store.show(.primary)
+        await store.settle()
+        #expect(!store.hasJustClosed)
         #expect(await !service.labels(of: "a0").contains("UNREAD"))
         store.setRead(true, [try find("b", store)])
         store.setRead(false, [try find("a", store)])

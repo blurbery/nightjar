@@ -1259,10 +1259,11 @@ final class MailStore {
         leaveFiles()
         // Images are allowed for one visit, not for good: loading them again would tell the sender again.
         reading?.imagesAllowed = []
+        // Changing view closes whatever is open, which is often nothing.
+        if openThread != nil { closedAt = .now }
         openBase = nil
         openThread = nil
         reading = nil
-        closedAt = .now
     }
 
     /// Whether an email was closed a moment ago. Swiping back twice would otherwise mark one in the list as read.

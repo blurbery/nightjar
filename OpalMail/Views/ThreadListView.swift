@@ -43,13 +43,15 @@ struct ThreadListView: View {
     var body: some View { ScrollViewReader { list in content(list) } }
 
     /// The first one is what a full swipe does.
-    private func swipeButtons(_ actions: [SwipeAction], _ thread: MailThread) -> some View {
-        ForEach(actions, id: \.self) { action in
+    private func swipeButtons(_ actions: [SwipeAction], _ thread: MailThread, isLeading: Bool = false) -> some View {
+        // Swiping back twice is the same movement, so the second one mustn't do anything to a row.
+        let act = { (action: () -> Void) in if isWide || !isLeading || !store.hasJustClosed { action() } }
+        return ForEach(actions, id: \.self) { action in
             switch action {
-            case .archive: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
-            case .delete: Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } }
-            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { if isWide || !store.hasJustClosed { store.setRead(thread.isUnread, [thread]) } }.tint(.blue)
-            case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { store.toggleStar(thread) }.tint(.opalOrange)
+            case .archive: Button("Archive", systemImage: "archivebox") { act { withAnimation(.snappy) { store.archive([thread]) } } }.tint(.accentColor)
+            case .delete: Button("Delete", systemImage: "trash", role: .destructive) { act { withAnimation(.snappy) { store.bin([thread]) } } }
+            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { act { store.setRead(thread.isUnread, [thread]) } }.tint(.blue)
+            case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { act { store.toggleStar(thread) } }.tint(.opalOrange)
             case .restore: Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(.accentColor)
             case .deleteDraft: Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
             case .nothing: EmptyView()
@@ -66,7 +68,7 @@ struct ThreadListView: View {
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
                     .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
                     .swipeActions(edge: .trailing) { swipeButtons(store.settings.leftSwipe(in: store.scope), thread) }
-                    .swipeActions(edge: .leading) { swipeButtons(store.settings.rightSwipe(in: store.scope), thread) }
+                    .swipeActions(edge: .leading) { swipeButtons(store.settings.rightSwipe(in: store.scope), thread, isLeading: true) }
                     .onScrollVisibilityChange(threshold: 0.6) { if $0 { onScreen.ids.insert(thread.id) } else { onScreen.ids.remove(thread.id) } }
                     .onAppear { if thread.id == store.prefetchID { Task { await store.loadMore() } } }
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
