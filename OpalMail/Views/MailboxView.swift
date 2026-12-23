@@ -171,7 +171,8 @@ private struct MenuDrawer: View {
                 if isOpen {
                     // Tapping anywhere else closes it, the dock included, but only the page is dimmed.
                     Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
-                    Color.black.opacity(0.45).frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width : .infinity).allowsHitTesting(false).transition(.opacity)
+                    // Beside a dock it is the page's own colour, so no line shows where it ends.
+                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width : .infinity).allowsHitTesting(false).transition(.opacity)
                     MenuView(store: store, place: place, close: close)
                         .padding(.top, topRoom(screen.safeAreaInsets.top))
                         .menuPanel()
