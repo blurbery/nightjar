@@ -1,6 +1,6 @@
 # Privacy and security
 
-Opal Mail connects directly from your device to Google. There is no Opal Mail backend, analytics service or third-party SDK.
+Opal Mail reads and sends email directly between your device and Google. There is no analytics service or third-party SDK. The only server is an optional relay for notifications, which each person who builds the app runs themselves and which never sees an email.
 
 ## Google permissions (OAuth scopes)
 
@@ -25,8 +25,22 @@ A third is requested only if you use sender rules:
   - `openidconnect.googleapis.com` to fetch your profile photo URL, and `*.googleusercontent.com` over HTTPS (without your OAuth bearer token) to download the photo image. Redirects to other hosts are refused, and neither request is made if you didn't allow the permission.
 - **Sender profiles**: opening one asks Gmail for recent emails from that address, and nothing else. There is no contact lookup and no outside photo service. The list lives in memory until you close it.
 - **Address suggestions**: the first time you write an email, Opal Mail asks Gmail who your last 100 sent emails went to, and when. It asks for nothing else from them. The addresses are held in memory until the app closes, you switch account or you sign out, never saved on the device, and your contacts are never read.
-- **No intermediary servers**: credentials, tokens and message contents never pass through any server operated by Opal Mail.
+- **No intermediary servers**: credentials, tokens and message contents never pass through any server operated by Opal Mail. The [relay for notifications](#notifications) gets none of them.
 - **External content you choose to open**: if you tap **Load images** in an HTML email, or set **Load images** to **Always** in Settings, WebKit fetches HTTPS images from the hosts referenced in that message. If you tap a link in an email, iOS opens it outside the app.
+
+## Notifications
+
+They are off until you turn on **Settings > Notifications > New email**, separately for each account.
+
+1. Your device asks Gmail to report changes to a Google Pub/Sub topic in your own Google project. Google passes each report to the relay. A report holds the account's address and a number saying how far the account has got, and nothing about any email.
+2. The relay turns the address into a code (SHA-256), finds the devices waiting under that code, and asks Apple to wake them. It doesn't store or log the address.
+3. iOS runs a small part of Opal Mail for a few seconds. It asks Gmail, with the sign-in already on your device, what is new in Primary, and writes the notification itself.
+
+- **The relay keeps**, for each account's code: the token Apple gives for reaching your device, a hash of a random secret that only your device has, when it last woke your devices, and for a short time the number from the last report. It never has your Google sign-in, and removes everything when the last device turns notifications off. Someone who already knows an address could work out its code.
+- **Apple sees** the code, the number and the words "You may have new email", never who an email is from or its subject.
+- **On your device**, the account's address and a copy of its sign-in are kept in a second Keychain group, shared only by the app and the part that writes notifications, with the same protection as the sign-in itself. iOS keeps the notifications on screen, with the sender and subject, until they are opened or cleared. Whether they show on the Lock Screen is up to your iOS settings.
+- **Turning them off** or signing out removes all of that from the device at once, and tells the relay. Without a connection, the relay is told the next time you open the app.
+- **Who can use the relay**: it accepts reports only with Google's signature and from your own subscription, and devices only from a build that has its key.
 
 ## What is stored on your device
 

@@ -23,6 +23,7 @@ struct SettingsView: View {
                         isWritingSignature = false
                         if session.isSample { signOut() } else { asksToSignOut = true }
                     }
+                    if session.offersAlerts, let alerts = session.alerts { AlertSettings(store: store, session: session, alerts: alerts) }
                     ListSettings(settings: store.settings)
                     SettingsSection {
                         pageButton("Labels") { path = [.labels] }
@@ -52,6 +53,9 @@ struct SettingsView: View {
         .modifier(LabelNamingCard(store: store))
         .modifier(RulePrompts(store: store, session: session, questions: questions))
         .prompt(signingOut, isPresented: $asksToSignOut)
+        .modifier(AlertPrompt(alerts: session.alerts))
+        // One from an earlier try, after Settings had been closed.
+        .onAppear { session.alerts?.problem = nil }
         .presentationBackground(Color.opalSheet)
     }
 
@@ -133,6 +137,38 @@ private struct AccountSettings: View {
     }
 }
 
+private struct AlertSettings: View {
+    let store: MailStore
+    let session: Session
+    let alerts: Alerts
+
+    var body: some View {
+        SettingsSection(title: "Notifications", note: "Says who it's from and the subject. Only for Primary, never Social, Promotions or the rest.\(session.accounts.count > 1 ? " This is only for the account shown here." : "")") {
+            Toggle("New email", isOn: Binding { alerts.isOn(store.address) } set: { isOn in Task { await session.setAlerts(isOn) } })
+                .disabled(alerts.turningOn != nil)
+        }
+    }
+}
+
+/// Says why notifications couldn't be turned on.
+private struct AlertPrompt: ViewModifier {
+    let alerts: Alerts?
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content.prompt(prompt, isPresented: Binding { alerts?.problem != nil } set: { if !$0 { alerts?.problem = nil } })
+    }
+
+    private var prompt: Prompt {
+        guard alerts?.problem == .notAllowed else {
+            return Prompt(title: "Couldn't turn on notifications", text: "Check your connection and try again. Everything else still works.", choices: [.init(title: "OK")])
+        }
+        return Prompt(title: "Notifications are off", text: "Your device is set not to show notifications from Opal Mail. You can change that in its settings.", choices: [
+            .init(title: "Open settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }, .init(title: "Not now", role: .cancel),
+        ])
+    }
+}
+
 private struct ListSettings: View {
     @Bindable var settings: AppSettings
 
@@ -196,7 +232,7 @@ private struct AboutSettings: View {
 
     var body: some View {
         SettingsSection(title: "Privacy") {
-            Text("Your email goes only between this device and Google. \(name) has no server of its own, no ads and no analytics. It connects anywhere else only to load images in an email, or when you open a link.")
+            Text("Your email goes only between this device and Google. \(name) has no ads and no analytics. It connects anywhere else only to load images in an email, when you open a link, or for notifications. Those use a small server that wakes this device and never sees your email or your sign-in.")
                 .font(.subheadline).foregroundStyle(Color.opalGrey).padding(.vertical, 4)
         }
         SettingsSection(title: "About") { LabeledContent("Version", value: "\(version) (\(build))") }

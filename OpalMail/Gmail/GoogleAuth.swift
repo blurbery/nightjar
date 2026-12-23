@@ -55,35 +55,9 @@ struct SignInRequest: Sendable {
     }
 }
 
-extension Data {
-    var base64URL: String { base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "") }
-
-    init?(base64URL text: String) {
-        let base = text.replacing("-", with: "+").replacing("_", with: "/").replacing("=", with: "")
-        self.init(base64Encoded: base + String(repeating: "=", count: (4 - base.count % 4) % 4))
-    }
-}
-
-extension String {
-    /// Stands for an account where its address mustn't be written. The same however the address is capitalised.
-    var accountID: String { Data(SHA256.hash(data: Data(lowercased().utf8))).base64URL }
-    func isSameAccount(as other: String) -> Bool { lowercased() == other.lowercased() }
-}
-
 struct SavedSignIn: Codable, Equatable, Sendable {
     var refreshToken: String
     var address: String
-}
-
-/// Named pieces of data. Tests use memory instead of the Keychain.
-struct SecretItems: Sendable {
-    /// Oldest first, or nil if they can't be read.
-    var all: @Sendable () -> [(name: String, data: Data)]?
-    /// Adds one or changes it. If that fails, what was there stays.
-    var set: @Sendable (String, Data) -> Bool
-    var remove: @Sendable (String) -> Bool
-
-    static let keychain = SecretItems(all: Keychain.all, set: Keychain.set, remove: Keychain.remove)
 }
 
 /// Where the sign-ins are kept.
@@ -265,30 +239,4 @@ actor GoogleAuth {
         } catch let error as URLError where error.neverConnected { throw MailError.offline }
         catch is URLError { throw Task.isCancelled ? CancellationError() : MailError.noAnswer }
     }
-}
-
-private enum Keychain {
-    private static var service: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "io.github.blurbery.opalmail.google"] }
-    private static func query(_ name: String, _ more: [CFString: Any] = [:]) -> CFDictionary { service.merging([kSecAttrAccount: name]) { a, _ in a }.merging(more) { a, _ in a } as CFDictionary }
-
-    @Sendable static func all() -> [(name: String, data: Data)]? {
-        var found: CFTypeRef?
-        let status = SecItemCopyMatching(service.merging([kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true, kSecReturnData: true]) { a, _ in a } as CFDictionary, &found)
-        if status == errSecItemNotFound { return [] }
-        guard status == errSecSuccess, let items = found as? [[String: Any]] else { return nil }
-        func date(_ item: [String: Any]) -> Date { item[kSecAttrCreationDate as String] as? Date ?? .distantPast }
-        return items.sorted { date($0) < date($1) }.compactMap { item in
-            guard let name = item[kSecAttrAccount as String] as? String, let data = item[kSecValueData as String] as? Data else { return nil }
-            return (name, data)
-        }
-    }
-
-    /// Changes an item where it is, because deleting it first could lose it.
-    @Sendable static func set(_ name: String, _ data: Data) -> Bool {
-        let values: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        let status = SecItemUpdate(query(name), values as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound && SecItemAdd(query(name, values), nil) == errSecSuccess
-    }
-
-    @Sendable static func remove(_ name: String) -> Bool { [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(query(name))) }
 }

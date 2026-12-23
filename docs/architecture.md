@@ -1,6 +1,6 @@
 # Architecture
 
-Opal Mail is a single-target SwiftUI app (Swift 6, iOS 27.1) built around one `@MainActor @Observable` store (`MailStore`) and a `Sendable` service protocol (`MailService`) with two implementations: `GmailService` for live Gmail and `SampleMailService` for the in-memory sample mailbox.
+Opal Mail is a SwiftUI app (Swift 6, iOS 27.1) with a small extension for notifications, built around one `@MainActor @Observable` store (`MailStore`) and a `Sendable` service protocol (`MailService`) with two implementations: `GmailService` for live Gmail and `SampleMailService` for the in-memory sample mailbox.
 
 ## Parts of the app
 
@@ -21,6 +21,7 @@ flowchart LR
 - **`OpalMail/App/`**: `OpalMailApp` and `Session` own the sign-in lifecycle, know every account, and hold the active `MailStore` and `AppSettings`.
 - **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `UserLabel`, `SenderRule`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`, `HTMLText`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf`, `AppSettings` and `MailStore`.
 - **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache), `Download` (files) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
+- **`Alerts/`**, **`Shared/`** and **`relay/`**: see [Notifications](#notifications).
 - **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `LabelViews`, `SenderView`, `RuleViews`, `ComposeView`, `SettingsView`, `HTMLMessage` and `Style`.
 
 ## MailStore
@@ -162,6 +163,19 @@ Emails follow a two-path renderer:
 - `Session.allowRules(using:)` signs in to the same account again with `gmail.settings.basic` added, because Google doesn't support adding a scope from an installed app. `finish` sets `allowsRules` from what Google says was granted. `keepsRules` makes later sign-ins to that account ask for it again, and only those.
 - A filter request without the permission throws `rulesNotAllowed`, not `missingPermission`, so it never leads to **Sign in again**.
 - `GoogleAuth` is an `actor` that coalesces concurrent refreshes into a single `refreshing` task, refreshes tokens when fewer than 60 seconds remain, persists `SavedSignIn` (`refreshToken` and `address`) through `SignInStorage` in the Keychain under service `io.github.blurbery.opalmail.google` with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, and on sign-out deletes that account's Keychain item before revoking the refresh token with Google.
+
+## Notifications
+
+Four parts, because iOS won't let an app wait for email by itself:
+
+1. **Gmail** is asked, with `users.watch`, to report changes to a Pub/Sub topic. Other categories, Spam, Bin, Sent and drafts are left out. It forgets after a week, so [NewMail.swift](../Shared/NewMail.swift) asks again when a day has passed, whenever the app opens or a notification arrives.
+2. **The relay** ([relay/](../relay)) is a Cloudflare Worker with one Durable Object per account, named by `String.accountID`. It checks that a report has Google's signature, passes on the first change at once and gathers any others within 5 seconds into one, and tries again if Apple can't be reached.
+3. **[AlertService.swift](../Alerts/AlertService.swift)**, a notification service extension, runs for each nudge. `NewMail.check` reads Gmail's history since the last one, waits briefly if Gmail hasn't caught up with its own report, and returns new email in Primary along with what has been read or put away. `NewMail.isNew` must agree with `Mailbox.primary`, and a test compares them.
+4. **[Alerts.swift](../OpalMail/App/Alerts.swift)** in the app turns them on and off, passes on a new sign-in or device token when the app comes to the front, opens what is tapped, and for a few seconds after you leave takes away the quiet notification that your own last change caused.
+
+[AlertAccount.swift](../Shared/AlertAccount.swift) keeps what the extension needs in a Keychain group of its own. The app alone writes `AlertAccount`. `AlertProgress` belongs to `NewMail.check` once it has started, and `AlertStanding`, written by both, is separate so that neither can undo the other's progress. An answer is dropped if the account was turned off, or off and on again, while Gmail was answering. The app's sign-ins stay where they were, out of the extension's reach, and only accounts with notifications on are copied. Progress is saved only after Gmail has answered everything, so a failure shows an email late rather than never.
+
+A build from Xcode and one from TestFlight use different Apple servers. The relay finds out which by trying the other when the first doesn't know the device.
 
 ## Colours
 

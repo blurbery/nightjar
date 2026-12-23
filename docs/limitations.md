@@ -4,7 +4,6 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 
 ## Not built yet
 
-- **Notifications**: there are no push or background notifications. New mail is fetched only while the app is open.
 - **Offline mail storage**: emails are kept in memory only and are not saved to disk for offline reading. Offline label changes wait in memory while the app stays open, not across app restarts.
 - **Automatic drafts**: an email is saved as a draft only when you choose to. Several drafts can't be changed at once.
 - **Inline (`cid:`) images**: embedded `cid:` images inside HTML emails are not fetched or displayed.
@@ -13,12 +12,14 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Bcc and links**: you can't add **Bcc** to a new email, though one already on a draft is kept. Formatting can't include links or pictures within the text. Quoted or forwarded text cannot be edited before sending.
 - **Deleting labels**: you can make and rename labels, but not delete them or change their colours. Deleting one can't be undone, so do that in Gmail.
 - **Other rules**: a rule can only be for one sender, and only send their email to one place. For anything else, such as rules by subject, use Gmail's filters.
-- **All accounts together**: one account is open at a time. There is no combined inbox, and new mail in your other accounts isn't checked or counted until you open them.
+- **All accounts together**: one account is open at a time. There is no combined inbox, and new mail in your other accounts isn't counted until you open them, though each can have notifications.
+- **Notification badge and buttons**: the app's icon shows no count, and a notification has no **Archive** or **Reply** of its own.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
 - **Permanent deletion**: there is no "Delete forever" or "Empty Bin" action. By design, Opal Mail uses the `gmail.modify` scope instead of full account access, so Gmail removes items in **Bin** and **Spam** automatically after 30 days.
 
 ## Known limits
 
+- **Notifications**: they need a relay, which each person who builds the app sets up. See [Set up notifications](set-up-notifications.md). Gmail says only that something changed, not what. So reading or archiving email on another device can leave one silent **No new email** in your notifications, because iOS doesn't let an app show nothing. It has no banner or sound, there is never more than one, and it goes when you open Opal Mail. What you do in the app itself is cleared up as you leave. If your device wakes but can't reach Gmail, it says **You may have new email**. At most 8 emails are shown at once.
 - **Switching account**: the list, your place in it, open searches and **Undo** start afresh each time. An account's photo shows as an initial until that account has been open since the app started.
 - **Several accounts in Google Testing mode**: each account has to be on the project's list of test users, and each has its own 7-day limit.
 - **Forwarding**: **Forward** passes on the same email that **Reply** answers, not an earlier one in the conversation. The write page shows the original's words, not its design. A forward can't be saved as a draft while its files are still downloading. Attached emails are passed on as `.eml` files.

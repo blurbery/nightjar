@@ -13,6 +13,8 @@ protocol MailService: Sendable {
     func photo() async -> Data?
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage
+    /// One conversation, without its contents. Nil if it has gone.
+    func thread(_ id: String) async throws -> MailThread?
     /// The same, handing over the first conversations while the rest are still arriving.
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage
     /// The newest emails from exactly this address, up to 10, leaving out Spam, Bin and drafts.
@@ -53,6 +55,7 @@ protocol MailService: Sendable {
 
 extension MailService {
     func photo() async -> Data? { nil }
+    func thread(_ id: String) async throws -> MailThread? { nil }
     func sentEmails(pageToken: String?) async throws -> (emails: [SentEmail], next: String?) { ([], nil) }
     func foldedCategories() async throws -> [String: Bool] { [:] }
     var asksBeforeRules: Bool { false }

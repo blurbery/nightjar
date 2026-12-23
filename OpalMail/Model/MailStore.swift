@@ -248,6 +248,8 @@ final class MailStore {
     @ObservationIgnored private var staleCounts: Set<Mailbox> = []
     /// Categories that Gmail shows in Primary, because their tabs are turned off there.
     @ObservationIgnored private var folded: Set<String> = []
+    /// Whether each category's tab is turned off, for notifications. Only those Gmail could tell, and nil until it has.
+    private(set) var tabs: [String: Bool]?
     /// Goes up each time a label is made or renamed, to spot a list of labels asked for before that.
     @ObservationIgnored private var labelChanges = 0
     @ObservationIgnored private var accountTask: Task<Void, Never>?
@@ -387,6 +389,7 @@ final class MailStore {
                 if let tabs = await tabs, !isStopped {
                     // One with no email says nothing, so what was known about it stands.
                     let now = folded.subtracting(tabs.filter { !$0.value }.keys).union(tabs.filter(\.value).keys)
+                    self.tabs = (self.tabs ?? [:]).merging(tabs) { $1 }
                     if now != folded {
                         folded = now
                         for index in base.indices { base[index].shown = shown(base[index]) }
@@ -888,13 +891,14 @@ final class MailStore {
     // MARK: Reading
 
     /// `box` is the view it is opened from, when that isn't the list on screen.
-    func open(_ thread: MailThread, in box: Mailbox? = nil) {
+    /// `isFresh` if it has only just come from Gmail, so it may have an email the list doesn't know of.
+    func open(_ thread: MailThread, in box: Mailbox? = nil, isFresh: Bool = false) {
         let box = box ?? scope
         if box == .drafts { return openDraft(thread) }
         // The same conversation can be open from another view, where its buttons are for other emails in it.
         guard reading?.threadID != thread.id || openScope != box else { return }
         leaveFiles()
-        openBase = base.first { $0.thread.id == thread.id } ?? Entry(thread: thread)
+        openBase = (isFresh ? nil : base.first { $0.thread.id == thread.id }) ?? Entry(thread: thread)
         openScope = box
         let thread = box.scoped(thread)
         openThread = thread
@@ -923,6 +927,19 @@ final class MailStore {
             Task { await finishBodies(in: reading) }
         } else { loadMessages() }
         prefetchAround(thread)
+    }
+
+    /// Opens a conversation from a notification, which may not be in the list on screen, or in any list yet.
+    func openAlerted(_ id: String) async {
+        guard draft == nil, nextDraft == nil else { return }
+        isShowingSettings = false
+        sender = nil
+        do {
+            guard let thread = try await service.thread(id), !isStopped, draft == nil, nextDraft == nil else { return }
+            endSelecting()
+            open(thread, in: scope == .primary || scope == .inbox ? scope : .primary, isFresh: true)
+            await refresh()
+        } catch { report(error) }
     }
 
     /// Fetches conversations before they are asked for, so opening one is instant. Never marks anything read.

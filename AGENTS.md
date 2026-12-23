@@ -11,6 +11,8 @@ A free, open source Gmail client for iPhone Duo, iPhone and iPad.
   that works (`gmail.modify`, and `userinfo.profile` only for the profile photo) and follow Google's Limited Use policy.
 - `gmail.settings.basic` is only for sender rules, because Gmail filters need it. Ask for it the first time someone
   uses them, never at an ordinary sign-in, and keep everything else working if they say no.
+- Notifications go through the relay in `relay/`, which may learn only that something changed in an account. Never send
+  it an address, a Google sign-in or anything from an email.
 - Never commit a client ID, signing team, token or real email. They belong in
   `Config/Local.xcconfig`, which Git ignores. Tests and previews use sample mail.
 - The app name lives in one place, `project.yml`.

@@ -72,8 +72,9 @@ final class MemoryStorage: Sendable {
     var saved: SavedSignIn? { all.first }
     func setReadable(_ canRead: Bool) { state.withLock { $0.canRead = canRead } }
     func setWritable(_ canWrite: Bool) { state.withLock { $0.canWrite = canWrite } }
-    var storage: SignInStorage {
-        SignInStorage(items: SecretItems(all: { self.state.withLock { $0.canRead ? $0.items : nil } }, set: { name, data in
+    var storage: SignInStorage { SignInStorage(items: items) }
+    var items: SecretItems {
+        SecretItems(all: { self.state.withLock { $0.canRead ? $0.items : nil } }, set: { name, data in
             self.state.withLock { state in
                 guard state.canWrite else { return false }
                 if let index = state.items.firstIndex(where: { $0.name == name }) { state.items[index].data = data } else { state.items.append((name, data)) }
@@ -85,7 +86,7 @@ final class MemoryStorage: Sendable {
                 state.items.removeAll { $0.name == name }
                 return true
             }
-        }))
+        })
     }
 }
 
