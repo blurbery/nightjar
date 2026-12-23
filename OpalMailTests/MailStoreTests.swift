@@ -246,10 +246,22 @@ struct MailStoreTests {
     private let inbox: Set<String> = ["INBOX", "CATEGORY_PERSONAL"]
     private var unread: Set<String> { inbox.union(["UNREAD"]) }
 
-    private func thread(_ id: String, _ labels: Set<String>..., at date: Date = .now) -> MailThread {
+    /// All from the same moment unless a test says otherwise, so they stay in the order they are given.
+    private static let today = Date.now
+    private func thread(_ id: String, _ labels: Set<String>..., at date: Date = today) -> MailThread {
         MailThread(id: id, sender: id, subject: id, snippet: "", date: date, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) },
                    drafts: labels.enumerated().filter { $1.contains("DRAFT") }.map { "\(id)\($0.offset)" })
     }
+    @Test func theNewestIsAlwaysAtTheTop() async {
+        let hour = 3600.0, dates = [2, 4, 1, 3].map { Self.today - $0 * hour }
+        let service = ControlledService(zip(["a", "b", "c", "d"], dates).map { thread($0, inbox, at: $1) }), store = await opened(service)
+        #expect(store.threads.map(\.id) == ["c", "a", "d", "b"])
+        // One with a new reply comes up, and those from the same moment stay as they were.
+        await service.setThreads([thread("b", inbox, at: Self.today), thread("a", inbox, at: dates[0]), thread("d", inbox, at: dates[0]), thread("c", inbox, at: dates[2])])
+        await store.refresh()
+        #expect(store.threads.map(\.id) == ["b", "c", "a", "d"])
+    }
+
     private func opened(_ service: any MailService, _ mailbox: Mailbox = .primary) async -> MailStore {
         let store = MailStore(service: service, retryDelay: .seconds(600))
         await store.start()

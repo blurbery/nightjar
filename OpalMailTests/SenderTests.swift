@@ -7,8 +7,10 @@ struct SenderTests {
     private let inbox: Set<String> = ["INBOX", "CATEGORY_PERSONAL"], sam = MailContact(name: "Sam", address: "a@example.com")
     private var unread: Set<String> { inbox.union(["UNREAD"]) }
 
+    /// All from the same moment, so they stay in the order they are given.
+    private static let today = Date.now
     private func thread(_ id: String, _ labels: Set<String>...) -> MailThread {
-        MailThread(id: id, sender: id, subject: id, snippet: "", date: .now, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
+        MailThread(id: id, sender: id, subject: id, snippet: "", date: Self.today, messages: labels.enumerated().map { MessageRef(id: "\(id)\($0)", labels: $1) })
     }
     private func opened(_ service: any MailService, _ mailbox: Mailbox = .primary) async -> MailStore {
         let store = MailStore(service: service, address: "me@example.com", retryDelay: .seconds(600))

@@ -227,7 +227,7 @@ struct ReceivedFilesTests {
     private let contents = ["a.jpg": Data([1, 2, 3]), "a.pdf": Data([4, 5, 6]), "a.html": Data("<p>".utf8)]
 
     private func opened(photos: PhotoSaver = PhotoSaver(isAllowed: { true }, save: { _, _ in })) async throws -> (MailStore, ControlledService, MailMessage, FileShelf) {
-        let threads = ["t", "u"].map { MailThread(id: $0, sender: "A", subject: $0, snippet: "", date: .now, messages: [MessageRef(id: "\($0)0", labels: ["INBOX", "CATEGORY_PERSONAL"])]) }
+        let now = Date.now, threads = ["t", "u"].map { MailThread(id: $0, sender: "A", subject: $0, snippet: "", date: now, messages: [MessageRef(id: "\($0)0", labels: ["INBOX", "CATEGORY_PERSONAL"])]) }
         let service = ControlledService(threads), shelf = shelf()
         await service.setFiles(contents)
         await service.setMessages([MailMessage(id: "t0", from: MailContact(name: "A", address: "a@example.com"), date: .now, attachments: [photo, pdf, page], labels: ["INBOX", "CATEGORY_PERSONAL"])], in: "t")

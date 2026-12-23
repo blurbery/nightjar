@@ -12,7 +12,7 @@ Your mail is grouped into main views, folders and your own Gmail labels.
 
 **Primary** shows the same emails as in Gmail. If you turned off a tab there, such as **Updates**, Gmail puts those emails in Primary, and so does Opal Mail. **Updates** still shows them by themselves.
 
-The main views show their unread message count (up to `99+`) in the menu, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it.
+The main views show their unread message count (up to `99+`) in the menu, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it. Lists show the newest first, by the time on each row, so a new reply brings its conversation to the top.
 
 ## Marks in the list
 
