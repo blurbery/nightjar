@@ -108,8 +108,9 @@ struct SignInStorage: Sendable {
         return items.set(kept.first { $0.signIn.address.isSameAccount(as: signIn.address) }?.name ?? "account " + signIn.address.lowercased(), data)
     }
 
-    /// Every account's, in the order they were added.
-    func read() -> [SavedSignIn] { lock.withLock { kept()?.map(\.signIn) ?? [] } }
+    /// Every account's, in the order they were added. Nil if they can't be read, such as before the device has been
+    /// unlocked for the first time, which is not the same as there being none.
+    func read() -> [SavedSignIn]? { lock.withLock { kept()?.map(\.signIn) } }
 
     /// Adds an account, or replaces the sign-in of the same one.
     func save(_ signIn: SavedSignIn) -> Bool { lock.withLock { put(signIn) } }
@@ -127,9 +128,9 @@ struct SignInStorage: Sendable {
     }
 
     /// The account used last. An address, so it is kept here and not with the settings.
-    func lastUsed() -> String? { items.all()?.first { $0.name == Self.current }.map { String(decoding: $0.data, as: UTF8.self) } }
+    func lastUsed() -> String? { lock.withLock { items.all()?.first { $0.name == Self.current }.map { String(decoding: $0.data, as: UTF8.self) } } }
     func setLastUsed(_ address: String?) {
-        if let address { _ = items.set(Self.current, Data(address.utf8)) } else { _ = items.remove(Self.current) }
+        lock.withLock { if let address { _ = items.set(Self.current, Data(address.utf8)) } else { _ = items.remove(Self.current) } }
     }
 }
 

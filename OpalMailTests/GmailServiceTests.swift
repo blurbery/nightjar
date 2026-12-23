@@ -61,18 +61,19 @@ final class FakeServer: URLProtocol {
 
 /// Stands in for the Keychain.
 final class MemoryStorage: Sendable {
-    struct State { var items: [(name: String, data: Data)], canWrite = true }
+    struct State { var items: [(name: String, data: Data)], canWrite = true, canRead = true }
     let state: Mutex<State>
     /// The first one is where versions with room for only one account kept it.
     init(_ saved: SavedSignIn...) {
         state = Mutex(State(items: saved.enumerated().map { ($0 == 0 ? "sign-in" : "account " + $1.address, try! JSONEncoder().encode($1)) }))
     }
     var names: [String] { state.withLock { $0.items.map(\.name) } }
-    var all: [SavedSignIn] { storage.read() }
+    var all: [SavedSignIn] { storage.read() ?? [] }
     var saved: SavedSignIn? { all.first }
+    func setReadable(_ canRead: Bool) { state.withLock { $0.canRead = canRead } }
     func setWritable(_ canWrite: Bool) { state.withLock { $0.canWrite = canWrite } }
     var storage: SignInStorage {
-        SignInStorage(items: SecretItems(all: { self.state.withLock { $0.items } }, set: { name, data in
+        SignInStorage(items: SecretItems(all: { self.state.withLock { $0.canRead ? $0.items : nil } }, set: { name, data in
             self.state.withLock { state in
                 guard state.canWrite else { return false }
                 if let index = state.items.firstIndex(where: { $0.name == name }) { state.items[index].data = data } else { state.items.append((name, data)) }
@@ -734,7 +735,13 @@ struct GmailServiceTests {
         let other = SavedSignIn(refreshToken: "other", address: "other@example.com"), saved = MemoryStorage(other)
         let auth = GoogleAuth(config: config, saved: me, storage: saved.storage, session: google("me@example.com"))
         _ = try await auth.accessToken()
-        #expect(saved.saved == other)
+        #expect(saved.all == [other])
+        // Nor over a newer one of the same account.
+        let newer = SavedSignIn(refreshToken: "newer", address: me.address)
+        saved.storage.renew(me, with: SavedSignIn(refreshToken: "late", address: me.address))
+        #expect(saved.all == [other] && saved.storage.save(newer))
+        saved.storage.renew(me, with: SavedSignIn(refreshToken: "late", address: me.address))
+        #expect(saved.all == [other, newer])
     }
 
     @Test func requestsShareOneRenewal() async throws {

@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct OpalMailApp: App {
     @UIApplicationDelegateAdaptor private var orientation: OrientationLock
+    @Environment(\.scenePhase) private var phase
     @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared)
 
     var body: some Scene {
@@ -13,7 +14,7 @@ struct OpalMailApp: App {
                     MailboxView(store: store, session: session)
                         .id(ObjectIdentifier(store))
                         // Anything changed now could be lost on the way to the other account.
-                        .allowsHitTesting(session.opening == nil)
+                        .disabled(session.opening != nil)
                 } else {
                     WelcomeView(session: session)
                 }
@@ -21,6 +22,7 @@ struct OpalMailApp: App {
             .modifier(AccountPrompts(session: session))
             .background(WindowAppearance(appearance: session.settings.appearance))
             .background(HingeReader())
+            .onChange(of: phase, initial: true) { if phase == .active { session.readSignIns() } }
         }
     }
 }
@@ -76,11 +78,27 @@ final class Session {
         // Clears what earlier versions left on disk.
         URLCache.shared.removeAllCachedResponses()
         FileShelf.shared.clear()
-        if config != nil { signedIn = storage.read().map(\.address) }
-        let last = signedIn.count > 1 ? storage.lastUsed() : nil, address = signedIn.first { last?.isSameAccount(as: $0) == true } ?? signedIn.first
-        if let address { own.belong(to: address) }
-        if ProcessInfo.processInfo.arguments.contains("-sampleMail") { openSample() }
-        else if let address, let saved = savedSignIn(for: address) { show(saved, address, own) }
+        if ProcessInfo.processInfo.arguments.contains("-sampleMail") {
+            readSignIns(opens: false)
+            openSample()
+        } else { readSignIns() }
+    }
+
+    /// Whether the saved sign-ins are still to be read. iOS can start the app before the device has first been unlocked,
+    /// and then they can't be. That mustn't pass for being signed out.
+    private(set) var isWaitingForSignIns = true
+
+    /// Finds the accounts and opens the one used last. Tried again whenever the app comes to the front, until it works.
+    func readSignIns(opens: Bool = true) {
+        guard isWaitingForSignIns else { return }
+        guard config != nil else { return isWaitingForSignIns = false }
+        guard let saved = storage.read() else { return }
+        isWaitingForSignIns = false
+        signedIn = saved.map(\.address)
+        let last = signedIn.count > 1 ? storage.lastUsed() : nil
+        guard let address = signedIn.first(where: { last?.isSameAccount(as: $0) == true }) ?? signedIn.first else { return }
+        own.belong(to: address)
+        if opens, store == nil, let account = savedSignIn(for: address) { show(account, address, own) }
     }
 
     // MARK: Opening an account
@@ -91,8 +109,11 @@ final class Session {
 
     private typealias SignedIn = (auth: GoogleAuth, service: GmailService)
 
+    /// Accounts that were left while renewing their sign-in, which has to be saved before it is read again.
+    @ObservationIgnored private var resting: [String: Task<Void, Never>] = [:]
+
     private func savedSignIn(for address: String) -> SignedIn? {
-        guard let config, let saved = storage.read().first(where: { $0.address.isSameAccount(as: address) }) else { return nil }
+        guard let config, let saved = storage.read()?.first(where: { $0.address.isSameAccount(as: address) }) else { return nil }
         let network = connection(), auth = GoogleAuth(config: config, saved: saved, storage: storage, session: network)
         return (auth, GmailService(auth: auth, session: network))
     }
@@ -135,6 +156,10 @@ final class Session {
         if agreed == 0 { await store.finishChanges(within: patience) }
         // From here to the end nothing else can happen, so no change can slip in after this is checked.
         guard current == attempt, self.store === store, !store.isWriting else { return }
+        if let rest = resting[address.accountID] {
+            await rest.value
+            guard current == attempt, self.store === store, !store.isWriting else { return }
+        }
         guard store.unconfirmedChanges <= agreed else { return leaving = Leaving(address: address, changes: store.unconfirmedChanges) }
         if isSample {
             guard let next = samples.first(where: { $0.address.isSameAccount(as: address) }) else { return }
@@ -148,7 +173,8 @@ final class Session {
         let old = auth
         open(next, address)
         // It may be waiting for Google, which mustn't hold this up.
-        Task { await old?.rest() }
+        let left = store.address.accountID
+        resting[left] = Task { await old?.rest() }
     }
 
     /// The account's photo, if it has been open since the app started.
@@ -161,6 +187,10 @@ final class Session {
     /// Asks Google to allow sender rules as well, for this account only. Says whether it did. Saying no changes nothing.
     func allowRules(using browser: WebAuthenticationSession) async -> Bool {
         guard let store, !isSample else { return isSample }
+        guard !isSigningOut else {
+            errorText = "Another account is still signing out. Try again in a moment."
+            return false
+        }
         await signIn(using: browser, as: store.address, allowingRules: true)
         return self.store === store && settings.allowsRules
     }
@@ -223,7 +253,9 @@ final class Session {
         let new = try await candidate.accept(address: address, in: storage)
         // Signing out in the meantime has to win. Nothing can come between this and saving.
         guard current == attempt else { return }
-        guard storage.save(new) else { throw MailError.badResponse }
+        // The others may not have been read yet, and nothing of theirs may be forgotten below.
+        readSignIns(opens: false)
+        guard !isWaitingForSignIns, storage.save(new) else { throw MailError.badResponse }
         let place = signedIn.firstIndex { $0.isSameAccount(as: address) }
         if let place { signedIn[place] = address } else {
             // Whatever is left of an account that isn't signed in goes, even this one's. A new account starts without.
@@ -234,6 +266,8 @@ final class Session {
             let old = auth
             auth = candidate
             settings.allowsRules = allowsRules
+            // It may not allow the photo this time.
+            photos[address.accountID] = nil
             store.signedInAgain(using: service)
             await old?.retire()
             return

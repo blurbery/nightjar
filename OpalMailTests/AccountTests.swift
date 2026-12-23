@@ -401,6 +401,41 @@ extension GmailServiceTests {
         #expect(session.store == nil && session.accounts.isEmpty)
     }
 
+    /// iOS can start the app before the device has first been unlocked, when nothing in the Keychain can be read.
+    @Test @MainActor func aLockedDeviceIsNotSignedOut() async throws {
+        let name = "test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let saved = MemoryStorage(kept("a"), kept("b")), other = AppSettings(defaults: defaults, account: "b@example.com")
+        (other.signature, other.allowsRules) = ("Bee", true)
+        saved.setReadable(false)
+        let session = session(saved, ManyAccounts(), defaults)
+        #expect(session.store == nil && session.isWaitingForSignIns && session.accounts.isEmpty)
+        // Signing in now can't forget the others, because it isn't known who they are.
+        await #expect(throws: MailError.badResponse) { try await add("c", to: session) }
+        #expect(AppSettings(defaults: defaults, account: "b@example.com").signature == "Bee")
+        saved.setReadable(true)
+        session.readSignIns()
+        #expect(!session.isWaitingForSignIns && session.accounts == ["a@example.com", "b@example.com"] && session.store?.address == "a@example.com")
+        try await add("c", to: session)
+        let kept = AppSettings(defaults: defaults, account: "b@example.com")
+        #expect(kept.signature == "Bee" && kept.allowsRules && saved.all.count == 3)
+    }
+
+    /// Google can swap the sign-in while renewing it, and the old one stops working at once.
+    @Test @MainActor func goingStraightBackWaitsForTheRenewedSignIn() async throws {
+        let saved = MemoryStorage(kept("a"), kept("b")), google = ManyAccounts()
+        google.set { ($0.renewDelay, $0.rotated) = (0.3, "a-2") }
+        let session = session(saved, google), first = try #require(session.store)
+        let loading = Task { await first.refresh() }
+        try await Task.sleep(for: .milliseconds(60))
+        await session.open("b@example.com")
+        #expect(session.store?.address == "b@example.com")
+        await session.open("a@example.com")
+        #expect(session.store?.address == "a@example.com")
+        #expect(saved.all.first?.refreshToken == "a-2")
+        await loading.value
+    }
+
     /// A look chosen in one account is the same in the next. Only what is personal isn't.
     @Test @MainActor func sharedChoicesFollowToAnotherAccount() {
         let first = AppSettings()

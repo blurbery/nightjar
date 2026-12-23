@@ -875,9 +875,13 @@ final class MailStore {
         photo = nil
         needsSignIn = false
         errorText = nil
-        if sender?.errorText != nil { loadSender() }
+        // Whatever still asks with the old sign-in would be told that it has ended, and ask for another.
+        let wasReading = readTask != nil && reading?.messages == nil, hadSender = sender?.emails == nil
+        [accountTask, readTask, senderTask, countTask, prefetchTask].forEach { $0?.cancel() }
+        accountTask = nil
+        if sender != nil, sender?.errorText != nil || hadSender { loadSender() }
         if rulesError != nil || sender != nil { loadRules() }
-        if reading?.errorText != nil || reading?.failedBodies.isEmpty == false { loadMessages() }
+        if wasReading || reading?.errorText != nil || reading?.failedBodies.isEmpty == false { loadMessages() }
         Task { await refresh() }
     }
 
