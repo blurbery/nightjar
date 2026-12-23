@@ -5,6 +5,8 @@ struct ThreadListView: View {
     let store: MailStore
     let session: Session
     let isWide: Bool
+    /// On a wide screen, whether the menu is beside this.
+    var showsMenu = false
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -44,7 +46,7 @@ struct ThreadListView: View {
             switch action {
             case .archive: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
             case .delete: Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } }
-            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { store.setRead(thread.isUnread, [thread]) }.tint(.blue)
+            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { if isWide || !store.hasJustClosed { store.setRead(thread.isUnread, [thread]) } }.tint(.blue)
             case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { store.toggleStar(thread) }.tint(.opalOrange)
             case .restore: Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(.accentColor)
             case .deleteDraft: Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
@@ -110,7 +112,16 @@ struct ThreadListView: View {
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
-                ToolbarItem(placement: .topBarLeading) { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 10) {
+                        // Beside the title whether the menu is there or not, so the button, title and list move as one.
+                        if isWide {
+                            Button(showsMenu ? "Hide menu" : "Show menu", systemImage: "sidebar.left", action: openMenu)
+                                .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular, in: .circle)
+                        }
+                        Text(store.title(of: store.mailbox)).font(isWide ? .title2.bold() : .title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
+                    }
+                }
                     .sharedBackgroundVisibility(.hidden)
             }
             if store.isSelecting && !isWide {
@@ -176,7 +187,7 @@ private struct ListHeader: View {
                     Text("Gmail deletes these for good after 30 days.").font(.footnote).foregroundStyle(Color.opalGrey)
                 }
                 if !isWide { CategoryBar(store: store) }
-                if !store.threads.isEmpty, store.mailbox != .drafts { TipRow(tip: .select, settings: store.settings) }
+                if !store.threads.isEmpty, store.mailbox != .drafts { TipRow(tip: .select, settings: store.settings, keepsHeight: isWide) }
             }
         }
         .buttonStyle(.borderless)

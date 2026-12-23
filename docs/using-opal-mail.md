@@ -128,7 +128,7 @@ There is no permanent delete button. As noted in the **Bin** and **Spam** header
 
 ## Undo
 
-Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 10 seconds (25 with VoiceOver) with an **Undo** button. The ring beside it counts down the seconds left.
+Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 10 seconds (25 with VoiceOver) with an **Undo** button. The ring beside it counts down the seconds left. Marking one email read or unread shows no bar, because doing it again undoes it.
 
 Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answered yet or your connection dropped. Starring and sending an email do not have an Undo button.
 
@@ -279,7 +279,7 @@ If Google asks you to sign in again, use the same account, so changes still wait
 Opal Mail adapts to each device and screen width:
 
 - **iPhone Duo closed**: a single-column list with a side dock for **Profile and menu**, **Search**, **Write an email** and selection or reading actions. Tap **Profile and menu** to slide the menu over the page, leaving the dock in view. Your photo and the **Settings** button are down its left side. Or switch views with the category bar under the header. The app stays upright while the Duo is closed.
-- **iPhone Duo open**: three areas side by side: the menu, the email list and the open email. Held upright, there is room for two, so **Show menu** brings the menu over the list. The list ends at the fold so an email never straddles the hinge. Tap **Hide menu** to give the list more room. Folding the Duo keeps your open email and scroll position; if you were selecting emails, folding keeps the selection and closes the open email.
+- **iPhone Duo open**: three areas side by side: the menu, the email list and the open email. Held upright, there is room for two, and **Show menu** slides the menu over the list. The list ends at the fold so an email never straddles the hinge. Tap **Hide menu** beside the list's title, or swipe the menu left, to give the list more room. The same button brings it back. Folding the Duo keeps your open email and scroll position; if you were selecting emails, folding keeps the selection and closes the open email.
 - **iPhone**: a single-column list with **Profile and menu** in the top right, **Search** and **Write an email** in the bottom bar, and the category bar under the header.
 - **iPad**: the same menu, list and reading layout as an open iPhone Duo, with toolbar buttons along the top.
 

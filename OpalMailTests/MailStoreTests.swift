@@ -723,17 +723,18 @@ struct MailStoreTests {
     }
 
     @Test func newestRequestWinsOverAnUndo() async throws {
-        let service = ControlledService([thread("a", unread)])
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
         let store = await opened(service)
         await service.changing.close()
-        store.setRead(true, [try find("a", store)])
+        store.setRead(true, store.threads)
         await service.changing.waitForArrival()
         store.toast?.undo?()
         #expect(store.threads[0].isUnread)
-        store.setRead(true, [try find("a", store)])
+        store.setRead(true, store.threads)
         await service.changing.open()
         await store.settle()
         #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "b0") == inbox)
         #expect(!store.threads[0].isUnread)
     }
 
@@ -785,10 +786,10 @@ struct MailStoreTests {
     }
 
     @Test func undoStillWorksWhenAReloadAlreadyShowsTheLostChange() async throws {
-        let service = ControlledService([thread("a", unread)])
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
         let store = await opened(service)
         await service.loseAnswer(to: 1)
-        store.setRead(true, [try find("a", store)])
+        store.setRead(true, store.threads)
         let undo = store.toast?.undo
         await store.settle()
         store.show(.inbox)
@@ -799,6 +800,7 @@ struct MailStoreTests {
         undo?()
         await store.settle()
         #expect(await service.labels(of: "a0") == unread)
+        #expect(await service.labels(of: "b0") == unread)
     }
 
     @Test func olderFailureKeepsTheNewerUndo() async throws {
@@ -971,6 +973,26 @@ struct MailStoreTests {
         await store.settle()
         #expect(await service.labels(of: "a0").contains("UNREAD") == false)
         #expect(await service.labels(of: "s0") == now ?? [])
+    }
+
+    /// Opening an email, or marking one, is easily done again. Several at once are not.
+    @Test func readingOneEmailOffersNoUndo() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("c", unread)]), store = await opened(service)
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(!store.hasJustClosed)
+        store.closeThread()
+        #expect(store.hasJustClosed && store.toast == nil)
+        #expect(await !service.labels(of: "a0").contains("UNREAD"))
+        store.setRead(true, [try find("b", store)])
+        store.setRead(false, [try find("a", store)])
+        await store.settle()
+        #expect(store.toast == nil)
+        #expect(await service.labels(of: "a0").contains("UNREAD"))
+        #expect(await !service.labels(of: "b0").contains("UNREAD"))
+        store.setRead(true, [try find("a", store), try find("c", store)])
+        #expect(store.toast?.text == "2 emails marked as read" && store.toast?.undo != nil)
+        await store.settle()
     }
 
     @Test func undoCountsDownFromWhenItCameUp() async throws {

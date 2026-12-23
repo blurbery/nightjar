@@ -3,12 +3,9 @@ import SwiftUI
 
 /// Down the left of the menu: every account, and Settings.
 struct AccountRail: View {
-    static let width: CGFloat = 58
+    static let width: CGFloat = 52
     let store: MailStore
     let session: Session
-    /// Shows or hides the folders beside it. Nil where the menu as a whole opens and closes.
-    var toggleFolders: (() -> Void)?
-    var showsFolders = true
     let openSettings: () -> Void
 
     var body: some View {
@@ -20,10 +17,6 @@ struct AccountRail: View {
                 }
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-            if let toggleFolders {
-                Button(showsFolders ? "Hide folders" : "Show folders", systemImage: "sidebar.left", action: toggleFolders)
-                    .labelStyle(.iconOnly).font(.system(size: 20)).foregroundStyle(Color.opalMenuInk).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
-            }
             Button("Settings", systemImage: "gearshape", action: openSettings)
                 .labelStyle(.iconOnly).font(.system(size: 21)).foregroundStyle(Color.opalMenuInk).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
         }
