@@ -395,6 +395,7 @@ final class MailStore {
         generation += 1
         [accountTask, loadTask, moreTask, countTask, readTask, runner, retry, prefetchTask, checkTask, senderTask, ruleTask, peopleTask].forEach { $0?.cancel() }
         operations = []
+        addressBook = AddressBook()
         received.stop()
     }
 

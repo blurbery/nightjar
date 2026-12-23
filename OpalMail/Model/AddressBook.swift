@@ -6,8 +6,8 @@ struct SentEmail: Hashable, Sendable {
 }
 
 /// People you have written to, for offering their address as you type. Held in memory only.
-struct AddressBook: Sendable {
-    private struct Person { var name: String? = nil, named = Date.distantPast, address: String, count = 0, last = Date.distantPast, words: [String] = [] }
+struct AddressBook: Equatable, Sendable {
+    private struct Person: Equatable { var name: String? = nil, named = Date.distantPast, address: String, count = 0, last = Date.distantPast, words: [String] = [] }
     private var people: [String: Person] = [:]
 
     mutating func add(_ email: SentEmail) {
@@ -36,4 +36,17 @@ struct AddressBook: Sendable {
     /// Without capitals or accents, so "jose" finds "José".
     private static func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
     private static func words(_ text: String) -> [String] { plain(text).split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+}
+
+/// Who is offered under an address field. Rows never change or move while nothing is being typed, because the address book
+/// can still be filling, and a tap could then land on someone else.
+struct Suggestions {
+    private(set) var people: [MailContact] = []
+
+    mutating func typed(_ text: String, from book: AddressBook, leavingOut chosen: [String]) { people = book.matches(text, leavingOut: chosen) }
+
+    /// The book has grown. Only an empty list can be filled.
+    mutating func learned(_ text: String, from book: AddressBook, leavingOut chosen: [String]) {
+        if people.isEmpty { typed(text, from: book, leavingOut: chosen) }
+    }
 }

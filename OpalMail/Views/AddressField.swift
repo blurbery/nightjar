@@ -36,6 +36,7 @@ struct AddressField: View {
     @State private var typed = Self.start
     /// Tapped once. Tapping again, or the delete key, removes it.
     @State private var chosen: Int?
+    @State private var suggested = Suggestions()
     @FocusState private var isFocused: Bool
 
     /// An invisible first character, because the keyboard only reports its delete key when there is something to delete.
@@ -55,13 +56,17 @@ struct AddressField: View {
             field
             if isFocused { suggestions }
         }
-        .onChange(of: typed) { edited() }
+        .onChange(of: typed) {
+            edited()
+            suggested.typed(typing, from: known, leavingOut: done)
+        }
+        .onChange(of: known) { suggested.learned(typing, from: known, leavingOut: done) }
         .onChange(of: isFocused) { if !isFocused { finish(); chosen = nil } }
     }
 
     /// People you have written to before who match what is typed so far. Nothing is added until one is tapped.
     @ViewBuilder private var suggestions: some View {
-        ForEach(known.matches(typing, leavingOut: done), id: \.address) { person in
+        ForEach(suggested.people, id: \.address) { person in
             Button { choose(person) } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     if person.name != person.address { Text(person.name).font(.subheadline.weight(.semibold)) }

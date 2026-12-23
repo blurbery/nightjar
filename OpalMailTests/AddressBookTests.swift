@@ -45,6 +45,48 @@ struct AddressBookTests {
         #expect(await service.asked == ["first", "1", "1", "2", "3"])
     }
 
+    /// The next page arrives as someone goes to tap a row.
+    @Test func suggestionsNeverMoveUnderAFinger() {
+        var book = AddressBook(), shown = Suggestions()
+        shown.typed("s", from: book, leavingOut: [])
+        book.add(SentEmail(people: [person("Samira", "samira@example.com")], date: day(9)))
+        shown.learned("s", from: book, leavingOut: [])
+        #expect(shown.people.map(\.name) == ["Samira"])
+        for number in 0..<3 { book.add(SentEmail(people: [person("Sam", "sam@example.com")], date: day(Double(number)))) }
+        shown.learned("s", from: book, leavingOut: [])
+        #expect(shown.people.map(\.name) == ["Samira"])
+        shown.typed("sa", from: book, leavingOut: [])
+        #expect(shown.people.map(\.name) == ["Sam", "Samira"])
+        shown.typed("", from: book, leavingOut: ["sam@example.com"])
+        #expect(shown.people.isEmpty)
+    }
+
+    /// Emails arrive in any order, and one can name someone twice.
+    @Test func theNewestRealNameIsKeptAndNobodyCountsTwice() {
+        var book = AddressBook()
+        for (name, when) in [("leo@example.com", 9.0), ("Leo Old", 1), ("Leo New", 5), ("Leo Older", 0), ("evil@example.org", 10)] { book.add(SentEmail(people: [person(name, "leo@example.com")], date: day(when))) }
+        #expect(book.matches("leo").map(\.name) == ["Leo New"] && book.matches("evil").isEmpty)
+        book.add(SentEmail(people: Array(repeating: person("Lea", "lea@example.com"), count: 20), date: day(11)))
+        #expect(book.matches("le").map(\.name) == ["Leo New", "Lea"])
+    }
+
+    @Test func signingOutForgetsEveryone() async {
+        let store = MailStore(service: SampleMailService(), address: "you@example.com")
+        store.loadAddresses()
+        await store.addressesLoaded()
+        #expect(!store.addressBook.matches("maya").isEmpty)
+        store.stop()
+        store.loadAddresses()
+        await store.addressesLoaded()
+        #expect(store.addressBook == AddressBook())
+        // Signing out while they are still being looked up.
+        let other = MailStore(service: SampleMailService(), address: "you@example.com")
+        other.loadAddresses()
+        other.stop()
+        await other.addressesLoaded()
+        #expect(other.addressBook == AddressBook())
+    }
+
     @Test func someoneYouJustWroteToIsRemembered() async throws {
         let store = MailStore(service: SampleMailService(), address: "you@example.com")
         try await store.send(Draft(to: "new@example.com, half@", cc: "copy@example.com", bcc: "blind@example.com", subject: "Hi"))
