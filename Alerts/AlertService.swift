@@ -43,7 +43,12 @@ final class AlertService: UNNotificationServiceExtension, @unchecked Sendable {
         guard pending != nil else { return }
         let center = UNUserNotificationCenter.current()
         let shown = await center.deliveredNotifications().map { ($0.request.identifier, $0.request.content.userInfo) }
-        center.removeDeliveredNotifications(withIdentifiers: AlertContent.outdated(shown, gone: news.gone, in: account.id))
+        let outdated = AlertContent.outdated(shown, gone: news.gone, in: account.id), waiting = AlertContent.waiting(shown, without: outdated) + news.emails.count
+        center.removeDeliveredNotifications(withIdentifiers: outdated)
+        content.badge = waiting as NSNumber
+        // The other is only for when this is shown, which it isn't while the app is open.
+        try? await center.setBadgeCount(waiting)
+        guard pending != nil else { return }
         switch news.state {
         case .unsure where news.emails.isEmpty: return
         case .ended(let isNew):

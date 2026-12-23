@@ -224,6 +224,13 @@ extension GmailServiceTests {
         #expect(AlertContent.outdated(shown, gone: ["a"], in: account.id) == ["1", "2"])
     }
 
+    @Test func theNumberIsHowManyEmailsAreWaiting() {
+        let shown: [(identifier: String, info: [AnyHashable: Any])] = [("1", [AlertContent.email: "a"]), ("2", [AlertContent.email: "b"]), ("3", [AlertContent.quiet: true]), ("4", [AlertContent.account: "x"]), ("5", [AlertContent.email: "b"])]
+        #expect(AlertContent.waiting(shown, without: []) == 2)
+        #expect(AlertContent.waiting(shown, without: ["1", "3"]) == 1)
+        #expect(AlertContent.waiting([], without: []) == 0)
+    }
+
     // MARK: On and off
 
     @MainActor private func alerts(_ storage: AlertStorage, isAllowed: Bool = true, token: String? = "abc", relay status: @escaping @Sendable () -> Int = { 204 }) -> Alerts {
@@ -365,11 +372,11 @@ extension GmailServiceTests {
         let store = MailStore(service: SampleMailService(), address: "Me@example.com"), before = AlertEvents.shared.inFront
         defer { AlertEvents.shared.inFront = before }
         AlertEvents.shared.inFront = store
-        #expect(OrientationLock.presentation(account: account.id, isQuiet: false) == [])
-        #expect(OrientationLock.presentation(account: "other@example.com".accountID, isQuiet: false) == [.banner, .list, .sound])
+        #expect(OrientationLock.presentation(account: account.id, isQuiet: false) == [.badge])
+        #expect(OrientationLock.presentation(account: "other@example.com".accountID, isQuiet: false) == [.banner, .list, .sound, .badge])
         AlertEvents.shared.inFront = nil
-        #expect(OrientationLock.presentation(account: account.id, isQuiet: false) == [.banner, .list, .sound])
-        #expect(OrientationLock.presentation(account: nil, isQuiet: true) == [])
+        #expect(OrientationLock.presentation(account: account.id, isQuiet: false) == [.banner, .list, .sound, .badge])
+        #expect(OrientationLock.presentation(account: nil, isQuiet: true) == [.badge])
     }
 
     // MARK: Tapping one
