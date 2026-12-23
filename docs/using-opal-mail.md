@@ -224,7 +224,7 @@ If you lose your connection while organising mail, your changes stay on screen a
 
 ## Settings
 
-Open the menu (or sidebar) and tap **Settings**, the gear beside your address. Changes take effect at once, and folding or unfolding an iPhone Duo keeps Settings open. Tap **Close** when you're done.
+Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while the list scrolls. Changes take effect at once, and folding or unfolding an iPhone Duo keeps Settings open. Tap **Close** when you're done.
 
 | Setting | Choices | To begin with |
 | --- | --- | --- |
