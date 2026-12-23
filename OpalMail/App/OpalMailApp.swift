@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct OpalMailApp: App {
+    @UIApplicationDelegateAdaptor private var orientation: OrientationLock
     @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared)
 
     var body: some Scene {
@@ -16,6 +17,7 @@ struct OpalMailApp: App {
                 }
             }
             .background(WindowAppearance(appearance: session.settings.appearance))
+            .background(HingeReader())
         }
     }
 }

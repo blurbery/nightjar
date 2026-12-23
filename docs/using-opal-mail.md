@@ -6,13 +6,13 @@ Opal Mail connects directly to your Gmail account (or a built-in sample mailbox)
 
 Your mail is grouped into main views, folders and your own Gmail labels.
 
-- **Main views**: **Primary**, **Social**, **Promotions**, **Updates**, **Starred** and **Important**. On iPhone and a closed iPhone Duo, these appear as a scrollable bar under the title. On an open iPhone Duo and iPad, they sit at the top of the sidebar.
-- **Folders**: **Sent**, **Drafts**, **Spam**, **Bin**, **All mail**, **Whole inbox**, **Snoozed** and **Forums**. Open them from the menu or sidebar.
+- **Main views**: **Primary**, **Social**, **Promotions**, **Updates**, **Starred** and **Important**. On iPhone and a closed iPhone Duo, these appear as a scrollable bar under the title. On an open iPhone Duo and iPad, they are in the menu beside the list.
+- **Folders**: **Sent**, **Drafts**, **Spam**, **Bin**, **All mail**, **Whole inbox**, **Snoozed** and **Forums**. Open them from the menu, which sets similar ones together.
 - **Labels**: your own labels appear in alphabetical order below Folders. Tap **New label** (the plus beside **Labels**) to make one. Press and hold a label and tap **Rename label…** to rename it. See [Labels, categories and stars](#labels-categories-and-stars).
 
 **Primary** shows the same emails as in Gmail. If you turned off a tab there, such as **Updates**, Gmail puts those emails in Primary, and so does Opal Mail. **Updates** still shows them by themselves.
 
-The main views show their unread message count (up to `99+`) in the menu, sidebar, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it.
+The main views show their unread message count (up to `99+`) in the menu, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it.
 
 ## Marks in the list
 
@@ -151,7 +151,7 @@ Press and hold an email to select it. **Mark as read** appears at the top. Selec
 
 ### Making and renaming labels
 
-You can make a label from the menu or sidebar, from **Move to** and **Label as**, and from **Settings > Labels**. Tap a label in **Settings > Labels** to rename it.
+You can make a label from the menu, from **Move to** and **Label as**, and from **Settings > Labels**. Tap a label in **Settings > Labels** to rename it.
 
 - Capital letters don't make a name different, so "work" and "Work" can't both exist. Gmail keeps some names for itself, such as "Inbox".
 - A slash puts one label inside another, as in Gmail: "Work/Clients" is inside "Work". Renaming "Work" renames everything inside it too.
@@ -229,7 +229,7 @@ If you lose your connection while organising mail, your changes stay on screen a
 
 ## Settings
 
-Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while the list scrolls. Changes take effect at once, and folding or unfolding an iPhone Duo keeps Settings open. Tap **Close** when you're done.
+Open the menu and tap **Settings** at the bottom, which stays in place while the list scrolls. Changes take effect at once, and folding or unfolding an iPhone Duo keeps Settings open. Tap **Close** when you're done.
 
 | Setting | Choices | To begin with |
 | --- | --- | --- |
@@ -258,17 +258,17 @@ Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while
 
 ## Your profile photo and signing out
 
-If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu, sidebar and compact top bar. Without it, you see your initial or a person icon.
+If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu and compact top bar. Without it, you see your initial or a person icon.
 
-If Google asks you to sign in again, use the same account, so changes still waiting are sent. To use another one, sign out first. To sign out, open the menu (or sidebar), tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
+If Google asks you to sign in again, use the same account, so changes still waiting are sent. To use another one, sign out first. To sign out, open the menu, tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
 
 ## Layouts
 
 Opal Mail adapts to each device and screen width:
 
-- **iPhone Duo closed**: a single-column list with a side dock for **Profile and menu**, **Search**, **Write an email** and selection or reading actions. Tap **Profile and menu** to slide out the menu from the left, or switch views with the category bar under the header.
-- **iPhone Duo open**: three areas side by side: the native sidebar, the email list and the open email. The list ends at the fold so an email never straddles the hinge. Hide the sidebar to give the list more room. Folding the Duo keeps your open email and scroll position; if you were selecting emails, folding keeps the selection and closes the open email.
+- **iPhone Duo closed**: a single-column list with a side dock for **Profile and menu**, **Search**, **Write an email** and selection or reading actions. Tap **Profile and menu** to slide the menu over the page, leaving the dock in view. Your photo and the **Settings** button are down its left side. Or switch views with the category bar under the header. The app stays upright while the Duo is closed.
+- **iPhone Duo open**: three areas side by side: the menu, the email list and the open email. Held upright, there is room for two, and **Show menu** slides the menu over the list. The list ends at the fold so an email never straddles the hinge. Tap **Hide menu** beside the list's title, or swipe the menu left, to give the list more room. The same button brings it back. Folding the Duo keeps your open email and scroll position; if you were selecting emails, folding keeps the selection and closes the open email.
 - **iPhone**: a single-column list with **Profile and menu** in the top right, **Search** and **Write an email** in the bottom bar, and the category bar under the header.
-- **iPad**: the same sidebar, list and reading layout as an open iPhone Duo, with toolbar buttons along the top.
+- **iPad**: the same menu, list and reading layout as an open iPhone Duo, with toolbar buttons along the top.
 
 On wide layouts (open iPhone Duo and iPad), archiving, deleting, moving or reporting spam on a single open conversation automatically opens the next conversation in the list, unless you choose **Back to the list** in [Settings](#settings).

@@ -1,138 +1,101 @@
 import SwiftUI
 
-/// The profile menu on a closed Duo and iPhone: the account, every view, labels and Settings.
+/// The menu: a rail with the account and Settings, and every view and label beside it.
 struct MenuView: View {
+    /// Over the page of a closed Duo or an iPhone, or on a wider screen. `isTight` is beside a list on an open Duo, where
+    /// every point counts.
+    enum Place: Equatable { case cover, wide(isTight: Bool) }
     let store: MailStore
-    let onPick: () -> Void
+    let session: Session
+    let place: Place
+    let close: () -> Void
+    /// After something was chosen.
+    let done: () -> Void
+
+    private var isTight: Bool { place == .wide(isTight: true) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            list
-            SettingsRow { onPick(); store.isShowingSettings = true }.padding(.horizontal, 9).padding(.bottom, 14)
+        HStack(spacing: 0) {
+            AccountRail(store: store, session: session) { done(); store.isShowingSettings = true }
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize).contentMargins(.bottom, 12, for: .scrollContent)
+                // Rows fade out at the bottom, so none looks cut in half.
+                .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) } }
         }
     }
 
-    private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 9) {
-                    Image(.logo).resizable().scaledToFit().frame(width: 30, height: 30).accessibilityHidden(true)
-                    Text("Opal Mail").font(.headline)
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Opal Mail").font(place == .cover ? .largeTitle.bold() : .title2.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                // Beside the list, the button next to the list's title does this.
+                if !isTight {
+                    Button("Close menu", systemImage: "xmark", action: close)
+                        .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
                 }
-                .padding(.horizontal, 10)
-                HStack(spacing: 10) {
-                    ProfilePhoto(photo: store.photo, address: store.address)
-                    Text(store.address).font(.subheadline).lineLimit(1).truncationMode(.middle)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 10)
-                rows(Mailbox.main)
-                heading("Folders")
-                rows(Mailbox.folders)
-                HStack(alignment: .bottom) {
-                    heading("Labels")
-                    Spacer()
-                    // As tall as a finger needs, without pushing the heading away from its labels.
-                    NewLabelButton(store: store).padding(.vertical, -10)
-                }
-                rows(store.labels.map { .label(id: $0.id) })
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 18)
+            .padding(.leading, isTight ? 6 : 8).frame(minHeight: 44)
+            Text(store.address).font(place == .cover ? .subheadline : .footnote).foregroundStyle(Color.opalMenuQuiet).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8).padding(.top, -6)
+            // A gap sets each group apart, as in Apple's own Settings.
+            ForEach(Mailbox.groups, id: \.self) { group in VStack(spacing: 2) { rows(group) }.padding(.top, MenuRow.gap) }
+            HStack {
+                Text("Labels").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 8)
+                Spacer()
+                NewLabelButton(store: store)
+            }
+            .padding(.top, MenuRow.gap - 8)
+            rows(store.labels.map { .label(id: $0.id) })
         }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, isTight ? 6 : 12)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
     }
 
     private func rows(_ boxes: [Mailbox]) -> some View {
         ForEach(boxes, id: \.self) { box in
-            MenuRow(title: store.title(of: box), symbol: box.symbol, count: store.counts[box].flatMap { $0.value > 0 ? $0.text : nil }, isCurrent: store.mailbox == box) {
+            MenuRow(title: store.title(of: box), symbol: box.symbol, count: store.counts[box].flatMap { $0.value > 0 ? $0.text : nil }, isCurrent: store.mailbox == box, isTight: isTight) {
                 store.show(box)
-                onPick()
+                done()
             }
             .modifier(LabelMenu(store: store, box: box))
         }
     }
 }
 
-/// Stays at the bottom while the list above it scrolls, so it is in reach of a thumb and never lost below the labels.
-private struct SettingsRow: View {
-    let action: () -> Void
+/// A symbol in a small rounded square.
+struct IconTile: View {
+    let symbol: String
+    var size: CGFloat = 30
 
     var body: some View {
-        VStack(spacing: 4) {
-            Divider()
-            Button(action: action) {
-                HStack(spacing: 11) {
-                    Image(systemName: "gearshape").foregroundStyle(.tint).frame(width: 24)
-                    Text("Settings")
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10).frame(minHeight: 48).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-        }
+        Image(systemName: symbol).font(.system(size: symbol == "circle.fill" ? 8 : size / 2)).foregroundStyle(Color.opalMenuInk)
+            .frame(width: size, height: size)
+            .background(Color.opalVeil(light: 0.04, dark: 0.06), in: .rect(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.opalVeil(light: 0.1, dark: 0.12), lineWidth: 1) }
+            .accessibilityHidden(true)
     }
 }
 
 private struct MenuRow: View {
-    let title: String, symbol: String, count: String?, isCurrent: Bool
+    /// Between groups.
+    static let gap: CGFloat = 18
+    let title: String, symbol: String, count: String?, isCurrent: Bool, isTight: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: symbol).foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.tint)).frame(width: 24)
-                Text(title).lineLimit(1)
-                Spacer(minLength: 4)
-                if let count { Text(count).font(.subheadline).foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(Color.opalGrey)).accessibilityLabel("\(count) unread") }
+            HStack(spacing: isTight ? 8 : 12) {
+                IconTile(symbol: symbol, size: isTight ? 26 : 30)
+                Text(title).font(isTight ? .callout : .body).lineLimit(1).minimumScaleFactor(isTight ? 0.8 : 1)
+                Spacer(minLength: 2)
+                if let count { Text(count).font(isTight ? .caption : .subheadline).monospacedDigit().fixedSize().foregroundStyle(isCurrent ? Color.opalMenuInk : .opalMenuQuiet).accessibilityLabel("\(count) unread") }
             }
-            .fontWeight(isCurrent ? .semibold : .regular)
-            .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .padding(.horizontal, 10)
+            .padding(.horizontal, isTight ? 6 : 8)
             .frame(minHeight: 44)
-            .background(isCurrent ? AnyShapeStyle(.opal) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 13))
+            .background(isCurrent ? Color.opalVeil(light: 0.07, dark: 0.11) : .clear, in: .rect(cornerRadius: 14))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
-    }
-}
-
-/// The same menu as a native sidebar, for an open Duo and iPad.
-struct SidebarView: View {
-    let store: MailStore
-
-    var body: some View {
-        List(selection: Binding<Mailbox?> { store.mailbox } set: { if let box = $0, box != store.mailbox { store.show(box) } }) {
-            Section {
-                HStack(spacing: 10) {
-                    ProfilePhoto(photo: store.photo, address: store.address)
-                    Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
-                }
-                .selectionDisabled()
-                rows(Mailbox.main)
-            }
-            Section("Folders") { rows(Mailbox.folders) }
-            Section { rows(store.labels.map { .label(id: $0.id) }) } header: {
-                HStack {
-                    Text("Labels")
-                    Spacer()
-                    NewLabelButton(store: store).padding(.vertical, -10)
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) { SettingsRow { store.isShowingSettings = true }.padding(.horizontal, 24).background(Color.opalSide) }
-        .background(Color.opalSide)
-        .navigationTitle("Opal Mail")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func rows(_ boxes: [Mailbox]) -> some View {
-        ForEach(boxes, id: \.self) { box in Label(store.title(of: box), systemImage: box.symbol).badge(store.counts[box].flatMap { $0.value > 0 ? Text($0.text) : nil }).modifier(LabelMenu(store: store, box: box)) }
     }
 }

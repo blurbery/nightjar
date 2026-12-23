@@ -26,6 +26,16 @@ extension Color {
     /// Behind white symbols and text, so it stays deep enough to read in dark mode.
     static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)
 
+    /// The menu's own tones. It is nearly black at night, and has no tint, so it reads as dark glass and not as purple.
+    static let opalMenu = Color(light: 0xF5F4FA, dark: 0x0A0A0D)
+    static let opalMenuInk = Color(light: 0x1C1B22, dark: 0xEDEDF0)
+    static let opalMenuQuiet = Color(light: 0x62606E, dark: 0x9E9EA6)
+
+    /// A little black by day, or a little white at night, over whatever is behind.
+    static func opalVeil(light: Double, dark: Double) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: dark) : UIColor(white: 0, alpha: light) })
+    }
+
     private init(light: Int, dark: Int) {
         self.init(uiColor: UIColor { traits in
             let hex = traits.userInterfaceStyle == .dark ? dark : light
@@ -60,12 +70,18 @@ struct LabelTag: View {
 struct TipRow: View {
     let tip: Tip
     let settings: AppSettings
+    /// Always as tall as two lines, where its width changes, so what is below doesn't hop as the words wrap.
+    var keepsHeight = false
 
     var body: some View {
         if !settings.doneTips.contains(tip) {
             HStack(spacing: 8) {
                 Image(systemName: "hand.tap").foregroundStyle(.tint).accessibilityHidden(true)
-                Text(tip.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                ZStack(alignment: .leading) {
+                    if keepsHeight { Text(verbatim: "\n").hidden() }
+                    Text(tip.text)
+                }
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Close tip", systemImage: "xmark") { withAnimation(.snappy) { settings.finish(tip) } }
                     .labelStyle(.iconOnly).buttonStyle(.plain).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).frame(width: 44, height: 44).contentShape(.rect)

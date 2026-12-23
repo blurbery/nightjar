@@ -43,7 +43,7 @@ enum Tip: String, CaseIterable {
     case select, sender
     var text: String {
         switch self {
-        case .select: "Press and hold an email to select it."
+        case .select: "Hold an email to select it."
         case .sender: "Tap the circle to see who it's from, and where their email goes."
         }
     }
