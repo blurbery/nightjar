@@ -28,12 +28,10 @@ struct MenuView: View {
             HStack {
                 Text("Opal Mail").font(place == .cover ? .largeTitle.bold() : .title2.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                if place == .cover {
+                // Beside the list, the button next to the list's title does this.
+                if !isTight {
                     Button("Close menu", systemImage: "xmark", action: close)
                         .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
-                } else {
-                    // Where the button that hides it sits.
-                    Color.clear.frame(width: 38, height: 44)
                 }
             }
             .padding(.leading, isTight ? 6 : 8).frame(minHeight: 44)
