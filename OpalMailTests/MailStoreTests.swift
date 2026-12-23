@@ -954,6 +954,25 @@ struct MailStoreTests {
         #expect(await service.labels(of: "s0") == ["INBOX", "CATEGORY_PERSONAL"])
     }
 
+    /// Moved in here, then out again on another device, or deleted for good.
+    @Test(arguments: [["CATEGORY_PERSONAL", "UNREAD"], ["INBOX", "CATEGORY_SOCIAL", "UNREAD"], ["TRASH", "CATEGORY_PERSONAL", "UNREAD"], nil] as [Set<String>?])
+    func mailMovedOutElsewhereIsNotCountedOrMarkedRead(now: Set<String>?) async throws {
+        let service = ControlledService([thread("a", unread), thread("s", ["INBOX", "CATEGORY_SOCIAL", "UNREAD"])]), store = await opened(service, .social)
+        store.move([try find("s", store)], to: .primary)
+        await store.settle()
+        store.show(.primary)
+        await store.settle()
+        #expect(store.counts[.primary]?.value == 2)
+        await service.setThreads([thread("a", unread)] + (now.map { [thread("s", $0)] } ?? []))
+        await store.refresh()
+        await store.settle()
+        #expect(ids(store) == ["a"] && store.counts[.primary]?.value == 1)
+        store.markAllRead()
+        await store.settle()
+        #expect(await service.labels(of: "a0").contains("UNREAD") == false)
+        #expect(await service.labels(of: "s0") == now ?? [])
+    }
+
     /// Moved out, but search still counts it.
     @Test func mailJustMovedOutIsNotCounted() async throws {
         let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
