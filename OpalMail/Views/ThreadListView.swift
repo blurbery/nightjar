@@ -5,10 +5,8 @@ struct ThreadListView: View {
     let store: MailStore
     let session: Session
     let isWide: Bool
-    /// On a wide screen, while the menu is away, for the button that brings it back.
-    var leavesRoomForMenuButton = false
-    /// Hears how far down the title is, so that button can sit level with it.
-    var titleMoved: (CGFloat) -> Void = { _ in }
+    /// On a wide screen, whether the menu is beside this.
+    var showsMenu = false
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -115,13 +113,14 @@ struct ThreadListView: View {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 0) {
-                        // Part of the title, so the title slides along. As an item of its own, the bar would fade
-                        // everything out and in again.
-                        if isWide { Color.clear.frame(width: leavesRoomForMenuButton ? 54 : 0, height: 44) }
-                        Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 10) {
+                        // Beside the title whether the menu is there or not, so the button, title and list move as one.
+                        if isWide {
+                            Button(showsMenu ? "Hide menu" : "Show menu", systemImage: "sidebar.left", action: openMenu)
+                                .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular, in: .circle)
+                        }
+                        Text(store.title(of: store.mailbox)).font(isWide ? .title2.bold() : .title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { titleMoved($0) }
                 }
                     .sharedBackgroundVisibility(.hidden)
             }
@@ -188,7 +187,7 @@ private struct ListHeader: View {
                     Text("Gmail deletes these for good after 30 days.").font(.footnote).foregroundStyle(Color.opalGrey)
                 }
                 if !isWide { CategoryBar(store: store) }
-                if !store.threads.isEmpty, store.mailbox != .drafts { TipRow(tip: .select, settings: store.settings) }
+                if !store.threads.isEmpty, store.mailbox != .drafts { TipRow(tip: .select, settings: store.settings, keepsHeight: isWide) }
             }
         }
         .buttonStyle(.borderless)

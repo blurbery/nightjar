@@ -70,12 +70,18 @@ struct LabelTag: View {
 struct TipRow: View {
     let tip: Tip
     let settings: AppSettings
+    /// Always as tall as two lines, where its width changes, so what is below doesn't hop as the words wrap.
+    var keepsHeight = false
 
     var body: some View {
         if !settings.doneTips.contains(tip) {
             HStack(spacing: 8) {
                 Image(systemName: "hand.tap").foregroundStyle(.tint).accessibilityHidden(true)
-                Text(tip.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                ZStack(alignment: .leading) {
+                    if keepsHeight { Text(verbatim: "\n").hidden() }
+                    Text(tip.text)
+                }
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Close tip", systemImage: "xmark") { withAnimation(.snappy) { settings.finish(tip) } }
                     .labelStyle(.iconOnly).buttonStyle(.plain).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).frame(width: 44, height: 44).contentShape(.rect)
