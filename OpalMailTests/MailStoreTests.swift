@@ -723,17 +723,18 @@ struct MailStoreTests {
     }
 
     @Test func newestRequestWinsOverAnUndo() async throws {
-        let service = ControlledService([thread("a", unread)])
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
         let store = await opened(service)
         await service.changing.close()
-        store.setRead(true, [try find("a", store)])
+        store.setRead(true, store.threads)
         await service.changing.waitForArrival()
         store.toast?.undo?()
         #expect(store.threads[0].isUnread)
-        store.setRead(true, [try find("a", store)])
+        store.setRead(true, store.threads)
         await service.changing.open()
         await store.settle()
         #expect(await service.labels(of: "a0") == inbox)
+        #expect(await service.labels(of: "b0") == inbox)
         #expect(!store.threads[0].isUnread)
     }
 
@@ -785,10 +786,10 @@ struct MailStoreTests {
     }
 
     @Test func undoStillWorksWhenAReloadAlreadyShowsTheLostChange() async throws {
-        let service = ControlledService([thread("a", unread)])
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
         let store = await opened(service)
         await service.loseAnswer(to: 1)
-        store.setRead(true, [try find("a", store)])
+        store.setRead(true, store.threads)
         let undo = store.toast?.undo
         await store.settle()
         store.show(.inbox)
@@ -799,6 +800,7 @@ struct MailStoreTests {
         undo?()
         await store.settle()
         #expect(await service.labels(of: "a0") == unread)
+        #expect(await service.labels(of: "b0") == unread)
     }
 
     @Test func olderFailureKeepsTheNewerUndo() async throws {
