@@ -5,8 +5,10 @@ struct ThreadListView: View {
     let store: MailStore
     let session: Session
     let isWide: Bool
-    /// On a wide screen, while the menu is away.
-    var showsMenuButton = false
+    /// On a wide screen, while the menu is away, for the button that brings it back.
+    var leavesRoomForMenuButton = false
+    /// Hears how far down the title is, so that button can sit level with it.
+    var titleMoved: (CGFloat) -> Void = { _ in }
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -114,16 +116,12 @@ struct ThreadListView: View {
             if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 0) {
-                        // Part of the title, so the title slides along when this comes and goes. As an item of its own, the
-                        // bar would fade everything out and in again.
-                        if isWide {
-                            Button("Show menu", systemImage: "sidebar.left", action: openMenu)
-                                .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-                                .opacity(showsMenuButton ? 1 : 0).frame(width: showsMenuButton ? 54 : 0, alignment: .leading)
-                                .allowsHitTesting(showsMenuButton).accessibilityHidden(!showsMenuButton)
-                        }
+                        // Part of the title, so the title slides along. As an item of its own, the bar would fade
+                        // everything out and in again.
+                        if isWide { Color.clear.frame(width: leavesRoomForMenuButton ? 54 : 0, height: 44) }
                         Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { titleMoved($0) }
                 }
                     .sharedBackgroundVisibility(.hidden)
             }

@@ -165,7 +165,7 @@ Emails follow a two-path renderer:
 
 [MailboxView.swift](../OpalMail/Views/MailboxView.swift) branches on `horizontalSizeClass`:
 
-- **`AccountRail`** is the left side of the menu: whose mail it is, and **Settings**. It comes and goes with the rest of the menu. On a wide screen the menu is always loaded and only moves, and the title bar keeps one item for the title and **Show menu**. Adding and removing either would make opening it stutter.
+- **`AccountRail`** is the left side of the menu: whose mail it is, and **Settings**. It comes and goes with the rest of the menu. On a wide screen the menu is always loaded and only moves, because making it each time would stutter. `WideLayout` draws one button to show and hide it, level with the list's title, which rides on the menu's corner and stops beside the title.
 - **`MenuPanel`** gives the menu its glass and shape. It is a material under a nearly opaque fill (`opalMenu`), because Apple's own glass is never as dark as the page at night. Its rows use `opalMenuInk`, `opalMenuQuiet` and `opalVeil`, which have no tint: `ConcentricRectangle` follows the screen's corners, but is never less than 30 pt.
 - **`OrientationLock`** ([OrientationLock.swift](../OpalMail/App/OrientationLock.swift)) keeps a closed Duo upright. `HingeReader` hears about folding from `UIHingeInteraction`.
 - **`CompactLayout`** (iPhone and closed iPhone Duo): a single `NavigationStack` with `ThreadListView` pushing `ThreadView`, plus `MenuDrawer`, which slides `MenuView` over it and stops short of a side dock. `ThreadListView` and `ThreadView` read `@Environment(\.toolbarVerticalEdge)` to detect when iOS places a vertical side dock (closed Duo) and adjust toolbar item placements and horizontal margins accordingly.

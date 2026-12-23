@@ -16,7 +16,7 @@ struct MenuView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            AccountRail(store: store, session: session, hideMenu: place == .cover ? nil : close) { done(); store.isShowingSettings = true }
+            AccountRail(store: store, session: session) { done(); store.isShowingSettings = true }
             ScrollView { content }.scrollBounceBehavior(.basedOnSize).contentMargins(.bottom, 12, for: .scrollContent)
                 // Rows fade out at the bottom, so none looks cut in half.
                 .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) } }
@@ -31,6 +31,9 @@ struct MenuView: View {
                 if place == .cover {
                     Button("Close menu", systemImage: "xmark", action: close)
                         .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
+                } else {
+                    // Where the button that hides it sits.
+                    Color.clear.frame(width: 38, height: 44)
                 }
             }
             .padding(.leading, isTight ? 6 : 8).frame(minHeight: 44)

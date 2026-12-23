@@ -95,6 +95,8 @@ private struct WideLayout: View {
     private static let glide = Animation.smooth(duration: 0.38)
     @State private var showsMenu = true
     @State private var showsMenuOver = false
+    /// How far down the list's title is.
+    @State private var titleLevel: CGFloat = 48
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
@@ -103,7 +105,7 @@ private struct WideLayout: View {
             ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
-                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !hasRoom || !shows) { show(true, hasRoom) } }.frame(width: listWidth(proxy))
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, leavesRoomForMenuButton: !hasRoom || !shows, titleMoved: { titleLevel = $0 }) {} }.frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
@@ -122,6 +124,17 @@ private struct WideLayout: View {
                     .offset(x: shows ? 0 : -width - 60)
                     .allowsHitTesting(shows).accessibilityHidden(!shows)
                     .accessibilityAction(.escape) { if !hasRoom { show(false, hasRoom) } }
+                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { show(false, hasRoom) } })
+                // One button for both, always level with the title. It rides on the menu's corner as that slides away, and
+                // stops beside the title.
+                // While searching or selecting there is no title.
+                if shows || !store.isSelecting && store.activeSearch == nil {
+                    Button(shows ? "Hide menu" : "Show menu", systemImage: "sidebar.left") { show(!shows, hasRoom) }
+                        .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(Color.opalMenuInk).buttonStyle(.plain)
+                        .frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular.interactive(), in: .circle)
+                        .position(x: shows ? MenuPanel.gap + width - 32 : 37, y: titleLevel)
+                        .ignoresSafeArea()
+                }
             }
             // Turned, so it has a place of its own again.
             .onChange(of: hasRoom) { showsMenuOver = false }
