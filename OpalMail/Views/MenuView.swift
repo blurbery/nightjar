@@ -15,12 +15,12 @@ struct MenuView: View {
     let close: () -> Void
 
     var body: some View {
-        if place == .floating {
-            ViewThatFits(in: .vertical) {
-                VStack(spacing: 10) { content; settings }
+        if place == .beside { scrolling } else {
+            HStack(spacing: 0) {
+                AccountRail(store: store) { done(); store.isShowingSettings = true }
                 scrolling
             }
-        } else { scrolling }
+        }
     }
 
     private var scrolling: some View {
@@ -28,7 +28,8 @@ struct MenuView: View {
             ScrollView { content }.scrollBounceBehavior(.basedOnSize).contentMargins(.bottom, 12, for: .scrollContent)
                 // Rows fade out above Settings, so none looks cut in half.
                 .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) } }
-            settings
+            // Beside the list there is no room for the rail, so this stands in for it.
+            if place == .beside { settings }
         }
     }
 
@@ -46,10 +47,10 @@ struct MenuView: View {
             }
             .padding(.leading, 8)
             HStack(spacing: 10) {
-                ProfilePhoto(photo: store.photo, address: store.address).scaleEffect(30 / 38).frame(width: 30, height: 30)
+                if place == .beside { ProfilePhoto(photo: store.photo, address: store.address).scaleEffect(30 / 38).frame(width: 30, height: 30) }
                 Text(store.address).font(.subheadline).foregroundStyle(Color.opalMenuQuiet).lineLimit(1).truncationMode(.middle)
             }
-            .padding(.horizontal, 8).padding(.top, 6)
+            .padding(.horizontal, 8).padding(.top, place == .beside ? 6 : -4)
             // A gap sets each group apart, as in Apple's own Settings.
             ForEach(Mailbox.groups, id: \.self) { group in VStack(spacing: 2) { rows(group) }.padding(.top, MenuRow.gap) }
             HStack {
@@ -73,6 +74,26 @@ struct MenuView: View {
             }
             .modifier(LabelMenu(store: store, box: box))
         }
+    }
+}
+
+/// Down the left of the menu: whose mail this is, and Settings.
+private struct AccountRail: View {
+    let store: MailStore
+    let openSettings: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ProfilePhoto(photo: store.photo, address: store.address)
+                .padding(3).overlay { Circle().strokeBorder(Color.opalButton, lineWidth: 2) }
+            Spacer(minLength: 0)
+            Button("Settings", systemImage: "gearshape", action: openSettings)
+                .labelStyle(.iconOnly).font(.system(size: 21)).foregroundStyle(Color.opalMenuInk).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
+        }
+        .padding(.top, 18).padding(.bottom, 16)
+        .frame(width: 62)
+        .background(Color.opalVeil(light: 0.03, dark: 0.035))
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.opalVeil(light: 0.08, dark: 0.08)).frame(width: 0.5) }
     }
 }
 

@@ -165,6 +165,8 @@ Emails follow a two-path renderer:
 
 [MailboxView.swift](../OpalMail/Views/MailboxView.swift) branches on `horizontalSizeClass`:
 
+- **`AccountRail`** holds the photo and **Settings** down the left of the menu, where it lies over the page. Beside the list there is no room for it, so `SettingsRow` stands in.
+- The menu beside the list is always loaded and only moves, and the title bar keeps one item for the title and **Show menu**. Adding and removing either would make opening it stutter.
 - **`menuPanel()`** gives the menu its glass and shape. It is a material under a nearly opaque fill (`opalMenu`), because Apple's own glass is never as dark as the page at night. Its rows use `opalMenuInk`, `opalMenuQuiet` and `opalVeil`, which have no tint: `ConcentricRectangle` follows the screen's corners, but is never less than 30 pt.
 - **`OrientationLock`** ([OrientationLock.swift](../OpalMail/App/OrientationLock.swift)) keeps a closed Duo upright. `HingeReader` hears about folding from `UIHingeInteraction`.
 - **`CompactLayout`** (iPhone and closed iPhone Duo): a single `NavigationStack` with `ThreadListView` pushing `ThreadView`, plus `MenuDrawer`, which slides `MenuView` over it and stops short of a side dock. `ThreadListView` and `ThreadView` read `@Environment(\.toolbarVerticalEdge)` to detect when iOS places a vertical side dock (closed Duo) and adjust toolbar item placements and horizontal margins accordingly.

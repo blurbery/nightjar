@@ -91,6 +91,9 @@ private struct CompactLayout: View {
 private struct WideLayout: View {
     let store: MailStore
     let session: Session
+    private static let menuWidth: CGFloat = 212
+    /// One movement for the panel and the page beside it, with no bounce.
+    private static let glide = Animation.smooth(duration: 0.38)
     @State private var showsMenu = true
     @State private var showsMenuOver = false
     @Environment(\.toolbarVerticalEdge) private var dockEdge
@@ -98,22 +101,26 @@ private struct WideLayout: View {
     var body: some View {
         GeometryReader { screen in
             let hasRoom = screen.size.width >= 820
-            HStack(spacing: 0) {
-                if hasRoom, showsMenu {
-                    MenuView(store: store, place: .beside) { withAnimation(.snappy) { showsMenu = false } }
-                        .menuPanel().frame(width: 212).padding(MenuDrawer.gap)
-                        .ignoresSafeArea(edges: [.vertical, .leading])
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                }
+            let isBeside = hasRoom && showsMenu
+            ZStack(alignment: .leading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
                         NavigationStack {
-                            ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !hasRoom || !showsMenu) { withAnimation(.snappy) { if hasRoom { showsMenu = true } else { showsMenuOver = true } } }
+                            ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !isBeside) { withAnimation(hasRoom ? Self.glide : .snappy) { if hasRoom { showsMenu = true } else { showsMenuOver = true } } }
                         }
                         .frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
+                }
+                .padding(.leading, isBeside ? Self.menuWidth + MenuDrawer.gap * 2 : 0)
+                if hasRoom {
+                    // Always there, so it only has to slide. Making it each time is what would make it stutter.
+                    MenuView(store: store, place: .beside) { withAnimation(Self.glide) { showsMenu = false } }
+                        .menuPanel().frame(width: Self.menuWidth).padding(MenuDrawer.gap)
+                        .ignoresSafeArea(edges: [.vertical, .leading])
+                        .offset(x: isBeside ? 0 : -Self.menuWidth - 60)
+                        .allowsHitTesting(isBeside).accessibilityHidden(!isBeside)
                 }
             }
             .accessibilityHidden(showsMenuOver && !hasRoom)
@@ -177,7 +184,7 @@ private struct MenuDrawer: View {
                         .padding(.top, topRoom(screen.safeAreaInsets.top))
                         .menuPanel()
                         // On a tall screen it is no longer than it would be on a wide one.
-                        .frame(maxWidth: 318, maxHeight: place == .floating ? min(660, screen.size.height * 0.75) : .infinity, alignment: .top)
+                        .frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width - Self.gap : 340, maxHeight: place == .floating ? min(660, screen.size.height * 0.75) : .infinity, alignment: .top)
                         .padding(Self.gap)
                         .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
                         .transition(.move(edge: .leading))
