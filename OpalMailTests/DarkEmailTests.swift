@@ -62,6 +62,44 @@ struct DarkEmailTests {
         #expect(light(try parts(try await drawn(html, ["a"])["a"]).back) < 0.05)
     }
 
+    /// The dark is behind the whole page, and the words are already white.
+    @Test func anEmailThatIsAlreadyDarkStaysReadable() async throws {
+        for html in ["<style>html{background:#1e293b}body{background:transparent!important}</style><p id='a' style='color:#fff'>x</p>", "<style>body{background:#111!important}</style><p id='a' style='color:#eee'>x</p>"] {
+            let words = try parts(try await drawn(html, ["a"])["a"]).words
+            #expect(light(words) > 0.7, "\(html)")
+        }
+    }
+
+    @Test func seeThroughWordsStayHidden() async throws {
+        let page = try await drawn("<div style='background:#fff'><span id='a' style='color:transparent'>Preview</span><span id='b' style='color:rgba(0,0,0,.5)'>Quiet</span><span id='c' style='color:#000'>Plain</span></div>", ["a", "b", "c"])
+        #expect(try parts(page["a"]).words == "rgba(0, 0, 0, 0)")
+        #expect(light(try parts(page["b"]).words) < light(try parts(page["c"]).words))
+    }
+
+    /// "display-p3" has a number of its own.
+    @Test func wideColoursAreReadRight() async throws {
+        let page = try await drawn("<div id='a' style='background:color(display-p3 1 1 1);color:color(display-p3 0.1 0.2 0.3)'>x</div>", ["a"])
+        let (words, back) = try parts(page["a"])
+        #expect(light(back) < 0.05 && contrast(light(words), light(back)) >= 4.5, "\(page["a"] ?? "")")
+    }
+
+    /// The picture isn't loaded, but the white gradient behind it is drawn, so the words on it stay dark.
+    @Test func aGradientBehindAMissingPictureCounts() async throws {
+        let html = "<div id='a' style='background-image:url(https://x.example.com/a.png),linear-gradient(#fff,#eee);color:#111'>x</div>"
+        #expect(light(try parts(try await drawn(html, ["a"])["a"]).words) < 0.05)
+    }
+
+    /// One web view, back and forth. No earlier script may be left in it.
+    @Test func originalColoursComeBack() async throws {
+        let html = "<div id='a' style='background:#fff;color:#111'>x</div>"
+        #expect(try await drawn(html, ["a"], isDarkened: false)["a"] == "rgb(17, 17, 17) on rgb(255, 255, 255)")
+        let view = WebEngine.take()
+        for isDarkened in [true, false, true] {
+            view.show(HTMLBody(style + html), loadsImages: false, isDarkened: isDarkened)
+            #expect(view.configuration.userContentController.userScripts.count == (isDarkened ? 1 : 0))
+        }
+    }
+
     @Test func wordsHiddenOnPurposeStayHidden() async throws {
         let (words, back) = try parts(try await drawn("<div id='a' style='background:#fff;color:#fefefe'>Preview line</div>", ["a"])["a"])
         #expect(contrast(light(words), light(back)) < 1.1)

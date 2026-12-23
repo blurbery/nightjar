@@ -15,17 +15,35 @@ final class OrientationLock: NSObject, UIApplicationDelegate {
 
 /// Hears when the Duo is folded. A device without a hinge never says.
 struct HingeReader: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.addInteraction(UIHingeInteraction { [weak view] _, update in
-            let isClosed = update.hinge?.status == .closed
-            guard isClosed != OrientationLock.isClosed else { return }
-            OrientationLock.isClosed = isClosed
-            view?.window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        })
-        return view
-    }
+    func makeUIView(context: Context) -> Reader { Reader() }
+    func updateUIView(_ view: Reader, context: Context) {}
 
-    func updateUIView(_ view: UIView, context: Context) {}
+    final class Reader: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            addInteraction(UIHingeInteraction { [weak self] _, update in
+                let isClosed = update.hinge?.status == .closed
+                guard isClosed != OrientationLock.isClosed else { return }
+                OrientationLock.isClosed = isClosed
+                self?.apply()
+            })
+        }
+        required init?(coder: NSCoder) { nil }
+
+        /// It can hear before it is on screen.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+
+        /// Whatever is in front decides which way up the screen is, such as a sheet or the camera.
+        private func apply() {
+            var controller = window?.rootViewController
+            while let current = controller {
+                current.setNeedsUpdateOfSupportedInterfaceOrientations()
+                controller = current.presentedViewController
+            }
+        }
+    }
 }
