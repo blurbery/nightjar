@@ -50,6 +50,21 @@ actor ControlledService: MailService {
         message.text = "Long"
         return message
     }
+    let downloading = Gate()
+    /// What each file holds, by name. Asking for any other fails.
+    private var files: [String: Data] = [:]
+    private var fileError: MailError?
+    private(set) var downloads: [String] = []
+    func setFiles(_ new: [String: Data], error: MailError? = nil) { files = new; fileError = error }
+    func attachment(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        downloads.append(file.name)
+        progress(0.5)
+        await downloading.pass()
+        try Task.checkCancellation()
+        if let fileError { throw fileError }
+        guard let data = files[file.name] else { throw MailError.fileUnavailable }
+        return data
+    }
     private var messageError: MailError?
     private var pageError: MailError?
     private var listError: MailError?

@@ -81,6 +81,28 @@ struct GmailService: MailService {
         return MailMessage(unfinished, fetched: fetched)
     }
 
+    func attachment(_ file: MailAttachment, of messageID: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        do { return try await contents(of: file, in: messageID, progress) } catch MailError.server(let code) where Self.isGone(code) && file.attachmentID != nil {
+            // Gmail's IDs for files don't last. The email itself never changes, so the same file is in the same place.
+            do {
+                let files = try await get(GmailMessage.self, "messages/\(messageID)", [.init(name: "format", value: "full")]).payload?.attachments ?? []
+                guard let same = files.first(where: { ($0.position, $0.name, $0.type, $0.size) == (file.position, file.name, file.type, file.size) }) else { throw MailError.fileUnavailable }
+                return try await contents(of: same, in: messageID, progress)
+            } catch MailError.server(let code) where Self.isGone(code) { throw MailError.fileUnavailable }
+        }
+    }
+
+    private static func isGone(_ code: Int) -> Bool { [400, 404, 410].contains(code) }
+
+    private func contents(of file: MailAttachment, in messageID: String, _ progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        if let id = file.attachmentID {
+            return try await request("messages/\(messageID)/attachments/\(id)") { try await Download.run($0, in: session, size: file.size, progress: progress) }
+        }
+        guard file.isAvailable, let data = Data(base64URL: file.data ?? "") else { throw MailError.fileUnavailable }
+        guard data.count >= file.size else { throw MailError.badResponse }
+        return data
+    }
+
     func unreadCount(in mailbox: Mailbox) async throws -> UnreadCount {
         let list = try await get(MessageList.self, "messages", Self.filter(mailbox, unread: true) + [.init(name: "maxResults", value: "99")])
         return UnreadCount(value: list.messages?.count ?? 0, hasMore: list.nextPageToken != nil)
@@ -244,8 +266,9 @@ struct GmailService: MailService {
     }
 
     /// `isRepeatable` is false for sending, where trying twice could send two emails. `upload` is the kind of a body
-    /// that goes to Gmail's separate address for files.
-    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true, upload: String? = nil) async throws -> Data {
+    /// that goes to Gmail's separate address for files. `load` replaces the usual way of fetching the answer.
+    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, isRepeatable: Bool = true, upload: String? = nil,
+                         load: ((URLRequest) async throws -> (Data, URLResponse))? = nil) async throws -> Data {
         var token = try await auth.accessToken()
         var retriedSignIn = false, waits = 0
         /// An earlier try may have reached Gmail, so a later "offline" doesn't mean nothing happened.
@@ -268,7 +291,9 @@ struct GmailService: MailService {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             if body != nil { request.setValue(upload ?? "application/json", forHTTPHeaderField: "Content-Type") }
             let data: Data, response: URLResponse
-            do { (data, response) = try await session.data(for: request) }
+            do { (data, response) = if let load { try await load(request) } else { try await session.data(for: request) } }
+            // It arrived, but made no sense.
+            catch let error as MailError { throw error }
             catch let error as URLError where error.neverConnected { throw failure(.offline) }
             catch let error as URLError where error.code == .cancelled { throw isRepeatable ? CancellationError() : MailError.maybeSent }
             catch where !isRepeatable { throw MailError.maybeSent }

@@ -54,7 +54,7 @@ struct GmailPart: Decodable, Hashable, Sendable {
     /// Long bodies that Gmail stores separately and must be asked for.
     var missingBodyIDs: [String] { all.filter { $0.isBody && ($0.body?.data ?? "").isEmpty }.compactMap { $0.body?.attachmentId } }
 
-    /// Everything that isn't the text, including pictures inside it that have no name.
+    /// Everything that isn't the text, including pictures inside it that have no name. Their order never changes.
     var filesOfDraft: [GmailPart] { all.filter { $0.isFile || !$0.isMultipart && !$0.isBody } }
 
     /// Whether all of the text arrived and can be read.
@@ -62,10 +62,12 @@ struct GmailPart: Decodable, Hashable, Sendable {
         all.filter(\.isBody).allSatisfy { (($0.body?.data ?? "").isEmpty && ($0.body?.size ?? 0) == 0) || $0.decoded(fetched) != nil }
     }
 
-    var attachments: [MailAttachment] {
-        all.filter(\.isFile).map { part in
-            MailAttachment(name: (part.filename ?? "").isEmpty ? (part.type == "message/rfc822" ? "Attached email" : "Attachment") : part.filename ?? "", size: part.body?.size ?? 0)
-        }
+    /// The files to list with the email.
+    var attachments: [MailAttachment] { filesOfDraft.enumerated().filter(\.element.isFile).map { $1.attachment(at: $0) } }
+
+    private func attachment(at position: Int) -> MailAttachment {
+        MailAttachment(name: (filename ?? "").isEmpty ? (type == "message/rfc822" ? "Attached email" : "Attachment") : filename ?? "", size: body?.size ?? 0,
+                       type: type.isEmpty ? "application/octet-stream" : type, position: position, attachmentID: body?.attachmentId, data: body?.data)
     }
 
     /// The message itself as plain text and, if it has any, HTML. `fetched` holds bodies that had to be asked for.

@@ -15,6 +15,8 @@ struct MailboxView: View {
         }
         .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
         .sheet(isPresented: Bindable(store).isShowingSettings) { SettingsView(store: store, session: session) }
+        .background { FilePresenter(shown: store.received.shown) { store.received.close(saved: $0) }.frame(width: 0, height: 0).accessibilityHidden(true) }
+        .prompt(store.received.prompt ?? Prompt(title: "", choices: []), isPresented: Binding { store.received.prompt != nil } set: { if !$0 { store.received.prompt = nil } })
         .modifier(SignInPrompt(store: store, session: session))
         .prompt(Prompt(title: "Delete this draft?", text: "It can't be brought back.", choices: [
             .init(title: "Delete", role: .destructive) { [draft = store.draftToDelete] in if let draft { store.deleteDraft(draft) } }, .init(title: "Keep", role: .cancel),

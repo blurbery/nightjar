@@ -32,7 +32,7 @@ Tap a conversation to open it.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
 - Tap any email's sender header to expand or collapse that message.
 - An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting, in Settings or using another app, and an email you mark as unread stays unread while you have it open. To stop emails being marked by themselves, turn off [Mark as read when opened](#settings).
-- If a message has attachments, Opal Mail lists each file's name and size beneath the message. Opening or downloading attachments is not built yet.
+- If a message has attachments, Opal Mail lists them beneath the message. See [Attachments](#attachments).
 
 To answer the newest email in an open conversation (in **Bin** or **Spam**, the newest one in that folder):
 
@@ -40,6 +40,25 @@ To answer the newest email in an open conversation (in **Bin** or **Spam**, the 
 - Open **More** and tap **Reply all** when there is more than one person on the email.
 
 If a newer reply arrives in the conversation while it is open, Opal Mail loads it automatically and hides **Reply** until the new email finishes loading so you do not answer the wrong message.
+
+## Attachments
+
+Each file on an email has its own row with its name and size. Nothing is downloaded until you ask for it.
+
+- **Tap a file** to download and open it in Apple's Quick Look. The row shows how far it has got. Tap **Stop downloading** to give up.
+- **Tap the three dots, or press and hold**, for **Open**, **Save to Photos** (pictures and videos only), **Save to Files** and **Share**.
+- **Save all to Files** appears when an email has more than one file. If Gmail doesn't hand one over, Opal Mail says so before saving the rest.
+
+Files are saved exactly as they were sent. The first time you use **Save to Photos**, iOS asks if Opal Mail may add to your photos. It can't see the ones you already have.
+
+Some files can only be saved or shared, not opened:
+
+- Web pages, SVG pictures, web archives, Markdown, playlists and scripts, because they can load things from the internet or run code. The same goes for files whose name and type disagree.
+- Word, Excel, PowerPoint, Pages, Numbers and Keynote files, because they can refer to pictures on the internet.
+- Kinds Opal Mail doesn't show, such as ZIP files, contacts and calendar files.
+- Attached emails, which are saved as `.eml` files. If Gmail doesn't provide one, Opal Mail says it can't be opened.
+
+Opening or saving a file never marks an email as read or changes it. Closing the email, opening another, changing view, selecting emails, writing or signing out stops a download. Folding or unfolding an iPhone Duo doesn't.
 
 ## Selecting multiple emails
 

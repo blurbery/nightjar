@@ -7,7 +7,6 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Notifications**: there are no push or background notifications. New mail is fetched only while the app is open.
 - **Offline mail storage**: emails are kept in memory only and are not saved to disk for offline reading. Offline label changes wait in memory while the app stays open, not across app restarts.
 - **Automatic drafts**: an email is saved as a draft only when you choose to. Several drafts can't be changed at once.
-- **Opening attachments**: files on emails you receive are listed by name and size, but can't be opened or saved.
 - **Inline (`cid:`) images**: embedded `cid:` images inside HTML emails are not fetched or displayed.
 - **Forwarding**: only **Reply** and **Reply all** are supported.
 - **Undo send**: sending an email cannot be undone once tapped.
@@ -20,6 +19,7 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 
 ## Known limits
 
+- **Attachments**: a file is downloaded again each time you open or save it, because no copy is kept. One download runs at a time, and asking for another file stops the first. ZIP files, contacts, calendar files, web pages and attached emails can be saved but not opened.
 - **iOS version**: requires iOS 27.1 or later.
 - **Unread badge cap**: unread counts request up to 99 messages per view, so larger totals appear as `99+`.
 - **Search scope**: Gmail search excludes **Spam** and **Bin**.

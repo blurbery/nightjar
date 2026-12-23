@@ -40,7 +40,7 @@ struct ThreadView: View {
                             .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     ForEach(messages.dropFirst(hidden)) { message in
-                        MessageView(message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies) { store.toggleExpanded(message) }
+                        MessageView(store: store, message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies) { store.toggleExpanded(message) }
                         if message.id != messages.last?.id { Divider() }
                     }
                     if reading.isOutdated {
@@ -91,6 +91,7 @@ struct ThreadView: View {
 }
 
 private struct MessageView: View {
+    let store: MailStore
     let message: MailMessage
     let reading: Reading
     let loadsUnasked: Bool
@@ -141,9 +142,7 @@ private struct MessageView: View {
                 } else {
                     Text(message.linkedText ?? AttributedString(message.text ?? "")).textSelection(.enabled).lineSpacing(3)
                 }
-                ForEach(message.attachments, id: \.self) { file in
-                    Label("\(file.name) (\(file.size.formatted(.byteCount(style: .file))))", systemImage: "paperclip").font(.subheadline).foregroundStyle(Color.opalGrey)
-                }
+                if !message.attachments.isEmpty { AttachmentList(store: store, message: message) }
             }
         }
     }

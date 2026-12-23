@@ -46,6 +46,7 @@ final class Session {
         let network = network ?? URLSession(configuration: .ephemeral)
         self.network = network
         URLCache.shared.removeAllCachedResponses()
+        FileShelf.shared.clear()
         if ProcessInfo.processInfo.arguments.contains("-sampleMail") { openSample() }
         else if let config, let saved = storage.read() { open(GoogleAuth(config: config, saved: saved, storage: storage, session: network), address: saved.address) }
     }

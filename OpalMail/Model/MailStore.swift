@@ -63,7 +63,10 @@ final class MailStore {
     private(set) var reading: Reading?
     private(set) var isSelecting = false {
         // The open conversation comes back into view, with anything that arrived meanwhile.
-        didSet { if oldValue, !isSelecting { Task { markShownAsRead() } } }
+        didSet {
+            if oldValue, !isSelecting { Task { markShownAsRead() } }
+            if isSelecting { received.cancel() }
+        }
     }
     private(set) var selection: Set<String> = []
     /// Changes held back until Gmail can be reached again.
@@ -80,13 +83,23 @@ final class MailStore {
     /// Here, not in a view, so folding the Duo keeps Settings open.
     var isShowingSettings = false {
         // The open conversation comes back into view, with anything that arrived meanwhile.
-        didSet { if oldValue, !isShowingSettings { markShownAsRead() } }
+        didSet {
+            if oldValue, !isShowingSettings { markShownAsRead() }
+            // Nothing should open over it.
+            if isShowingSettings { received.cancel() }
+        }
     }
     let settings: AppSettings
     var draft: Draft? {
         // The open conversation comes back into view, with anything that arrived while you were writing.
-        didSet { if oldValue != nil, draft == nil { markShownAsRead() } }
+        didSet {
+            if oldValue != nil, draft == nil { markShownAsRead() }
+            // Nothing should open over what you are writing.
+            if draft != nil { received.cancel() }
+        }
     }
+    /// Files from the open email that are being fetched or shown.
+    let received: ReceivedFiles
     /// Emails on screen now, whose contents are worth having ready.
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     /// The saved draft being fetched.
@@ -197,11 +210,19 @@ final class MailStore {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var sendingDrafts: Set<UUID> = []
 
-    init(service: any MailService, address: String = "", settings: AppSettings? = nil, retryDelay: Duration = .seconds(15)) {
+    init(service: any MailService, address: String = "", settings: AppSettings? = nil, retryDelay: Duration = .seconds(15), received: ReceivedFiles = ReceivedFiles()) {
         self.service = service
         self.settings = settings ?? AppSettings()
         self.address = address
         self.retryDelay = retryDelay
+        self.received = received
+        received.say = { [weak self] text in self?.show(Toast(text: text)) }
+        received.askToSignIn = { [weak self] in
+            guard let self, !needsSignIn else { return false }
+            needsSignIn = true
+            return true
+        }
+        received.didClose = { [weak self] in self?.markShownAsRead() }
     }
 
     /// Reaching this conversation starts the next page loading, a little before the end.
@@ -243,6 +264,7 @@ final class MailStore {
         generation += 1
         [accountTask, loadTask, moreTask, countTask, readTask, runner, retry, prefetchTask, checkTask].forEach { $0?.cancel() }
         operations = []
+        received.stop()
     }
 
     func show(_ mailbox: Mailbox) {
@@ -644,6 +666,7 @@ final class MailStore {
     func open(_ thread: MailThread) {
         if scope == .drafts { return openDraft(thread) }
         guard reading?.threadID != thread.id else { return }
+        leaveFiles()
         openBase = base.first { $0.thread.id == thread.id } ?? Entry(thread: thread)
         openScope = scope
         openThread = thread
@@ -779,8 +802,18 @@ final class MailStore {
         Task { await finishBodies(in: reading) }
     }
 
+    /// Files belong to the email they came with, so leaving it stops them.
+    private func leaveFiles() {
+        received.cancel()
+        received.forgetThumbnails()
+    }
+
+    /// Opens or saves files that came with an email. This never changes the email or marks it read.
+    func use(_ files: [MailAttachment], of message: MailMessage, for action: ReceivedFiles.Action) { received.start(action, files, of: message, using: service) }
+
     func closeThread() {
         readTask?.cancel()
+        leaveFiles()
         // Images are allowed for one visit, not for good: loading them again would tell the sender again.
         reading?.imagesAllowed = []
         openBase = nil
@@ -845,9 +878,9 @@ final class MailStore {
         rebuild()
     }
 
-    /// Marks as read only emails you can see: opened out, fully loaded, and not hidden while you're writing, selecting others or in Settings.
+    /// Marks as read only emails you can see: opened out, fully loaded, and not hidden while you're writing, selecting others, looking at a file or in Settings.
     private func markShownAsRead() {
-        guard isInFront, !isStopped, !isSelecting, !isShowingSettings, draft == nil, let reading, let messages = reading.messages, let openThread else { return }
+        guard isInFront, !isStopped, !isSelecting, !isShowingSettings, draft == nil, received.shown == nil, let reading, let messages = reading.messages, let openThread else { return }
         let seen = Set(messages.filter { $0.unfinished == nil && reading.expanded.contains($0.id) }.map(\.id)).intersection(reading.markWhenSeen)
         let unread = openThread.messages.filter { $0.has(GmailLabel.unread) && seen.contains($0.id) }
         reading.markWhenSeen.subtract(seen)
