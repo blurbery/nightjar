@@ -6,6 +6,7 @@ struct HTMLMessage: View {
     let messageID: String
     let html: HTMLBody
     let loadsImages: Bool
+    var isDarkened = false
     let reading: Reading?
     @State private var height: CGFloat?
     @State private var width: CGFloat = 0
@@ -23,7 +24,7 @@ struct HTMLMessage: View {
 
     private var key: String { "\(messageID) \(Int(width)) \(loadsImages)" }
     private var shownHeight: CGFloat { height ?? reading?.heights[key] ?? 120 }
-    private var page: WebContent.Page { WebContent.Page(messageID: messageID, loadsImages: loadsImages, html: html) }
+    private var page: WebContent.Page { WebContent.Page(messageID: messageID, loadsImages: loadsImages, isDarkened: isDarkened, html: html) }
 }
 
 @MainActor
@@ -61,7 +62,7 @@ enum WebEngine {
 
 private struct WebContent: UIViewRepresentable {
     /// What to show. The full page is put together only when this changes.
-    struct Page: Equatable { let messageID: String, loadsImages: Bool, html: HTMLBody }
+    struct Page: Equatable { let messageID: String, loadsImages: Bool, isDarkened: Bool, html: HTMLBody }
     let page: Page
     @Binding var height: CGFloat
 
@@ -82,7 +83,7 @@ private struct WebContent: UIViewRepresentable {
         view.onHeight = { if abs($0 - height) > 1 { height = $0 } }
         guard context.coordinator.page != page else { return }
         context.coordinator.page = page
-        view.loadHTMLString(page.html.page(loadsImages: page.loadsImages), baseURL: nil)
+        view.show(page.html, loadsImages: page.loadsImages, isDarkened: page.isDarkened)
     }
 
     static func dismantleUIView(_ view: MeasuringWebView, coordinator: Coordinator) {
@@ -125,6 +126,14 @@ final class MeasuringWebView: WKWebView {
             measuredWidth = bounds.width
             fit()
         }
+    }
+
+    func show(_ html: HTMLBody, loadsImages: Bool, isDarkened: Bool) {
+        let scripts = configuration.userContentController
+        scripts.removeAllUserScripts()
+        // As soon as the words are there, without waiting for pictures.
+        if isDarkened { scripts.addUserScript(WKUserScript(source: DarkEmail.script(loadsImages: loadsImages), injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)) }
+        loadHTMLString(html.page(loadsImages: loadsImages, isDarkened: isDarkened), baseURL: nil)
     }
 
     func stopMeasuring() {

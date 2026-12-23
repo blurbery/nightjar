@@ -163,6 +163,9 @@ private struct ReadingSettings: View {
             Picker("Load images", selection: $settings.images) { ForEach(ImageLoading.allCases, id: \.self) { Text($0.title) } }
             Toggle("Mark as read when opened", isOn: $settings.marksReadWhenOpened)
         }
+        SettingsSection(title: "Experimental", note: "In dark mode, emails designed on white are redrawn on black. Photos and strong colours stay as they are. If one looks wrong, tap Original colours above it.") {
+            Toggle("Dark emails", isOn: $settings.darkensEmails)
+        }
         SettingsSection(title: "After archiving or deleting", note: "Moving, restoring or reporting an email does the same.") {
             Picker("Closed or iPhone", selection: $settings.afterMovingAlone) { ForEach(AfterMoving.allCases, id: \.self) { Text($0.title) } }
             Picker("Open or iPad", selection: $settings.afterMoving) { ForEach(AfterMoving.allCases, id: \.self) { Text($0.title) } }
