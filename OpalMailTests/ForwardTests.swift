@@ -168,11 +168,11 @@ struct ForwardTests {
         }
         // A picture that the design only talks about.
         let photo = MailAttachment(name: "photo.jpg", size: 3, type: "image/jpeg", position: 3, attachmentID: "d", contentID: "<photo@x>")
-        for html in ["<p title='Example: src=\"cid:photo@x\"'>Instructions</p>", "<p title=\"a > b\" lang='url(cid:photo@x)'>x</p>", "<p src=\"cid:photo@x\">x</p>", "<title><img src=\"cid:photo@x\"></title>", "<style>/* url(cid:photo@x) */</style>", "<img src=\"cid:photo@x\" alt=\"never closed",
+        for html in ["<p title='Example: src=\"cid:photo@x\"'>Instructions</p>", "<p title=\"a > b\" lang='url(cid:photo@x)'>x</p>", "<p src=\"cid:photo@x\">x</p>", "<title><img src=\"cid:photo@x\"></title>", "<title></titlebar><img src=\"cid:photo@x\"></title>", "<style>/* url(cid:photo@x) */</style>", "<img src=\"cid:photo@x\" alt=\"never closed",
                      "<p>Write src=\"cid:photo@x\" or url(cid:photo@x) in it</p>", "<div data-src=\"cid:photo@x\">x</div>", "<style>p{}</style> src=\"cid:photo@x\""] {
             #expect(Draft.forward(message(html: html, files: [photo]), subject: "").incoming?.pictures == [])
         }
-        for html in ["<style>p{background:url('cid:photo@x')}</style>", "<img alt=\"a\" src=\"cid:photo@x\">", "<img\nsrc=cid:photo@x>", "<!--><img src=\"cid:photo@x\">", "<IMG ALT=\"a > b\" SRC=\"cid:photo@x\"/>", "<p title=\"it's\">x</p><img/src=\"cid:photo@x\">", "<img srcset=\"a.png 1x, cid:photo@x 2x\">", "<td background=\"cid:photo%40x\">", "<td style=\"background:url(&quot;cid:photo@x&quot;)\">", "a < b <img src=\"cid:photo@x\">"] {
+        for html in ["<style>p{background:url('cid:photo@x')}</style>", "<style>/* </stylesheet> */ p{background:url(cid:photo@x)}</STYLE >", "<title>x</title/><img src=\"cid:photo@x\">", "<img alt=\"a\" src=\"cid:photo@x\">", "<img\nsrc=cid:photo@x>", "<!--><img src=\"cid:photo@x\">", "<IMG ALT=\"a > b\" SRC=\"cid:photo@x\"/>", "<p title=\"it's\">x</p><img/src=\"cid:photo@x\">", "<img srcset=\"a.png 1x, cid:photo@x 2x\">", "<td background=\"cid:photo%40x\">", "<td style=\"background:url(&quot;cid:photo@x&quot;)\">", "a < b <img src=\"cid:photo@x\">"] {
             #expect(Draft.forward(message(html: html, files: [photo]), subject: "").incoming?.pictures == [3])
         }
         let outlook = MailAttachment(name: "image001.PNG", size: 3, position: 2, attachmentID: "c", contentID: "<other@x>")
@@ -191,7 +191,7 @@ struct ForwardTests {
 
     @Test func brokenHTMLDoesNotTakeForEver() {
         let clock = ContinuousClock()
-        for piece in ["<a title=\"x", "<a title=\"x>", "<a '\">", "< <style>", "<a href=\"https://example.com/a\">x</a> ", "<!--", "<", "<style>/*", "<!-->"] {
+        for piece in ["<a title=\"x", "<a title=\"x>", "<a '\">", "< <style>", "<a href=\"https://example.com/a\">x</a> ", "<!--", "<", "<style>/*", "<!-->", "<style></stylex>"] {
             let time = clock.measure { _ = (HTMLText.plain(String(repeating: piece, count: 5_000)), ForwardedHTML.pictures(in: String(repeating: piece, count: 5_000))) }
             #expect(time < .seconds(5), "\(piece)")
         }
