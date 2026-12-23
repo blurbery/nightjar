@@ -5,9 +5,8 @@ struct AccountRail: View {
     static let width: CGFloat = 52
     let store: MailStore
     let session: Session
-    /// Shows or hides the folders beside it. Nil where the menu as a whole opens and closes.
-    var toggleFolders: (() -> Void)?
-    var showsFolders = true
+    /// Nil where the menu has a button of its own to close it.
+    var hideMenu: (() -> Void)?
     let openSettings: () -> Void
 
     var body: some View {
@@ -15,8 +14,8 @@ struct AccountRail: View {
             ProfilePhoto(photo: store.photo, address: store.address)
                 .padding(3).overlay { Circle().strokeBorder(Color.opalButton, lineWidth: 2) }
             Spacer(minLength: 0)
-            if let toggleFolders {
-                Button(showsFolders ? "Hide folders" : "Show folders", systemImage: "sidebar.left", action: toggleFolders)
+            if let hideMenu {
+                Button("Hide menu", systemImage: "sidebar.left", action: hideMenu)
                     .labelStyle(.iconOnly).font(.system(size: 20)).foregroundStyle(Color.opalMenuInk).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
             }
             Button("Settings", systemImage: "gearshape", action: openSettings)

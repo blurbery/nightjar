@@ -86,53 +86,51 @@ private struct CompactLayout: View {
     }
 }
 
-/// Open Duo and iPad: the menu, then the list and message side by side. If there is room, the account rail is always there and
-/// the folders slide out of it, moving the list along. If there isn't, such as a Duo held upright, the whole menu slides over
-/// the list in one piece and away again.
+/// Open Duo and iPad: the menu, then the list and message side by side. The menu slides in and out in one piece. If there is
+/// room it moves the list along. If there isn't, such as on a Duo held upright, it comes over the list.
 private struct WideLayout: View {
     let store: MailStore
     let session: Session
-    /// One movement for the panel and the page beside it, with no bounce.
+    /// One movement for the menu and the page beside it, with no bounce.
     private static let glide = Animation.smooth(duration: 0.38)
-    @State private var showsFolders = true
-    @State private var showsFoldersOver = false
+    @State private var showsMenu = true
+    @State private var showsMenuOver = false
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
         GeometryReader { screen in
-            let hasRoom = screen.size.width >= 820, shows = hasRoom ? showsFolders : showsFoldersOver, width: CGFloat = hasRoom ? 230 : 300
+            let hasRoom = screen.size.width >= 820, shows = hasRoom ? showsMenu : showsMenuOver, width: CGFloat = hasRoom ? 230 : 300
             ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
-                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !hasRoom) { withAnimation(Self.glide) { showsFoldersOver = true } } }.frame(width: listWidth(proxy))
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !hasRoom || !shows) { show(true, hasRoom) } }.frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
                 }
-                .padding(.leading, hasRoom ? (shows ? width : AccountRail.width) + MenuPanel.gap * 2 : 0)
+                .padding(.leading, hasRoom && shows ? width + MenuPanel.gap * 2 : 0)
                 .accessibilityHidden(!hasRoom && shows)
-                if !hasRoom, shows { Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { close() }.transition(.opacity).accessibilityHidden(true) }
-                MenuView(store: store, session: session, place: .beside(showsFolders: shows || !hasRoom, width: width)) {
-                    withAnimation(Self.glide) { if hasRoom { showsFolders.toggle() } else { showsFoldersOver.toggle() } }
-                } done: { if !hasRoom { close() } }
+                if !hasRoom, shows { Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { show(false, hasRoom) }.transition(.opacity).accessibilityHidden(true) }
+                // Always there, so it only has to slide. Making it each time is what would make it stutter.
+                MenuView(store: store, session: session, place: .wide(isTight: hasRoom)) { show(false, hasRoom) } done: { if !hasRoom { show(false, hasRoom) } }
                     .padding(.top, topRoom(screen.safeAreaInsets.top))
                     .modifier(MenuPanel())
                     // On a tall screen it is no longer than it would be on a wide one.
-                    .frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
+                    .frame(width: width).frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
                     .padding(MenuPanel.gap)
                     .ignoresSafeArea(edges: [.vertical, .leading])
-                    .offset(x: hasRoom || shows ? 0 : -width - 60)
-                    .allowsHitTesting(hasRoom || shows).accessibilityHidden(!hasRoom && !shows)
-                    .accessibilityAction(.escape) { if !hasRoom { close() } }
+                    .offset(x: shows ? 0 : -width - 60)
+                    .allowsHitTesting(shows).accessibilityHidden(!shows)
+                    .accessibilityAction(.escape) { if !hasRoom { show(false, hasRoom) } }
             }
-            // Turned, so the folders have a place of their own again.
-            .onChange(of: hasRoom) { showsFoldersOver = false }
+            // Turned, so it has a place of its own again.
+            .onChange(of: hasRoom) { showsMenuOver = false }
         }
         .background(Color.opalBase)
         .onAppear { store.isBesideList = true }
     }
 
-    private func close() { withAnimation(Self.glide) { showsFoldersOver = false } }
+    private func show(_ shows: Bool, _ hasRoom: Bool) { withAnimation(Self.glide) { if hasRoom { showsMenu = shows } else { showsMenuOver = shows } } }
     /// An iPad shows the time at the top. An open Duo leaves far more room there than the menu needs.
     private func topRoom(_ inset: CGFloat) -> CGFloat { min(max(inset - MenuPanel.gap - 8, 0), 20) }
 
@@ -175,7 +173,7 @@ private struct MenuDrawer: View {
                     Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
                     // Beside a dock it is the page's own colour, so no line shows where it ends.
                     (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).allowsHitTesting(false).transition(.opacity)
-                    MenuView(store: store, session: session, place: .cover, toggle: close, done: close)
+                    MenuView(store: store, session: session, place: .cover, close: close, done: close)
                         .padding(.top, hasDock ? 0 : max(screen.safeAreaInsets.top - MenuPanel.gap - 8, 0))
                         .modifier(MenuPanel())
                         .frame(maxWidth: hasDock ? page - MenuPanel.gap : 340, maxHeight: .infinity, alignment: .top)

@@ -2,39 +2,26 @@ import SwiftUI
 
 /// The menu: a rail with the account and Settings, and every view and label beside it.
 struct MenuView: View {
-    /// Over the page of a closed Duo or an iPhone, or always there on a wider screen, where only the folders come and go.
-    enum Place: Equatable { case cover, beside(showsFolders: Bool, width: CGFloat) }
+    /// Over the page of a closed Duo or an iPhone, or on a wider screen. `isTight` is beside a list on an open Duo, where
+    /// every point counts.
+    enum Place: Equatable { case cover, wide(isTight: Bool) }
     let store: MailStore
     let session: Session
     let place: Place
-    /// Closes the menu, or shows and hides the folders.
-    let toggle: () -> Void
+    let close: () -> Void
     /// After something was chosen.
     let done: () -> Void
 
-    private var showsFolders: Bool { if case .beside(let shows, _) = place { shows } else { true } }
+    private var isTight: Bool { place == .wide(isTight: true) }
 
     var body: some View {
         HStack(spacing: 0) {
-            AccountRail(store: store, session: session, toggleFolders: place == .cover ? nil : toggle, showsFolders: showsFolders) { done(); store.isShowingSettings = true }
-            folders
+            AccountRail(store: store, session: session, hideMenu: place == .cover ? nil : close) { done(); store.isShowingSettings = true }
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize).contentMargins(.bottom, 12, for: .scrollContent)
+                // Rows fade out at the bottom, so none looks cut in half.
+                .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) } }
         }
     }
-
-    @ViewBuilder private var folders: some View {
-        let list = ScrollView { content }.scrollBounceBehavior(.basedOnSize).contentMargins(.bottom, 12, for: .scrollContent)
-            // Rows fade out at the bottom, so none looks cut in half.
-            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) } }
-        if case .beside(let shows, let width) = place {
-            // Laid out at its full width all along, so nothing in it moves while the panel opens over it.
-            list.frame(width: width - AccountRail.width).opacity(shows ? 1 : 0)
-                .frame(width: shows ? width - AccountRail.width : 0, alignment: .leading).clipped()
-                .allowsHitTesting(shows).accessibilityHidden(!shows)
-        } else { list }
-    }
-
-    /// Beside a list on an open Duo, where every point counts.
-    private var isTight: Bool { if case .beside(_, let width) = place { width < 260 } else { false } }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -42,7 +29,7 @@ struct MenuView: View {
                 Text("Opal Mail").font(place == .cover ? .largeTitle.bold() : .title2.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if place == .cover {
-                    Button("Close menu", systemImage: "xmark", action: toggle)
+                    Button("Close menu", systemImage: "xmark", action: close)
                         .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
                 }
             }
