@@ -460,9 +460,45 @@ struct HTMLBodyTests {
         #expect(HTMLBody("").page(loadsImages: true).contains("img-src data: https:;"))
     }
 
+    /// Anything that could contact a server, however it is hidden.
+    @Test(arguments: ["<li<link>nk rel=\"preconnect\" href=\"https://x.example\">", "<<link>link rel=preconnect href=//x.example>", "<link title=\"<\" rel=preconnect href=//x.example>", "<p title=\"<link rel=preconnect href=//x.example>\">",
+                      "< <LINK\nrel=preconnect href=//x.example>", "<li<li<link>nk>nk rel=preconnect href=//x.example>", "x<link rel=preconnect href=//x.example ", "<me<base>ta http-equiv=refresh content=0>", "<link/rel=preconnect/href=//x.example>",
+                      "<iframe src=//x.example></iframe>", "</link><object data=//x.example>", "<\u{e9}<link rel=preconnect>"])
+    func nothingUnsafeSurvivesCleaning(html: String) {
+        let page = HTMLBody(html + "<p>Hi</p>").cleaned.lowercased()
+        #expect(page.firstMatch(of: /<\/?(?:link|meta|base|iframe|object|embed)\b/) == nil)
+        // Cleaning it again changes nothing.
+        #expect(HTMLBody(page).cleaned == page)
+    }
+
+    @Test func ordinaryEmailsAreLeftAsTheyAre() {
+        for html in ["<p>1 < 2 and <3</p>", "<table><tr><td>a</td></tr></table>", "<baseline>x</baseline><metadata>", "a <", "", "<img alt=\"a > b\" src=\"cid:x\">", "Links and linked", "<p>\u{1F469}\u{200D}\u{1F680}<b>\u{05E9}</b></p>"] {
+            #expect(HTMLBody(html).cleaned == html)
+        }
+        #expect(HTMLBody("a<link rel=x>b<p>c</p>").cleaned == "a b<p>c</p>")
+    }
+
+    @Test func brokenEmailsAreCleanedQuickly() {
+        let clock = ContinuousClock()
+        for piece in ["<", "<link ", "<img ", "<img srcset=", "<p color", "background= ", "url( ", "<a '\"", "<li<link>nk ", "src="] {
+            let time = clock.measure { _ = HTMLBody(String(repeating: piece, count: 20_000)) }
+            #expect(time < .seconds(5), "\(piece)")
+        }
+        // One long run of spaces where an address should be.
+        let spaces = String(repeating: " ", count: 60_000)
+        for start in ["url(", "background", "background=", "<img src", "<img src=", "<img srcset="] {
+            let time = clock.measure { _ = HTMLBody(start + spaces + "x") }
+            #expect(time < .seconds(5), "\(start)")
+        }
+    }
+
     @Test func noticesRemoteImages() {
         #expect(HTMLBody("<img srcset=\"data:x 1x, https://x.example.com/b.png 2x\">").hasRemoteImages && HTMLBody("<img srcset=\"https://x.example.com/a.png 2x\">").hasRemoteImages && HTMLBody("<img width=1 src='https://x.example.com/a.png'>").hasRemoteImages && HTMLBody("<td style=\"background-image:url(https://x.example.com/a)\">").hasRemoteImages)
+        #expect(HTMLBody("<img alt=\"<\" src=//x.example.com/a.png>").hasRemoteImages && HTMLBody("<img src=https://x.example.com/a.png").hasRemoteImages && HTMLBody("<style>p{background:url(//x.example.com/a)}</style>").hasRemoteImages)
         #expect(!HTMLBody("<a href='https://example.com'>Link</a><img src='cid:1'>").hasRemoteImages)
+        // A ">" in a description isn't the end of the picture.
+        #expect(HTMLBody("<img alt=\"Price > $10\" src=\"https://x.example.com/a.png\">").hasRemoteImages && HTMLBody("<source title='a > b' srcset='https://x.example.com/a.png 2x'>").hasRemoteImages)
+        #expect(!HTMLBody("<img alt=\"Price > $10\" src=\"cid:1\">").hasRemoteImages)
     }
 
     @Test func onlyUncolouredEmailsFollowDarkMode() {
