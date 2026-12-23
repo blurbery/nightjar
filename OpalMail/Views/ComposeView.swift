@@ -28,6 +28,8 @@ struct ComposeView: View {
     @State private var picked: [PhotosPickerItem] = []
     /// Files still being fetched or made ready.
     @State private var preparing = 0
+    /// Files that failed while the app was off screen. The message about them is lost too if iOS closes it now.
+    @State private var failedUnseen = 0
     /// The files of an email being forwarded.
     @State private var incoming: IncomingFiles
     @State private var editor = BodyEditor()
@@ -137,7 +139,7 @@ struct ComposeView: View {
         .presentationBackground(Color.opalSheet)
         .onAppear(perform: fetchFiles)
         // The first sign that iOS may close the app.
-        .onChange(of: phase) { if phase != .active { keep() } }
+        .onChange(of: phase) { if phase == .active { failedUnseen = 0 } else { keep() } }
         .onDisappear { incoming.stop() }
         .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = draft.to.isEmpty ? .to : .subject } }
     }
@@ -145,10 +147,10 @@ struct ComposeView: View {
     private func keep() {
         var copy = draft
         copy.incoming = incoming.remaining
-        if preparing > 0 { copy.lostFiles = (draft.lostFiles ?? 0) + preparing }
+        if preparing + failedUnseen > 0 { copy.lostFiles = (draft.lostFiles ?? 0) + preparing + failedUnseen }
         // If the app is closed in the middle of sending, no one can say whether it went.
         if isSending, !isSaving { copy.mayHaveSent = true }
-        let kept = hasChanges || isSending ? copy : nil
+        let kept = hasChanges || isSending || failedUnseen > 0 ? copy : nil
         let saving = store.keepUnfinished(kept)
         ExtraTime.finish {
             await saving?.value
@@ -164,6 +166,7 @@ struct ComposeView: View {
         Task {
             var failed = 0, tooBig = false
             for item in items {
+                let had = draft.files.count
                 do {
                     let file = try await Self.prepare(item)
                     if draft.size + file.data.count > DraftFile.limit { tooBig = true } else {
@@ -172,7 +175,10 @@ struct ComposeView: View {
                     }
                 } catch DraftFile.Problem.tooBig { tooBig = true } catch { failed += 1 }
                 preparing -= 1
-                if !store.isInFront { keep() }
+                if !store.isInFront {
+                    if draft.files.count == had { failedUnseen += 1 }
+                    keep()
+                }
             }
             if tooBig { fail("Too much for one email", "Gmail takes emails up to 25 MB, so not everything was added.") }
             else if failed > 0 { fail(failed == 1 ? "Couldn't add a file" : "Couldn't add \(failed) files", "If they're kept in iCloud, check that you're online, then try again.") }
