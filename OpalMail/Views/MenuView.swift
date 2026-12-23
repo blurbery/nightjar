@@ -33,6 +33,9 @@ struct MenuView: View {
         } else { list }
     }
 
+    /// Beside a list on an open Duo, where every point counts.
+    private var isTight: Bool { if case .beside(_, let width) = place { width < 260 } else { false } }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -43,7 +46,7 @@ struct MenuView: View {
                         .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
                 }
             }
-            .padding(.leading, 8).frame(minHeight: 44)
+            .padding(.leading, isTight ? 6 : 8).frame(minHeight: 44)
             Text(store.address).font(place == .cover ? .subheadline : .footnote).foregroundStyle(Color.opalMenuQuiet).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8).padding(.top, -6)
             // A gap sets each group apart, as in Apple's own Settings.
             ForEach(Mailbox.groups, id: \.self) { group in VStack(spacing: 2) { rows(group) }.padding(.top, MenuRow.gap) }
@@ -55,14 +58,14 @@ struct MenuView: View {
             .padding(.top, MenuRow.gap - 8)
             rows(store.labels.map { .label(id: $0.id) })
         }
-        .padding(.horizontal, place == .cover ? 12 : 7)
+        .padding(.horizontal, isTight ? 6 : 12)
         .padding(.top, 16)
         .padding(.bottom, 8)
     }
 
     private func rows(_ boxes: [Mailbox]) -> some View {
         ForEach(boxes, id: \.self) { box in
-            MenuRow(title: store.title(of: box), symbol: box.symbol, count: store.counts[box].flatMap { $0.value > 0 ? $0.text : nil }, isCurrent: store.mailbox == box) {
+            MenuRow(title: store.title(of: box), symbol: box.symbol, count: store.counts[box].flatMap { $0.value > 0 ? $0.text : nil }, isCurrent: store.mailbox == box, isTight: isTight) {
                 store.show(box)
                 done()
             }
@@ -74,10 +77,11 @@ struct MenuView: View {
 /// A symbol in a small rounded square.
 struct IconTile: View {
     let symbol: String
+    var size: CGFloat = 30
 
     var body: some View {
-        Image(systemName: symbol).font(.system(size: symbol == "circle.fill" ? 8 : 15)).foregroundStyle(Color.opalMenuInk)
-            .frame(width: 30, height: 30)
+        Image(systemName: symbol).font(.system(size: symbol == "circle.fill" ? 8 : size / 2)).foregroundStyle(Color.opalMenuInk)
+            .frame(width: size, height: size)
             .background(Color.opalVeil(light: 0.04, dark: 0.06), in: .rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.opalVeil(light: 0.1, dark: 0.12), lineWidth: 1) }
             .accessibilityHidden(true)
@@ -87,18 +91,18 @@ struct IconTile: View {
 private struct MenuRow: View {
     /// Between groups.
     static let gap: CGFloat = 18
-    let title: String, symbol: String, count: String?, isCurrent: Bool
+    let title: String, symbol: String, count: String?, isCurrent: Bool, isTight: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                IconTile(symbol: symbol)
-                Text(title).lineLimit(1)
-                Spacer(minLength: 4)
-                if let count { Text(count).font(.subheadline).monospacedDigit().foregroundStyle(isCurrent ? Color.opalMenuInk : .opalMenuQuiet).accessibilityLabel("\(count) unread") }
+            HStack(spacing: isTight ? 8 : 12) {
+                IconTile(symbol: symbol, size: isTight ? 26 : 30)
+                Text(title).font(isTight ? .callout : .body).lineLimit(1).minimumScaleFactor(isTight ? 0.8 : 1)
+                Spacer(minLength: 2)
+                if let count { Text(count).font(isTight ? .caption : .subheadline).monospacedDigit().fixedSize().foregroundStyle(isCurrent ? Color.opalMenuInk : .opalMenuQuiet).accessibilityLabel("\(count) unread") }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, isTight ? 6 : 8)
             .frame(minHeight: 44)
             .background(isCurrent ? Color.opalVeil(light: 0.07, dark: 0.11) : .clear, in: .rect(cornerRadius: 14))
             .contentShape(.rect)

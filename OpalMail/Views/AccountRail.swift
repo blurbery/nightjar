@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Down the left of the menu: whose mail this is, and Settings.
 struct AccountRail: View {
-    static let width: CGFloat = 58
+    static let width: CGFloat = 52
     let store: MailStore
     let session: Session
     /// Shows or hides the folders beside it. Nil where the menu as a whole opens and closes.

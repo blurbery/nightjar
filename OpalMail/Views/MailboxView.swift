@@ -99,7 +99,7 @@ private struct WideLayout: View {
 
     var body: some View {
         GeometryReader { screen in
-            let hasRoom = screen.size.width >= 820, shows = hasRoom ? showsFolders : showsFoldersOver, width: CGFloat = hasRoom ? 220 : 300
+            let hasRoom = screen.size.width >= 820, shows = hasRoom ? showsFolders : showsFoldersOver, width: CGFloat = hasRoom ? 230 : 300
             ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
@@ -135,7 +135,7 @@ private struct WideLayout: View {
 
     /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
     private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
-        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 240, fold.midX <= proxy.size.width - 240 {
+        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 225, fold.midX <= proxy.size.width - 240 {
             return fold.midX
         }
         return min(340, max(260, proxy.size.width * 0.42))
