@@ -7,6 +7,8 @@ struct ThreadListView: View {
     let isWide: Bool
     /// On a wide screen, whether the menu is beside this.
     var showsMenu = false
+    /// How wide the title can be there.
+    var titleRoom: CGFloat = 0
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -41,13 +43,15 @@ struct ThreadListView: View {
     var body: some View { ScrollViewReader { list in content(list) } }
 
     /// The first one is what a full swipe does.
-    private func swipeButtons(_ actions: [SwipeAction], _ thread: MailThread) -> some View {
-        ForEach(actions, id: \.self) { action in
+    private func swipeButtons(_ actions: [SwipeAction], _ thread: MailThread, isLeading: Bool = false) -> some View {
+        // Swiping back twice is the same movement, so the second one mustn't do anything to a row.
+        let act = { (action: () -> Void) in if isWide || !isLeading || !store.hasJustClosed { action() } }
+        return ForEach(actions, id: \.self) { action in
             switch action {
-            case .archive: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive([thread]) } }.tint(.accentColor)
-            case .delete: Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.snappy) { store.bin([thread]) } }
-            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { if isWide || !store.hasJustClosed { store.setRead(thread.isUnread, [thread]) } }.tint(.blue)
-            case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { store.toggleStar(thread) }.tint(.opalOrange)
+            case .archive: Button("Archive", systemImage: "archivebox") { act { withAnimation(.snappy) { store.archive([thread]) } } }.tint(.accentColor)
+            case .delete: Button("Delete", systemImage: "trash", role: .destructive) { act { withAnimation(.snappy) { store.bin([thread]) } } }
+            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { act { store.setRead(thread.isUnread, [thread]) } }.tint(.blue)
+            case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { act { store.toggleStar(thread) } }.tint(.opalOrange)
             case .restore: Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(.accentColor)
             case .deleteDraft: Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
             case .nothing: EmptyView()
@@ -64,7 +68,7 @@ struct ThreadListView: View {
                     .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
                     .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
                     .swipeActions(edge: .trailing) { swipeButtons(store.settings.leftSwipe(in: store.scope), thread) }
-                    .swipeActions(edge: .leading) { swipeButtons(store.settings.rightSwipe(in: store.scope), thread) }
+                    .swipeActions(edge: .leading) { swipeButtons(store.settings.rightSwipe(in: store.scope), thread, isLeading: true) }
                     .onScrollVisibilityChange(threshold: 0.6) { if $0 { onScreen.ids.insert(thread.id) } else { onScreen.ids.remove(thread.id) } }
                     .onAppear { if thread.id == store.prefetchID { Task { await store.loadMore() } } }
                     .listRowInsets(.init(top: 9, leading: margin, bottom: 9, trailing: margin - dockGap))
@@ -111,15 +115,20 @@ struct ThreadListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
+            let hasTitle = !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching)
+            if isWide || dockEdge == nil && hasTitle {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 10) {
-                        // Beside the title whether the menu is there or not, so the button, title and list move as one.
+                        // Beside the title whether the menu is there or not, so the button, title and list move as one. It
+                        // stays while searching and selecting, when there is no title.
                         if isWide {
                             Button(showsMenu ? "Hide menu" : "Show menu", systemImage: "sidebar.left", action: openMenu)
                                 .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular, in: .circle)
-                        }
-                        Text(store.title(of: store.mailbox)).font(isWide ? .title2.bold() : .title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
+                                .keyboardShortcut("s", modifiers: [.command, .control])
+                            // Exactly the room there is, because the bar would let a long name run out of the list.
+                            Text(hasTitle ? store.title(of: store.mailbox) : "").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7).frame(width: titleRoom, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader).accessibilityHidden(!hasTitle)
+                        } else { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
                     }
                 }
                     .sharedBackgroundVisibility(.hidden)

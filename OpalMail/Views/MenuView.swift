@@ -81,12 +81,13 @@ private struct MenuRow: View {
     static let gap: CGFloat = 18
     let title: String, symbol: String, count: String?, isCurrent: Bool, isTight: Bool
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: isTight ? 8 : 12) {
                 IconTile(symbol: symbol, size: isTight ? 26 : 30)
-                Text(title).font(isTight ? .callout : .body).lineLimit(1).minimumScaleFactor(isTight ? 0.8 : 1)
+                Text(title).font(isTight ? .callout : .body).lineLimit(textSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(isTight ? 0.8 : 1)
                 Spacer(minLength: 2)
                 if let count { Text(count).font(isTight ? .caption : .subheadline).monospacedDigit().fixedSize().foregroundStyle(isCurrent ? Color.opalMenuInk : .opalMenuQuiet).accessibilityLabel("\(count) unread") }
             }

@@ -95,15 +95,19 @@ private struct WideLayout: View {
     private static let glide = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
     @State private var showsMenu = true
     @State private var showsMenuOver = false
+    /// Whether the menu has stopped moving.
+    @State private var isSettled = true
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
         GeometryReader { screen in
-            let hasRoom = screen.size.width >= 820, shows = hasRoom ? showsMenu : showsMenuOver, width: CGFloat = hasRoom ? 230 : 300
+            // The largest text needs more room than there is beside a list.
+            let hasRoom = screen.size.width >= 820 && !textSize.isAccessibilitySize, shows = hasRoom ? showsMenu : showsMenuOver, width: CGFloat = hasRoom ? 230 : 300
             ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
-                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenu: hasRoom && shows) { show(!shows, hasRoom) } }.frame(width: listWidth(proxy))
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenu: hasRoom && shows, titleRoom: max(listWidth(proxy) - 104, 0)) { show(!shows, hasRoom) } }.frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
@@ -121,8 +125,16 @@ private struct WideLayout: View {
                     .ignoresSafeArea(edges: [.vertical, .leading])
                     .offset(x: shows ? 0 : -width - 60)
                     .allowsHitTesting(shows).accessibilityHidden(!shows)
+                    // Out of a keyboard's reach too, once it has gone. Any sooner would show it fading as it leaves.
+                    .disabled(!shows && isSettled)
+                    .accessibilityAddTraits(!hasRoom && shows ? .isModal : [])
                     .accessibilityAction(.escape) { if !hasRoom { show(false, hasRoom) } }
                     .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { show(false, hasRoom) } })
+            }
+            .task(id: shows) {
+                isSettled = false
+                try? await Task.sleep(for: .seconds(0.5))
+                if !Task.isCancelled { isSettled = true }
             }
             // Turned, so it has a place of its own again.
             .onChange(of: hasRoom) { showsMenuOver = false }
@@ -167,18 +179,20 @@ private struct MenuDrawer: View {
     var body: some View {
         GeometryReader { screen in
             // A closed Duo's dock stays bright, so the time and buttons are in view, and the menu fills the page beside it.
-            let hasDock = dockEdge != nil, page = screen.safeAreaInsets.leading + screen.size.width
+            // It can be on either side.
+            let hasDock = dockEdge != nil, dockLeads = dockEdge == .leading, edge = dockLeads ? screen.safeAreaInsets.leading : 0
+            let page = screen.size.width + (dockLeads ? screen.safeAreaInsets.trailing : screen.safeAreaInsets.leading)
             ZStack(alignment: .topLeading) {
                 if isOpen {
                     // Tapping anywhere else closes it, the dock included, but only the page is dimmed.
                     Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
                     // Beside a dock it is the page's own colour, so no line shows where it ends.
-                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).allowsHitTesting(false).transition(.opacity)
+                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).padding(.leading, edge).allowsHitTesting(false).transition(.opacity)
                     MenuView(store: store, session: session, place: .cover, close: close, done: close)
                         .padding(.top, hasDock ? 0 : max(screen.safeAreaInsets.top - MenuPanel.gap - 8, 0))
                         .modifier(MenuPanel())
                         .frame(maxWidth: hasDock ? page - MenuPanel.gap : 340, maxHeight: .infinity, alignment: .top)
-                        .padding(MenuPanel.gap)
+                        .padding(MenuPanel.gap).padding(.leading, edge)
                         .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
                         .transition(.move(edge: .leading))
                         .accessibilityAddTraits(.isModal)

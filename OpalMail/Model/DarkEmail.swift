@@ -19,13 +19,16 @@ enum DarkEmail {
       try {
         // The same black as the page around it.
         const page = [14, 13, 18], white = [255, 255, 255];
-        const all = [body, ...body.querySelectorAll("*")];
+        const all = [root, body, ...body.querySelectorAll("*")];
         // Rather white than frozen.
         if (all.length > 12000) return;
         const parse = text => {
+          const isWide = text.startsWith("color(");
+          // The name of the colour space comes first, and can have numbers in it: "color(display-p3 …".
+          if (isWide) text = text.replace(/^color\(\S+\s+/, "");
           const n = (text.match(/[\d.]+(?:e-?\d+)?/g) || []).map(Number);
           if (n.length < 3) return { c: white, a: 0 };
-          const k = text.startsWith("color(") ? 255 : 1;
+          const k = isWide ? 255 : 1;
           return { c: [n[0] * k, n[1] * k, n[2] * k], a: n.length > 3 ? n[3] : 1 };
         };
         const over = (top, under) => top.c.map((v, i) => v * top.a + under[i] * (1 - top.a));
@@ -61,8 +64,9 @@ enum DarkEmail {
         for (const e of all) {
           const above = known.get(e.parentElement) || { was: white, now: page, keeps: false };
           const css = getComputedStyle(e), own = parse(css.backgroundColor);
-          const picture = css.backgroundImage;
-          const hasPicture = picture !== "none" && (LOADS_IMAGES || !/^url\(["']?(?:https?:)?\/\//i.test(picture));
+          // Pictures that aren't loaded count for nothing, but there can be a gradient behind them.
+          const picture = LOADS_IMAGES ? css.backgroundImage : css.backgroundImage.replace(/url\(\s*(["']?)(?:https?:)?\/\/.*?\1\s*\)/gi, "");
+          const hasPicture = /url\(|gradient\(/i.test(picture);
           let { was, now, keeps } = above;
           if (own.a > 0) was = over(own, was);
           if (hasPicture) {
@@ -73,8 +77,9 @@ enum DarkEmail {
             writes.push([e, "background-color", text(now)]);
           } else if (own.a > 0) now = keeps ? was : over(own, now);
           known.set(e, { was, now, keeps });
-          const words = parse(css.color).c;
-          writes.push([e, "color", text(keeps ? words : readable(words, was, now))]);
+          const words = parse(css.color);
+          // See-through words are another way to hide a preview line. Half see-through ones are only quieter.
+          if (words.a > 0) writes.push([e, "color", text(keeps ? over(words, was) : readable(over(words, was), was, now))]);
           if (!keeps) for (const side of ["top", "right", "bottom", "left"]) {
             if (parseFloat(css.getPropertyValue(`border-${side}-width`)) === 0) continue;
             const line = parse(css.getPropertyValue(`border-${side}-color`));
@@ -86,7 +91,9 @@ enum DarkEmail {
           }
         }
         for (const [e, name, value] of writes) e.style.setProperty(name, value, "important");
-        root.style.setProperty("background", "transparent", "important");
+        // Black on the page's own black, so the two are one. Anything else it was given stays.
+        const base = known.get(root);
+        if (!base.keeps && base.now === page) root.style.setProperty("background", "transparent", "important");
         root.classList.add("opal-dark");
       } finally { show(); }
     })()

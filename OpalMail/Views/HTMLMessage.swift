@@ -132,7 +132,7 @@ final class MeasuringWebView: WKWebView {
         let scripts = configuration.userContentController
         scripts.removeAllUserScripts()
         // As soon as the words are there, without waiting for pictures.
-        if isDarkened { scripts.addUserScript(WKUserScript(source: DarkEmail.script(loadsImages: loadsImages), injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)) }
+        if isDarkened, !html.followsDarkMode { scripts.addUserScript(WKUserScript(source: DarkEmail.script(loadsImages: loadsImages), injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)) }
         loadHTMLString(html.page(loadsImages: loadsImages, isDarkened: isDarkened), baseURL: nil)
     }
 
