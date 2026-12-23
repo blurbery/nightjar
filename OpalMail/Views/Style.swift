@@ -26,6 +26,16 @@ extension Color {
     /// Behind white symbols and text, so it stays deep enough to read in dark mode.
     static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)
 
+    /// The menu's own tones. It is nearly black at night, and has no tint, so it reads as dark glass and not as purple.
+    static let opalMenu = Color(light: 0xF5F4FA, dark: 0x0A0A0D)
+    static let opalMenuInk = Color(light: 0x1C1B22, dark: 0xEDEDF0)
+    static let opalMenuQuiet = Color(light: 0x62606E, dark: 0x9E9EA6)
+
+    /// A little black by day, or a little white at night, over whatever is behind.
+    static func opalVeil(light: Double, dark: Double) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: dark) : UIColor(white: 0, alpha: light) })
+    }
+
     private init(light: Int, dark: Int) {
         self.init(uiColor: UIColor { traits in
             let hex = traits.userInterfaceStyle == .dark ? dark : light

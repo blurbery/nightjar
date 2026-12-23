@@ -25,7 +25,9 @@ struct MenuView: View {
 
     private var scrolling: some View {
         VStack(spacing: 0) {
-            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize).contentMargins(.bottom, 12, for: .scrollContent)
+                // Rows fade out above Settings, so none looks cut in half.
+                .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) } }
             settings
         }
     }
@@ -40,14 +42,14 @@ struct MenuView: View {
                 Text("Opal Mail").font(place == .beside ? .title2.bold() : .largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 Button(place == .beside ? "Hide menu" : "Close menu", systemImage: place == .beside ? "sidebar.left" : "xmark", action: close)
-                    .labelStyle(.iconOnly).font(.body.weight(.semibold)).foregroundStyle(Color.opalGrey).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
+                    .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
             }
             .padding(.leading, 8)
             HStack(spacing: 10) {
-                ProfilePhoto(photo: store.photo, address: store.address)
-                Text(store.address).font(.subheadline).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
+                ProfilePhoto(photo: store.photo, address: store.address).scaleEffect(30 / 38).frame(width: 30, height: 30)
+                Text(store.address).font(.subheadline).foregroundStyle(Color.opalMenuQuiet).lineLimit(1).truncationMode(.middle)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 8).padding(.top, 6)
             // A gap sets each group apart, as in Apple's own Settings.
             ForEach(Mailbox.groups, id: \.self) { group in VStack(spacing: 2) { rows(group) }.padding(.top, MenuRow.gap) }
             HStack {
@@ -80,7 +82,7 @@ private struct SettingsRow: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Divider()
+            Rectangle().fill(Color.opalVeil(light: 0.08, dark: 0.08)).frame(height: 0.5)
             Button(action: action) {
                 HStack(spacing: 12) {
                     IconTile(symbol: "gearshape")
@@ -99,10 +101,10 @@ struct IconTile: View {
     let symbol: String
 
     var body: some View {
-        Image(systemName: symbol).font(.system(size: symbol == "circle.fill" ? 8 : 14, weight: .medium)).foregroundStyle(Color.primary)
+        Image(systemName: symbol).font(.system(size: symbol == "circle.fill" ? 8 : 15)).foregroundStyle(Color.opalMenuInk)
             .frame(width: 30, height: 30)
-            .background(Color.opalGrey.opacity(0.12), in: .rect(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.opalGrey.opacity(0.28), lineWidth: 1) }
+            .background(Color.opalVeil(light: 0.04, dark: 0.06), in: .rect(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.opalVeil(light: 0.1, dark: 0.12), lineWidth: 1) }
             .accessibilityHidden(true)
     }
 }
@@ -119,11 +121,11 @@ private struct MenuRow: View {
                 IconTile(symbol: symbol)
                 Text(title).lineLimit(1)
                 Spacer(minLength: 4)
-                if let count { Text(count).font(.subheadline).foregroundStyle(Color.opalGrey).accessibilityLabel("\(count) unread") }
+                if let count { Text(count).font(.subheadline).monospacedDigit().foregroundStyle(isCurrent ? Color.opalMenuInk : .opalMenuQuiet).accessibilityLabel("\(count) unread") }
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 44)
-            .background(isCurrent ? AnyShapeStyle(Color.opalGrey.opacity(0.24)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 13))
+            .background(isCurrent ? Color.opalVeil(light: 0.07, dark: 0.11) : .clear, in: .rect(cornerRadius: 14))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

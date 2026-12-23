@@ -156,7 +156,7 @@ private struct MenuDrawer: View {
     let close: () -> Void
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
-    /// On a closed Duo it fills the page, and stops short of the dock so the time and buttons stay in view.
+    /// A closed Duo's dock stays bright, so the time and buttons are in view.
     private var hasDock: Bool { place == .cover && dockEdge != nil }
 
     /// An iPad and iPhone show the time at the top. An open Duo leaves far more room there than the menu needs.
@@ -169,14 +169,14 @@ private struct MenuDrawer: View {
         GeometryReader { screen in
             ZStack(alignment: .topLeading) {
                 if isOpen {
-                    // Beside a dock, the page behind fades so it doesn't show around the edges. The dock itself stays clear.
-                    Color.black.opacity(hasDock ? 0.001 : 0.4).onTapGesture(perform: close).transition(.opacity).accessibilityHidden(true)
-                    if hasDock { Color.opalBase.opacity(0.88).frame(width: screen.safeAreaInsets.leading + screen.size.width).allowsHitTesting(false).transition(.opacity) }
+                    // Tapping anywhere else closes it, the dock included, but only the page is dimmed.
+                    Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
+                    Color.black.opacity(0.45).frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width : .infinity).allowsHitTesting(false).transition(.opacity)
                     MenuView(store: store, place: place, close: close)
                         .padding(.top, topRoom(screen.safeAreaInsets.top))
                         .menuPanel()
                         // On a tall screen it is no longer than it would be on a wide one.
-                        .frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width - Self.gap : 318, maxHeight: place == .floating ? min(660, screen.size.height * 0.75) : .infinity, alignment: .top)
+                        .frame(maxWidth: 318, maxHeight: place == .floating ? min(660, screen.size.height * 0.75) : .infinity, alignment: .top)
                         .padding(Self.gap)
                         .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
                         .transition(.move(edge: .leading))
@@ -191,10 +191,36 @@ private struct MenuDrawer: View {
 }
 
 private extension View {
-    /// Glass, but mostly the menu's own colour, so nothing behind makes it hard to read. Its corners follow the screen's,
-    /// but are always round, even beside a closed Duo's hinge where the screen's are nearly square.
-    func menuPanel() -> some View {
-        let shape = ConcentricRectangle(corners: .concentric(minimum: 30), isUniform: false)
-        return clipShape(shape).glassEffect(.regular.tint(.opalSide.opacity(0.75)), in: shape)
+    /// Dark glass at night, pale glass by day. Its corners follow the screen's, but are always round, even beside a closed
+    /// Duo's hinge where the screen's are nearly square.
+    func menuPanel() -> some View { modifier(MenuPanel()) }
+}
+
+/// Made from a material and a fill, because Apple's own glass is never as dark as the page at night.
+private struct MenuPanel: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = ConcentricRectangle(corners: .concentric(minimum: 30), isUniform: false), isDark = scheme == .dark
+        content
+            .clipShape(shape)
+            .background {
+                ZStack {
+                    if isDark { shape.fill(.ultraThinMaterial) } else { shape.fill(.regularMaterial) }
+                    // Enough to read over anything, and still let a little of it through.
+                    shape.fill(Color.opalMenu.opacity(isDark ? 0.8 : 0.72))
+                    if isDark {
+                        // Something for the glass to catch where there is nothing behind it.
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .center))
+                        shape.fill(RadialGradient(colors: [.opalButton.opacity(0.1), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 260))
+                        shape.fill(RadialGradient(colors: [.opalOrange.opacity(0.05), .clear], center: .topTrailing, startRadius: 0, endRadius: 200))
+                    }
+                }
+                .shadow(color: .black.opacity(isDark ? 0.5 : 0.12), radius: isDark ? 24 : 20, y: isDark ? 10 : 8)
+            }
+            .overlay {
+                shape.stroke(LinearGradient(colors: isDark ? [.white.opacity(0.22), .white.opacity(0.07), .white.opacity(0.12)] : [.black.opacity(0.07), .black.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
