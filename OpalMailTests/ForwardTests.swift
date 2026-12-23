@@ -163,6 +163,15 @@ struct ForwardTests {
         #expect(draft.size > 6900)
     }
 
+    /// A design over several lines comes back the same, though its line ends change on the way.
+    @Test func aSavedForwardOverSeveralLinesReopens() throws {
+        var draft = Draft.forward(message(text: "Sale\r\nMore", html: "<table>\n<tr><td>Sale</td></tr>\n</table>\n<p>More</p>"), subject: "")
+        draft.body = "One\n\nTwo"
+        let again = try reopened(try reopened(draft))
+        #expect(again.body == draft.body && again.quoted == draft.quoted && again.warning == nil && !again.quoted.contains("\r"))
+        #expect(again.html?.replacing("\r\n", with: "\n") == draft.html)
+    }
+
     @Test func forwardingAForwardKeepsBoth() throws {
         let first = try #require(Draft.forward(message(html: design), subject: "").html)
         var second = Draft.forward(message(html: first), subject: "")

@@ -52,7 +52,7 @@ struct DraftTests {
     }
 
     /// Spam filters count words hidden in base64 against an email, so they are sent as most email is.
-    @Test(arguments: ["Hello", "", "a = b", "ends with space ", "tab\t\nnext \n\n", String(repeating: "long words ", count: 40), String(repeating: "é👋", count: 90), String(repeating: "x", count: 75), String(repeating: "x", count: 76), "\r alone", ".\n--edge\nFrom me"])
+    @Test(arguments: ["Hello", "", "a = b", "ends with space ", "tab\t\nnext \n\n", String(repeating: "long words ", count: 40), String(repeating: "é👋", count: 90), String(repeating: "x", count: 75), String(repeating: "x", count: 76), "\r alone", ".\n--edge\nFrom me", "a\r\nb\r\r\nc", String(repeating: "a", count: 74) + " ", String(repeating: "a", count: 75) + " \nb"])
     func wordsAreSentReadably(text: String) {
         let sent = Draft(to: "a@example.com", body: text).encoded, body = sent[(sent.range(of: "\r\n\r\n")?.upperBound ?? sent.endIndex)...]
         #expect(sent.contains("Content-Transfer-Encoding: quoted-printable") && !sent.contains("base64"))
@@ -88,6 +88,12 @@ struct DraftTests {
         #expect(summary(to: ["Sam"]) == "To Sam" && summary(to: ["Sam", "Leo"], cc: ["Nina"]) == "To Sam and 2 others" && summary(to: []) == nil)
         // Someone else is on it too, but there is no telling how many.
         #expect(summary(to: ["Me"], isComplete: false) == "To you and others" && summary(to: ["Sam", "Leo"], isComplete: false) == "To Sam and others" && summary(to: [], isComplete: false)?.contains("can't be read") == true)
+    }
+
+    /// Lines end differently depending on who sent the email. Every one of them is quoted.
+    @Test(arguments: ["\n", "\r\n", "\r"]) func everyLineIsQuoted(end: String) {
+        let draft = reply(MailMessage(id: "m", from: maya, date: .now, text: ["One", "", "Two", "Three"].joined(separator: end)))
+        #expect(draft.quoted.hasSuffix(" wrote:\n> One\n> \n> Two\n> Three") && !draft.quoted.contains("\r"))
     }
 
     @Test func replyEdgeCases() {
