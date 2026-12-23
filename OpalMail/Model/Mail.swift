@@ -127,6 +127,15 @@ struct MailMessage: Identifiable, Hashable, Sendable {
     var hasUnreadableRecipients = false
     /// Gmail stores long bodies separately. Set until this one has been fetched.
     var unfinished: GmailMessage?
+
+    /// Who it went to, in a few words: "To you and 2 others". Never a number if some couldn't be read. Nil if it doesn't say.
+    func sentTo(_ ownAddress: String) -> String? {
+        let everyone = to + cc
+        guard let first = everyone.first(where: { $0.isAt(ownAddress) }) ?? everyone.first else { return hasUnreadableRecipients ? "To someone whose address can't be read" : nil }
+        let name = first.isAt(ownAddress) ? "you" : first.name, others = everyone.count - 1
+        if hasUnreadableRecipients { return "To \(name) and others" }
+        return "To \(name)" + (others == 0 ? "" : others == 1 ? " and 1 other" : " and \(others) others")
+    }
 }
 
 struct ThreadPage: Sendable {

@@ -32,6 +32,7 @@ Tap a conversation to open it.
 - Opal Mail expands the newest email and any unread emails automatically.
 - Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM". Emails from earlier years also show the year.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them.
+- Under the sender is who the email went to, such as "To you and 2 others". Tap it to see every address. If Opal Mail can't read one of them, it says so instead of giving a number.
 - Tap the line with the sender's name to expand or collapse that message. Tap the sender's circle to open [their profile](#a-senders-profile).
 - An email is marked as read only after it is expanded on screen and its body has finished loading. Long emails that load separately stay unread until they finish loading. Nothing is marked as read while you are writing, selecting, in Settings, on a sender's profile or using another app, and an email you mark as unread stays unread while you have it open. To stop emails being marked by themselves, turn off [Mark as read when opened](#settings).
 - If a message has attachments, Opal Mail lists them beneath the message. See [Attachments](#attachments).
