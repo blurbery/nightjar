@@ -44,6 +44,9 @@ jobs:
         run: gitleaks git --no-banner --redact --log-opts="$BASE..$HEAD" .
       - name: Check the project's own privacy rules
         run: scripts/check-privacy.sh "$BASE" "$HEAD"
+      - name: Test the notification relay
+        run: node --test
+        working-directory: relay
       - name: Check the workflows themselves
         run: zizmor --offline .github
       - name: See whether the app changed

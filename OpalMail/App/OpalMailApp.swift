@@ -5,7 +5,8 @@ import SwiftUI
 struct OpalMailApp: App {
     @UIApplicationDelegateAdaptor private var orientation: OrientationLock
     @Environment(\.scenePhase) private var phase
-    @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared)
+    @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared, alerts: .bundled())
+    private let events = AlertEvents.shared
 
     var body: some Scene {
         WindowGroup {
@@ -22,7 +23,16 @@ struct OpalMailApp: App {
             .modifier(AccountPrompts(session: session))
             .background(WindowAppearance(appearance: session.settings.appearance))
             .background(HingeReader())
-            .onChange(of: phase, initial: true) { if phase == .active { session.readSignIns() } }
+            .onChange(of: phase, initial: true) {
+                guard phase == .active else { return }
+                session.readSignIns()
+                Task { await session.syncAlerts() }
+            }
+            .task(id: events.tapped) {
+                guard let tapped = events.tapped else { return }
+                await session.open(tapped)
+                if events.tapped == tapped { events.tapped = nil }
+            }
         }
     }
 }
@@ -67,8 +77,11 @@ final class Session {
     @ObservationIgnored private let patience: Duration
     /// Nil keeps nothing. Tests rely on that, because they run inside the real app.
     @ObservationIgnored private let unfinished: UnfinishedEmail?
+    /// Nil if this build has no notifications.
+    let alerts: Alerts?
 
-    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil, unfinished: UnfinishedEmail? = nil, patience: Duration = .seconds(5)) {
+    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil, unfinished: UnfinishedEmail? = nil, patience: Duration = .seconds(5), alerts: Alerts? = nil) {
+        self.alerts = alerts
         own = settings ?? AppSettings()
         self.unfinished = unfinished
         self.storage = storage
@@ -182,6 +195,31 @@ final class Session {
         (store?.address.isSameAccount(as: address) == true ? store?.photo : nil) ?? photos[address.accountID]
     }
 
+    // MARK: Notifications
+
+    /// Leaves out sample mail, which has none.
+    var offersAlerts: Bool { alerts != nil && !isSample }
+
+    func setAlerts(_ isOn: Bool) async {
+        guard let alerts, let store, !isSample else { return }
+        guard isOn else { return await alerts.turnOff(store.address) }
+        guard let saved = storage.read()?.first(where: { $0.address.isSameAccount(as: store.address) }) else { return alerts.problem = .failed }
+        await alerts.turnOn(saved) { [weak store] in store?.tabs }
+    }
+
+    func syncAlerts() async {
+        // Not being able to read them isn't the same as having signed out.
+        await alerts?.sync { [weak self] in self.flatMap { $0.isWaitingForSignIns ? nil : $0.storage.read() } }
+    }
+
+    /// Opens the email that a notification was about. Never puts away something that is being written.
+    func open(_ tapped: AlertEvents.Tapped) async {
+        guard !isSample, let address = signedIn.first(where: { $0.accountID == tapped.account }) else { return }
+        if store?.address.isSameAccount(as: address) != true { await open(address) }
+        guard let store, store.address.isSameAccount(as: address), let thread = tapped.thread else { return }
+        await store.openAlerted(thread)
+    }
+
     // MARK: Signing in
 
     /// Asks Google to allow sender rules as well, for this account only. Says whether it did. Saying no changes nothing.
@@ -270,6 +308,7 @@ final class Session {
             photos[address.accountID] = nil
             store.signedInAgain(using: service)
             await old?.retire()
+            Task { await syncAlerts() }
             return
         }
         // Signed in again to one that isn't open.
@@ -278,6 +317,7 @@ final class Session {
             store?.stop()
             open((candidate, service), address)
         } else { await change(to: address, using: (candidate, service)) }
+        Task { await syncAlerts() }
     }
 
     private func openNext() {
@@ -301,6 +341,11 @@ final class Session {
         if let address {
             signedIn.removeAll { $0.isSameAccount(as: address) }
             photos[address.accountID] = nil
+        }
+        if let address, let alerts {
+            alerts.forget(address)
+            // The relay can wait, and is told later if it can't be reached now.
+            Task { await alerts.finishLeaving() }
         }
         // Opened first, so signing out never has to wait for Google before showing it.
         openNext()

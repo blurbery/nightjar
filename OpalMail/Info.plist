@@ -28,8 +28,18 @@
 	<string>Record sound with a video you take for an email.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save pictures and videos from your email to your photos.</string>
+	<key>OpalAlertGroup</key>
+	<string>$(OPAL_BUNDLE_ID).alerts</string>
+	<key>OpalAlertTopic</key>
+	<string>$(OPAL_ALERT_TOPIC)</string>
 	<key>OpalGoogleClientID</key>
 	<string>$(OPAL_GOOGLE_CLIENT_ID)</string>
+	<key>OpalKeychainPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
+	<key>OpalRelayHost</key>
+	<string>$(OPAL_RELAY_HOST)</string>
+	<key>OpalRelayKey</key>
+	<string>$(OPAL_RELAY_KEY)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

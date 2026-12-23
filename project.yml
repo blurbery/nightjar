@@ -13,10 +13,17 @@ targets:
   OpalMail:
     type: application
     platform: iOS
-    sources: [OpalMail]
+    sources: [OpalMail, Shared]
+    dependencies: [{ target: OpalMailAlerts }]
+    entitlements:
+      path: OpalMail/OpalMail.entitlements
+      properties:
+        aps-environment: development
+        # New items go in the first one, which only the app can read.
+        keychain-access-groups: [$(AppIdentifierPrefix)$(OPAL_BUNDLE_ID), $(AppIdentifierPrefix)$(OPAL_BUNDLE_ID).alerts]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.blurbery.opalmail
+        PRODUCT_BUNDLE_IDENTIFIER: $(OPAL_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -27,6 +34,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OpalGoogleClientID: $(OPAL_GOOGLE_CLIENT_ID)
+        OpalAlertTopic: $(OPAL_ALERT_TOPIC)
+        OpalRelayHost: $(OPAL_RELAY_HOST)
+        OpalRelayKey: $(OPAL_RELAY_KEY)
+        OpalKeychainPrefix: $(AppIdentifierPrefix)
+        OpalAlertGroup: $(OPAL_BUNDLE_ID).alerts
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Take photos and videos, and scan documents or text, to put in an email.
         NSPhotoLibraryAddUsageDescription: Save pictures and videos from your email to your photos.
@@ -35,6 +47,30 @@ targets:
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  # The part of the app that iOS runs to write a notification.
+  OpalMailAlerts:
+    type: app-extension
+    platform: iOS
+    sources: [Alerts, Shared, OpalMail/Model/MailContact.swift]
+    entitlements:
+      path: Alerts/Alerts.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)$(OPAL_BUNDLE_ID).alerts]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(OPAL_BUNDLE_ID).alerts
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Alerts/Info.plist
+      properties:
+        CFBundleDisplayName: Opal Mail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OpalGoogleClientID: $(OPAL_GOOGLE_CLIENT_ID)
+        OpalAlertTopic: $(OPAL_ALERT_TOPIC)
+        OpalKeychainPrefix: $(AppIdentifierPrefix)
+        OpalAlertGroup: $(OPAL_BUNDLE_ID).alerts
+        NSExtension: { NSExtensionPointIdentifier: com.apple.usernotifications.service, NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).AlertService }
   OpalMailTests:
     type: bundle.unit-test
     platform: iOS

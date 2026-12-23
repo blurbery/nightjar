@@ -94,6 +94,8 @@ actor SampleMailService: MailService {
         ThreadPage(threads: mailbox == .snoozed ? [] : threads.filter { mailbox.contains($0) })
     }
 
+    func thread(_ id: String) -> MailThread? { threads.first { $0.id == id } }
+
     func search(_ text: String, pageToken: String?) -> ThreadPage {
         ThreadPage(threads: threads.filter { "\($0.sender) \($0.subject) \($0.snippet)".localizedStandardContains(text) })
     }

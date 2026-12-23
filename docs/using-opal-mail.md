@@ -227,6 +227,17 @@ For technical details, see [Privacy and security](privacy-and-security.md).
 
 If you lose your connection while organising mail, your changes stay on screen and a banner shows how many changes are waiting for Gmail. Opal Mail retries automatically every 15 seconds and again when you refresh.
 
+## Notifications
+
+Turn on **New email** in **Settings > Notifications**. iOS asks for permission the first time. Each account has its own switch.
+
+- A notification says who the email is from and its subject. With more than one account on, it also says which account it came to.
+- You hear only about new email in **Primary**, the same as the list shows. **Social**, **Promotions** and the rest never notify you.
+- Tap one to open that email, in its own account. If you are writing an email, that stays open instead.
+- Opening an email clears its notification. If you read, archive or delete it on another device, it is cleared the next time your device hears from Gmail.
+- While the account is open on screen, the list updates by itself and nothing is announced.
+- Now and then a silent **No new email** can appear among your notifications. See [Limitations](limitations.md#known-limits).
+
 ## Settings
 
 Open the menu and tap **Settings** at the bottom, which stays in place while the list scrolls. Changes take effect at once, and folding or unfolding an iPhone Duo keeps Settings open. Tap **Close** when you're done.
@@ -244,6 +255,7 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 | **Signature** | On or off, and your own text | Off |
 
 - **Account** shows the account that is open. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too, and is only for the account shown.
+- **Notifications** turns them on or off for the account shown. See [Notifications](#notifications). It is there only if the build is [set up for them](set-up-notifications.md), and not in sample mail.
 - **Labels** opens a page where you can make and rename labels.
 - **Sender rules** lists the rules made with **Always move to…**, and any filter made in Gmail that does the same. Tap one to change or remove it. Other Gmail filters aren't listed or changed.
 - **Appearance** covers the whole app. Emails that choose their own colours stay on white.

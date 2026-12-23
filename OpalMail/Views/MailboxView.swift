@@ -31,8 +31,17 @@ struct MailboxView: View {
         }
         // Runs only while the app is in front.
         .task(id: phase) { if phase == .active { await store.watchForMail() } }
-        .onChange(of: phase, initial: true) { store.isInFront = phase == .active }
-        .onChange(of: phase) { if phase == .background { ExtraTime.finish(store.finishSending) } }
+        .onChange(of: phase, initial: true) {
+            store.isInFront = phase == .active
+            AlertEvents.shared.inFront = phase == .active && !session.isSample ? store : nil
+        }
+        .onChange(of: store.openThread?.id, initial: true) { if let id = store.openThread?.id { session.alerts?.opened(id) } }
+        .onChange(of: store.tabs) { if let tabs = store.tabs, !session.isSample { Task { await session.alerts?.use(tabs: tabs, for: store.address) } } }
+        .onChange(of: phase) {
+            guard phase == .background else { return }
+            ExtraTime.finish(store.finishSending)
+            if let alerts = session.alerts { ExtraTime.finish(alerts.clearAfterLeaving) }
+        }
         .onChange(of: phase) { old, new in
             if new == .active, old != .active, hasStarted { Task { await store.refresh() } }
         }

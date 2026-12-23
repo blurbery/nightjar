@@ -439,6 +439,10 @@ struct GmailService: MailService {
         } catch MailError.server(404) { return nil }
     }
 
+    func thread(_ id: String) async throws -> MailThread? {
+        do { return MailThread(try await metadata(id)) } catch MailError.server(404) { return nil }
+    }
+
     /// A conversation without its contents.
     private func metadata(_ id: String) async throws -> GmailThread {
         try await get(GmailThread.self, "threads/\(id)", [.init(name: "format", value: "metadata")] + ["From", "To", "Subject", "Date"].map { .init(name: "metadataHeaders", value: $0) })

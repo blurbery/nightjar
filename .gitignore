@@ -10,3 +10,7 @@ DerivedData/
 xcuserdata/
 .claude/
 scratch/
+# The relay's tools
+relay/.wrangler/
+relay/.dev.vars
+node_modules/
