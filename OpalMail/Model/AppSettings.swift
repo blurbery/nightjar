@@ -7,8 +7,9 @@ enum Appearance: String, CaseIterable {
 }
 
 enum ImageLoading: String, CaseIterable {
-    case ask, always
-    var title: String { switch self { case .ask: "Ask each time"; case .always: "Always" } }
+    /// `ask` asks once for each sender, and `important` doesn't ask in Primary or for anything Gmail marks important.
+    case ask, important, always
+    var title: String { switch self { case .ask: "Ask for each sender"; case .important: "Primary and Important"; case .always: "Always" } }
 }
 
 /// Where you go after the open email leaves the list beside it.
@@ -51,7 +52,7 @@ enum Tip: String, CaseIterable {
 
 /// What the person has chosen in Settings. Kept on this device, and never holds anything from an email.
 ///
-/// Most of it is the same for every account. The signature and whether rules are allowed belong to one, so each account
+/// Most of it is the same for every account. The signature, trusted senders and whether rules are allowed belong to one, so each account
 /// that is opened gets an object of its own, and nothing late can change another's.
 ///
 /// Anything missing or not understood counts as the usual choice, so a setting from another version can't break the app.
@@ -71,6 +72,15 @@ final class AppSettings {
     var afterMovingAlone: AfterMoving { didSet { save(afterMovingAlone.rawValue, "afterMovingAlone") } }
     var usesSignature: Bool { didSet { savePersonal(usesSignature, "usesSignature") } }
     var signature: String { didSet { savePersonal(signature.isEmpty ? nil : signature, "signature") } }
+
+    /// Senders whose images load without asking, by a code worked out from each address, so that no address is written here.
+    private(set) var trustedSenders: Set<String> { didSet { savePersonal(trustedSenders.isEmpty ? nil : trustedSenders.sorted(), "trustedSenders") } }
+    func trustsImages(from address: String) -> Bool { !trustedSenders.isEmpty && trustedSenders.contains(address.accountID) }
+    func trustImages(from address: String, _ isTrusted: Bool = true) {
+        guard MailContact.isAddress(address), trustsImages(from: address) != isTrusted else { return }
+        if isTrusted { trustedSenders.insert(address.accountID) } else { trustedSenders.remove(address.accountID) }
+    }
+    func forgetTrustedSenders() { trustedSenders = [] }
 
     /// Google allowed sender rules, so signing in to the same account again asks for them too.
     var allowsRules: Bool { didSet { savePersonal(allowsRules, "allowsRules") } }
@@ -106,6 +116,7 @@ final class AppSettings {
         usesSignature = saved("usesSignature", personalPrefix) ?? false
         signature = saved("signature", personalPrefix) ?? ""
         allowsRules = saved("allowsRules", personalPrefix) ?? false
+        trustedSenders = Set(saved("trustedSenders", personalPrefix) as [String]? ?? [])
         doneTips = Set((saved("doneTips") as [String]? ?? []).compactMap(Tip.init))
     }
 
@@ -138,7 +149,7 @@ final class AppSettings {
         personalPrefix = prefix
         if let defaults, Self.personalKeys.contains(where: { defaults.object(forKey: prefix + $0) != nil }) {
             let own = AppSettings(defaults: defaults, account: address)
-            (usesSignature, signature, allowsRules) = (own.usesSignature, own.signature, own.allowsRules)
+            (usesSignature, signature, allowsRules, trustedSenders) = (own.usesSignature, own.signature, own.allowsRules, own.trustedSenders)
         } else {
             savePersonal(usesSignature, "usesSignature")
             savePersonal(signature.isEmpty ? nil : signature, "signature")
@@ -157,7 +168,7 @@ final class AppSettings {
 
     private static let prefix = "settings."
     private static let accountPrefix = prefix + "account."
-    private static let personalKeys = ["usesSignature", "signature", "allowsRules"]
+    private static let personalKeys = ["usesSignature", "signature", "allowsRules", "trustedSenders"]
     private static func prefix(for address: String) -> String { accountPrefix + address.accountID + "." }
     private func save(_ value: Any?, _ key: String) { defaults?.set(value, forKey: Self.prefix + key) }
     private func savePersonal(_ value: Any?, _ key: String) { if let personalPrefix { defaults?.set(value, forKey: personalPrefix + key) } }
@@ -193,6 +204,7 @@ final class AppSettings {
     func forgetAccount() {
         if let personalPrefix { for key in Self.personalKeys { defaults?.removeObject(forKey: personalPrefix + key) } }
         personalPrefix = nil
+        trustedSenders = []
         allowsRules = false
         usesSignature = false
         signature = ""

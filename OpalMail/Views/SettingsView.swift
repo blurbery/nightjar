@@ -196,8 +196,12 @@ private struct ReadingSettings: View {
     @Bindable var settings: AppSettings
 
     var body: some View {
-        SettingsSection(title: "Reading", note: "Loading images can tell senders you opened their email. In Spam and Bin, images always wait for you to ask.") {
+        SettingsSection(title: "Reading", note: "Loading images can tell senders you opened their email. Tapping Load images in an email trusts its sender from then on. In Spam and Bin, images always wait for you to ask.") {
             Picker("Load images", selection: $settings.images) { ForEach(ImageLoading.allCases, id: \.self) { Text($0.title) } }
+            if !settings.trustedSenders.isEmpty {
+                Button("Forget \(settings.trustedSenders.count == 1 ? "1 trusted sender" : "\(settings.trustedSenders.count) trusted senders")") { withAnimation(.snappy) { settings.forgetTrustedSenders() } }
+                    .foregroundStyle(Color.opalRed)
+            }
             Toggle("Mark as read when opened", isOn: $settings.marksReadWhenOpened)
         }
         SettingsSection(title: "Experimental", note: "In dark mode, emails designed on white are redrawn on black. Photos and strong colours stay as they are. If one looks wrong, tap Original colours above it.") {

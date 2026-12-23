@@ -54,7 +54,11 @@ struct SettingsTests {
             settings.usesSignature = true
             settings.signature = "Me"
             settings.allowsRules = true
+            settings.trustImages(from: "Shop@example.com")
             let again = AppSettings(defaults: defaults)
+            #expect(again.trustsImages(from: "shop@example.com") && !again.trustsImages(from: "shop@example.org"))
+            // The address itself is never written.
+            #expect(!defaults.dictionaryRepresentation().description.lowercased().contains("shop@example"))
             #expect(again.appearance == .dark && again.previewLines == 0 && again.swipeLeft == .nothing && again.swipeRight == .star)
             #expect(again.images == .always && !again.marksReadWhenOpened && again.darkensEmails && again.afterMoving == .list && again.afterMovingAlone == .next && again.signatureToAdd == "Me" && again.allowsRules)
         }
@@ -233,6 +237,49 @@ struct SettingsTests {
         }
     }
 
+    private func email(_ labels: Set<String>?, id: String = "new", from address: String = "shop@example.com") -> MailMessage {
+        MailMessage(id: id, from: MailContact(name: "Shop", address: address), date: .now, labels: labels)
+    }
+
+    @Test func loadingImagesOnceTrustsTheSender() async throws {
+        let store = await opened(ControlledService([thread("a", inbox)]), AppSettings())
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(!store.loadsImagesUnasked(in: email(inbox)))
+        store.loadImages(in: email(inbox))
+        #expect(store.reading?.imagesAllowed == ["new"] && store.toast != nil)
+        store.closeThread()
+        #expect(store.loadsImagesUnasked(in: email(inbox, id: "later", from: "Shop@Example.com")))
+        #expect(!store.loadsImagesUnasked(in: email(inbox, from: "other@example.com")))
+        // Anyone can say they are the shop, and Gmail puts most of those in Spam.
+        #expect(!store.loadsImagesUnasked(in: email(["SPAM"])) && !store.loadsImagesUnasked(in: email(["TRASH"])) && !store.loadsImagesUnasked(in: email(nil)))
+        store.settings.trustImages(from: "shop@example.com", false)
+        #expect(!store.loadsImagesUnasked(in: email(inbox)))
+    }
+
+    @Test func loadingImagesInSpamTrustsNobody() async throws {
+        let store = await opened(ControlledService([thread("a", inbox), thread("s", ["SPAM"])]), AppSettings())
+        store.open(try find("a", store))
+        await store.settle()
+        store.loadImages(in: email(["SPAM"]))
+        store.show(.spam)
+        await store.settle()
+        store.open(try find("s", store))
+        await store.settle()
+        store.loadImages(in: email(inbox, id: "s0"))
+        #expect(store.settings.trustedSenders.isEmpty && store.reading?.imagesAllowed == ["s0"])
+    }
+
+    @Test func imagesInPrimaryAndImportant() async throws {
+        let settings = AppSettings(), store = await opened(ControlledService([thread("a", inbox)]), settings)
+        store.open(try find("a", store))
+        await store.settle()
+        settings.images = .important
+        for labels in [["INBOX"], ["INBOX", "CATEGORY_PERSONAL"], ["CATEGORY_PERSONAL"], ["INBOX", "CATEGORY_PROMOTIONS", "IMPORTANT"]] as [Set<String>] { #expect(store.loadsImagesUnasked(in: email(labels)), "\(labels)") }
+        for labels in [["INBOX", "CATEGORY_PROMOTIONS"], ["CATEGORY_SOCIAL"], ["SPAM", "IMPORTANT"], ["TRASH"]] as [Set<String>] { #expect(!store.loadsImagesUnasked(in: email(labels)), "\(labels)") }
+        #expect(!store.loadsImagesUnasked(in: email(nil)))
+    }
+
     // MARK: Signature
 
     private func signing(_ text: String = "Me\n+44") -> AppSettings {
@@ -338,12 +385,13 @@ struct SettingsTests {
         settings.signature = "Me"
         settings.appearance = .dark
         settings.allowsRules = true
+        settings.trustImages(from: "shop@example.com")
         store.isShowingSettings = true
         await session.signOut()
         #expect(session.store == nil && !store.isShowingSettings)
         #expect(!defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("settings.") && $0.hasSuffix("signature") })
         let again = AppSettings(defaults: defaults, account: "me@example.com")
-        #expect(again.signatureToAdd == nil && !again.usesSignature && !again.allowsRules && again.appearance == .dark)
+        #expect(again.signatureToAdd == nil && !again.usesSignature && !again.allowsRules && again.trustedSenders.isEmpty && again.appearance == .dark)
     }
 
     /// Settings can come back from a backup without the sign-in they belong to.
