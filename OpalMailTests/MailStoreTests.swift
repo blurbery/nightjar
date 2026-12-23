@@ -973,6 +973,34 @@ struct MailStoreTests {
         #expect(await service.labels(of: "s0") == now ?? [])
     }
 
+    @Test func undoCountsDownFromWhenItCameUp() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
+        store.archive([try find("a", store)])
+        let toast = try #require(store.toast), began = toast.began
+        #expect(toast.timeLeft(of: 10, at: began) == 10 && toast.timeLeft(of: 10, at: began + 3) == 7 && toast.timeLeft(of: 10, at: began + 60) == 0 && toast.timeLeft(of: 10, at: began - 60) == 10)
+        // Opening an email draws it again, but it is the same one, with the same time left.
+        store.open(try find("b", store))
+        await store.settle()
+        #expect(store.toast?.id == toast.id && store.toast?.began == began)
+    }
+
+    /// Someone's emails finished moving while the Undo for something else was up. Its own time starts when it can be seen.
+    @Test func anUndoThatWaitedGetsItsWholeTime() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
+        await service.finding.close()
+        store.moveAll(from: MailContact(name: "A", address: "a@example.com"), to: .social)
+        await service.finding.waitForArrival()
+        store.archive([try find("a", store)])
+        await service.finding.open()
+        await store.settle()
+        let first = try #require(store.toast)
+        #expect(first.text == "Email archived")
+        try await Task.sleep(for: .milliseconds(60))
+        let seen = Date.now
+        store.dismissToast(first.id)
+        #expect(store.toast?.undo != nil && store.toast.map { $0.began >= seen } == true)
+    }
+
     /// Moved out, but search still counts it.
     @Test func mailJustMovedOutIsNotCounted() async throws {
         let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
