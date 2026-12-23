@@ -33,4 +33,5 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Sender's circle**: it shows an initial on a colour. Opal Mail doesn't look up contacts or photos of other people.
 - **Address suggestions**: they come from the last 100 emails you sent, plus any you send while Opal Mail is open. Your iPhone contacts and people who only wrote to you aren't included. The first time you write after opening the app, they can take a few seconds to appear. A pasted name with an address keeps only the address.
 - **7-day sign-in expiry in Google Testing mode**: personal Google Cloud projects left in **Testing** require signing in again every 7 days. See [Set up Google sign-in](set-up-google.md).
+- **Dark emails**: this is experimental. A dark logo with a see-through background can be hard to see on black, and an email with more than 12,000 parts stays white. **Original colours** always shows it as it was sent.
 - **Wide HTML emails**: emails with fixed-width tables wider than the screen are reflowed where possible and zoomed down (to a minimum of 25%) if they still overflow.

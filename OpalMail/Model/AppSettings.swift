@@ -63,6 +63,8 @@ final class AppSettings {
     var swipeLeft: SwipeAction { didSet { save(swipeLeft.rawValue, "swipeLeft") } }
     var swipeRight: SwipeAction { didSet { save(swipeRight.rawValue, "swipeRight") } }
     var images: ImageLoading { didSet { save(images.rawValue, "images") } }
+    /// Being tried out, so it is off until it is asked for.
+    var darkensEmails: Bool { didSet { save(darkensEmails, "darkensEmails") } }
     var marksReadWhenOpened: Bool { didSet { save(marksReadWhenOpened, "marksReadWhenOpened") } }
     /// Beside the list, and by itself, as on a closed Duo.
     var afterMoving: AfterMoving { didSet { save(afterMoving.rawValue, "afterMoving") } }
@@ -97,6 +99,7 @@ final class AppSettings {
         swipeLeft = swipe("swipeLeft") ?? .archive
         swipeRight = swipe("swipeRight") ?? .read
         images = choice("images") ?? .ask
+        darkensEmails = saved("darkensEmails") ?? false
         marksReadWhenOpened = saved("marksReadWhenOpened") ?? true
         afterMoving = choice("afterMoving") ?? .next
         afterMovingAlone = choice("afterMovingAlone") ?? .list
@@ -117,7 +120,7 @@ final class AppSettings {
     func takeShared(from other: AppSettings) {
         (appearance, previewLines, swipeLeft, swipeRight) = (other.appearance, other.previewLines, other.swipeLeft, other.swipeRight)
         (images, marksReadWhenOpened, afterMoving, afterMovingAlone) = (other.images, other.marksReadWhenOpened, other.afterMoving, other.afterMovingAlone)
-        doneTips = other.doneTips
+        (darkensEmails, doneTips) = (other.darkensEmails, other.doneTips)
     }
 
     // MARK: Accounts
