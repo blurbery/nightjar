@@ -332,6 +332,46 @@ struct RuleTests {
         #expect(await labels(service) == [inbox])
     }
 
+    /// The later one is already being sent, or has finished, when both are undone. The first knew to leave it alone.
+    @Test(arguments: [false, true], [false, true]) func undoingBothMovesPutsEverythingBackHoweverFarTheyGot(isDone: Bool, isOne: Bool) async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", inbox)]), store = await opened(service)
+        store.show(.allMail)
+        await store.settle()
+        store.moveAll(from: sam, to: work)
+        await store.settle()
+        let first = try #require(store.toast), before = await service.changes
+        if !isDone { await service.changing.close() }
+        if isOne { store.move([try #require(store.threads.first { $0.id == "a" })], to: UserLabel(id: "id-Home", name: "Home"), from: .allMail) } else { store.moveAll(from: sam, to: .label(id: "id-Home")) }
+        let second = try #require(store.toast)
+        if isDone { await store.settle() } else { while await service.changes == before { try await Task.sleep(for: .milliseconds(5)) } }
+        first.undo?()
+        if isDone { await store.settle() }
+        second.undo?()
+        await service.changing.open()
+        await store.settle()
+        #expect(await labels(service) == [inbox, inbox])
+    }
+
+    /// Archived again after both were undone, so it stays out.
+    @Test func undoingBothMovesLeavesWhatWasDoneSince() async throws {
+        let service = ControlledService([thread("a", inbox)]), store = await opened(service)
+        store.show(.allMail)
+        await store.settle()
+        store.moveAll(from: sam, to: work)
+        await store.settle()
+        let first = try #require(store.toast)
+        store.moveAll(from: sam, to: .label(id: "id-Home"))
+        await store.settle()
+        let second = try #require(store.toast)
+        first.undo?()
+        await store.settle()
+        store.move([try #require(store.threads.first)], to: UserLabel(id: "id-Bills", name: "Bills"), from: .allMail)
+        await store.settle()
+        second.undo?()
+        await store.settle()
+        #expect(await labels(service) == [["CATEGORY_PERSONAL", "id-Bills"]])
+    }
+
     @Test func undoingARuleCountsWhileItWaits() async throws {
         let service = await mixed(), store = await opened(service)
         #expect(await store.setRule(for: sam, to: work, movingExisting: false) == nil)

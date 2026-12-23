@@ -177,7 +177,8 @@ final class MailStore {
         var isCancelled = false
         var serverErrors = 0
         /// For an Undo: which change it is for, and everything that change did.
-        var undoing: (id: Int, edits: [LabelEdit])?
+        /// `also` is what an earlier Undo left alone for the sake of that change.
+        var undoing: (id: Int, edits: [LabelEdit], also: [LabelEdit])?
 
         var isMarkAllRead: Bool { if case .markAllRead = kind { true } else { false } }
         var isSenderMove: Bool { if case .moveSender = kind { true } else { false } }
@@ -261,6 +262,8 @@ final class MailStore {
     @ObservationIgnored private var applied: [Int: [LabelEdit]] = [:]
     /// What was asked for lately, whether or not it changed anything, so undoing something older leaves it alone.
     @ObservationIgnored private var asked: [Int: [LabelEdit]] = [:]
+    /// Each Undo that has begun, so what it does can't change any more: which change it is for, and what that change did.
+    @ObservationIgnored private var startedUndos: [Int: (id: Int, edits: [LabelEdit])] = [:]
     @ObservationIgnored private var nextOperationID = 0
     @ObservationIgnored private var nextPageToken: String? { didSet { nextPage = nextPageToken.map { "\(generation) \($0)" } } }
     @ObservationIgnored private var toastOperation: Int?
@@ -508,7 +511,12 @@ final class MailStore {
             guard !Task.isCancelled else { return }
             let isHere = messages.contains { message in !message.isDraft && box.contains(MessageRef(id: message.id, labels: message.labels ?? []), folded: folded) }
             // Unless it was changed here again meanwhile.
-            if !isHere, moved[id]?.sortedAt == item.sortedAt { moved[id]?.sortedAt = nil }
+            guard !isHere, let known = moved[id], known.sortedAt == item.sortedAt, known.lastChange == item.lastChange else { continue }
+            guard ids(operations.flatMap(\.steps)).isDisjoint(with: known.thread.messages.map(\.id)) else { continue }
+            moved[id]?.sortedAt = nil
+            // What it had here no longer holds, or it would still be counted, and marked as read with the rest.
+            let labels = Dictionary(messages.map { ($0.id, $0.labels ?? []) }) { first, _ in first }
+            for message in known.thread.messages { confirmedLabels[message.id] = labels[message.id] ?? [] }
         }
     }
 
@@ -1675,7 +1683,7 @@ final class MailStore {
     // MARK: Sending changes to Gmail
 
     @discardableResult
-    private func enqueue(_ kind: Operation.Kind, _ steps: [LabelEdit], first: Bool = false, undoing: (id: Int, edits: [LabelEdit])? = nil) -> Int {
+    private func enqueue(_ kind: Operation.Kind, _ steps: [LabelEdit], first: Bool = false, undoing: (id: Int, edits: [LabelEdit], also: [LabelEdit])? = nil) -> Int {
         nextOperationID += 1
         let operation = Operation(id: nextOperationID, kind: kind, steps: steps, undoing: undoing)
         if first { operations.insert(operation, at: 0) } else { operations.append(operation) }
@@ -1734,6 +1742,10 @@ final class MailStore {
             if let current = operation(id), !current.isCancelled, case .moveSender(let address, let box, let pressed) = current.kind, current.steps.isEmpty {
                 try await findMoves(id, from: address, to: box, pressed: pressed)
                 guard !isStopped else { return false }
+            }
+            if let undoing = operation(id)?.undoing {
+                startedUndos[id] = (undoing.id, undoing.edits)
+                startedUndos[id - 200] = nil
             }
             for (number, step) in (operation(id)?.steps ?? []).enumerated() {
                 while true {
@@ -1896,24 +1908,43 @@ final class MailStore {
 
     /// Works out again what each Undo waiting behind a change should do, now that more is known about that change.
     private func updateUndos(after id: Int) {
-        for (index, undo) in operations.enumerated() where undo.id > id {
-            if let (first, edits) = undo.undoing { operations[index].steps = inverse(of: edits, doneBy: first, before: undo.id) }
+        for (index, undo) in operations.enumerated() where undo.id > id && startedUndos[undo.id] == nil {
+            if let (first, edits, also) = undo.undoing { operations[index].steps = inverse(of: edits, doneBy: first, before: undo.id) + also }
         }
+    }
+
+    /// What Undos that have begun left alone because of a change that is now being undone too. Without this, undoing two
+    /// moves out of the inbox, the first one first, would put nothing back in it.
+    private func leftAlone(for id: Int, _ steps: [LabelEdit]) -> [LabelEdit] {
+        var result: [LabelEdit] = []
+        for (undo, done) in startedUndos.sorted(by: { $0.key < $1.key }) where done.id < id && id < undo {
+            for edit in inverse(of: done.edits, doneBy: done.id) {
+                for step in steps {
+                    let labels = step.change.add.union(step.change.remove), messages = edit.messageIDs.intersection(step.messageIDs)
+                    let change = LabelChange(add: edit.change.add.intersection(labels), remove: edit.change.remove.intersection(labels))
+                    if !messages.isEmpty, !change.isEmpty { result.append(LabelEdit(messageIDs: messages, change: change)) }
+                }
+            }
+        }
+        return result
     }
 
     private func undoAction(for id: Int) -> @MainActor () -> Void {
         { [weak self] in
             guard let self else { return }
             if let rule = self.ruleChanges.removeValue(forKey: id) { self.undoRule(rule, movedMail: self.operation(id) != nil || self.applied[id]?.isEmpty == false) }
-            self.asked[id] = nil
+            let steps = self.asked.removeValue(forKey: id) ?? []
+            // An earlier Undo that is still waiting needn't leave anything alone for this now.
+            self.updateUndos(after: id)
             if self.operation(id) != nil {
                 // Still on its way: hide it now, and reverse whatever got through when it finishes.
                 self.update(id) { $0.isCancelled = true }
                 self.includeMoved()
                 self.rebuild()
                 self.resume()
-            } else if let edits = self.applied.removeValue(forKey: id), !edits.isEmpty {
-                self.enqueue(.undo, self.inverse(of: edits, doneBy: id), undoing: (id, edits))
+            } else if let edits = self.applied.removeValue(forKey: id) {
+                let also = self.leftAlone(for: id, steps), undo = self.inverse(of: edits, doneBy: id) + also
+                if !undo.isEmpty { self.enqueue(.undo, undo, undoing: (id, edits, also)) }
             }
         }
     }
