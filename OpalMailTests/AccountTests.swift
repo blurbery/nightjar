@@ -402,7 +402,7 @@ extension GmailServiceTests {
     }
 
     /// A look chosen in one account is the same in the next. Only what is personal isn't.
-    @Test func sharedChoicesFollowToAnotherAccount() {
+    @Test @MainActor func sharedChoicesFollowToAnotherAccount() {
         let first = AppSettings()
         (first.darkensEmails, first.previewLines, first.signature) = (true, 2, "Me")
         let next = first.opened(for: "other@example.com")
