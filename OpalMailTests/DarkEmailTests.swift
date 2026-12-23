@@ -96,7 +96,7 @@ struct DarkEmailTests {
         let view = WebEngine.take()
         for isDarkened in [true, false, true] {
             view.show(HTMLBody(style + html), loadsImages: false, isDarkened: isDarkened)
-            #expect(view.configuration.userContentController.userScripts.count == (isDarkened ? 1 : 0))
+            #expect(view.configuration.userContentController.userScripts.count == (isDarkened ? 2 : 1))
         }
     }
 

@@ -131,7 +131,8 @@ final class MeasuringWebView: WKWebView {
     func show(_ html: HTMLBody, loadsImages: Bool, isDarkened: Bool) {
         let scripts = configuration.userContentController
         scripts.removeAllUserScripts()
-        // As soon as the words are there, without waiting for pictures.
+        // As soon as the words are there, without waiting for pictures, which can take a while or never come.
+        scripts.addUserScript(WKUserScript(source: Self.fitting, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         if isDarkened, !html.followsDarkMode { scripts.addUserScript(WKUserScript(source: DarkEmail.script(loadsImages: loadsImages), injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)) }
         loadHTMLString(html.page(loadsImages: loadsImages, isDarkened: isDarkened), baseURL: nil)
     }
@@ -143,15 +144,17 @@ final class MeasuringWebView: WKWebView {
         measuring?.cancel()
     }
 
+    private static let fitting = """
+        (() => { const b = document.body, h = document.documentElement; b.style.zoom = 1; h.classList.remove("narrow");
+        if (h.scrollWidth > h.clientWidth + 1) h.classList.add("narrow");
+        b.style.zoom = Math.max(0.25, Math.min(1, h.clientWidth / h.scrollWidth)); return true; })()
+        """
+
     /// Reflows emails designed for a wider screen so their text stays readable, and shrinks only what still doesn't fit.
     func fit() {
         fitting?.cancel()
         fitting = Task {
-            _ = try? await evaluateJavaScript("""
-            (() => { const b = document.body, h = document.documentElement; b.style.zoom = 1; h.classList.remove("narrow");
-            if (h.scrollWidth > window.innerWidth + 1) h.classList.add("narrow");
-            b.style.zoom = Math.max(0.25, Math.min(1, window.innerWidth / h.scrollWidth)); return true; })()
-            """)
+            _ = try? await evaluateJavaScript(Self.fitting)
             if !Task.isCancelled { measure() }
         }
     }
