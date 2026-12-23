@@ -7,8 +7,8 @@ struct ThreadListView: View {
     let isWide: Bool
     /// On a wide screen, whether the menu is beside this.
     var showsMenu = false
-    /// How wide the title can be there.
-    var titleRoom: CGFloat = 0
+    /// From the top of the screen to the menu button there, and how much of that the system already keeps free.
+    var menuButtonTop: CGFloat = 27, topInset: CGFloat = 0
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -39,6 +39,23 @@ struct ThreadListView: View {
     private func isMarked(_ thread: MailThread) -> Bool { store.selection.contains(thread.id) || isOpen(thread) }
     private var margin: CGFloat { hasDock ? 22 : 16 }
     private var dockGap: CGFloat { hasDock ? 11 : 0 }
+
+    /// Beside the title whether the menu is there or not, so the button, title and list move as one. The button stays while
+    /// searching and selecting, when there is no title.
+    private var menuRow: some View {
+        let hasTitle = !store.isSelecting && store.activeSearch == nil
+        return HStack(spacing: 10) {
+            Button(showsMenu ? "Hide menu" : "Show menu", systemImage: "sidebar.left", action: openMenu)
+                .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular, in: .circle)
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .accessibilityShowsLargeContentViewer()
+            Text(hasTitle ? store.title(of: store.mailbox) : "").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader).accessibilityHidden(!hasTitle).allowsHitTesting(false)
+        }
+        .frame(height: 42)
+        // It stays one size, as in a bar. Hold the button to see it large.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
 
     var body: some View { ScrollViewReader { list in content(list) } }
 
@@ -109,27 +126,21 @@ struct ThreadListView: View {
         .refreshable { await store.refresh() }
         .overlay { if store.openingDraft != nil { ProgressView().controlSize(.large).accessibilityLabel("Opening draft") } }
         .overlay { ListStatus(store: store, session: session) }
-        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
+        .safeAreaBar(edge: .top, spacing: 0) { ListHeader(store: store, session: session, margins: .init(top: isWide ? menuButtonTop - topInset + 65 : 10, leading: margin, bottom: 8, trailing: margin - dockGap), isWide: isWide, showsTitle: store.isSelecting || store.activeSearch != nil || (!isWide && dockEdge != nil && !store.isSearching)) }
+        // Over the header, not in it, because on an open Duo held upright this is above the space the header is given.
+        .overlay(alignment: .topLeading) { if isWide { menuRow.modifier(ClearOfWindowButtons()).padding(.top, menuButtonTop).padding(.horizontal, margin).ignoresSafeArea(edges: .top).accessibilitySortPriority(1) } }
         .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }
         .navigationTitle(store.title(of: store.mailbox))
         .navigationBarTitleDisplayMode(.inline)
+        // On a wide screen the menu button and title are drawn over the list's header. In the bar, iOS swaps them for a "…"
+        // button while the menu slides, because for a moment they don't fit.
+        .toolbarVisibility(isWide ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            let hasTitle = !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching)
-            if isWide || dockEdge == nil && hasTitle {
+            let hasTitle = !store.isSelecting && store.activeSearch == nil && !store.isSearching
+            if !isWide, dockEdge == nil, hasTitle {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 10) {
-                        // Beside the title whether the menu is there or not, so the button, title and list move as one. It
-                        // stays while searching and selecting, when there is no title.
-                        if isWide {
-                            Button(showsMenu ? "Hide menu" : "Show menu", systemImage: "sidebar.left", action: openMenu)
-                                .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular, in: .circle)
-                                .keyboardShortcut("s", modifiers: [.command, .control])
-                            // Exactly the room there is, because the bar would let a long name run out of the list.
-                            Text(hasTitle ? store.title(of: store.mailbox) : "").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7).frame(width: titleRoom, alignment: .leading)
-                                .accessibilityAddTraits(.isHeader).accessibilityHidden(!hasTitle)
-                        } else { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
-                    }
+                    Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
                 }
                     .sharedBackgroundVisibility(.hidden)
             }
@@ -150,6 +161,13 @@ struct ThreadListView: View {
             }
         }
         .onChange(of: store.searchText) { if store.searchText.isEmpty { store.search("") } }
+    }
+}
+
+/// An iPad window has its own buttons in the corner, where the menu button would be when there is no menu beside it.
+private struct ClearOfWindowButtons: ViewModifier {
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .pad { content.containerCornerOffset(.leading) } else { content }
     }
 }
 

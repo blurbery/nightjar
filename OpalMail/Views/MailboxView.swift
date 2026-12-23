@@ -88,7 +88,7 @@ private struct CompactLayout: View {
 
 /// Open Duo and iPad: the menu, then the list and message side by side. The menu slides in and out in one piece. If there is
 /// room it moves the list along. If there isn't, such as on a Duo held upright, it comes over the list.
-private struct WideLayout: View {
+struct WideLayout: View {
     let store: MailStore
     let session: Session
     /// One movement for the menu and the page beside it. It starts as gently as it stops, and never bounces.
@@ -98,6 +98,7 @@ private struct WideLayout: View {
     /// Whether the menu has stopped moving.
     @State private var isSettled = true
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.verticalSizeClass) private var height
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
@@ -107,7 +108,7 @@ private struct WideLayout: View {
             ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
-                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenu: hasRoom && shows, titleRoom: max(listWidth(proxy) - 104, 0)) { show(!shows, hasRoom) } }.frame(width: listWidth(proxy))
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenu: hasRoom && shows, menuButtonTop: Self.menuButtonTop(inset: screen.safeAreaInsets.top, isPad: UIDevice.current.userInterfaceIdiom == .pad, isShort: height == .compact), topInset: screen.safeAreaInsets.top) { show(!shows, hasRoom) } }.frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
@@ -146,6 +147,10 @@ private struct WideLayout: View {
     private func show(_ shows: Bool, _ hasRoom: Bool) { withAnimation(Self.glide) { if hasRoom { showsMenu = shows } else { showsMenuOver = shows } } }
     /// An iPad shows the time at the top. An open Duo leaves far more room there than the menu needs.
     private func topRoom(_ inset: CGFloat) -> CGFloat { min(max(inset - MenuPanel.gap - 8, 0), 20) }
+
+    /// Puts the menu button level with the buttons beside it. Upright, an open Duo's time is on the right, so the list can use
+    /// the space at the top. On an iPad the time is above the list. A large iPhone on its side is short, with its bar at the top.
+    static func menuButtonTop(inset: CGFloat, isPad: Bool, isShort: Bool) -> CGFloat { isPad || isShort ? inset + 4 : 27 }
 
     /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
     private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
