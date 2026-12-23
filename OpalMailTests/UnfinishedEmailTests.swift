@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct UnfinishedEmailTests {
     private func folder() -> URL { .temporaryDirectory.appending(path: "unfinished-\(UUID().uuidString)", directoryHint: .isDirectory) }
-    private func isKept(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: "email").path()) }
+    private func isKept(_ folder: URL) -> Bool { (try? FileManager.default.contentsOfDirectory(atPath: folder.path()))?.isEmpty == false }
     private func opened(_ folder: URL, _ service: ControlledService = ControlledService([]), as address: String = "me@example.com") async -> MailStore {
         let store = MailStore(service: service, address: address, retryDelay: .seconds(600), unfinished: UnfinishedEmail(folder: folder))
         await store.start()
@@ -62,12 +62,12 @@ struct UnfinishedEmailTests {
         await store.keepUnfinished(Draft(body: "x"))?.value
         #expect(!isKept(folder))
         // Keeping it was slow, and it was sent meanwhile.
-        let slow = shelf.nextTurn()
-        shelf.clear()
+        let slow = shelf.nextTurn(for: "me@example.com")
+        shelf.clear(for: "me@example.com")
         await shelf.keep(Draft(body: "Sent"), of: "me@example.com", turn: slow)
         #expect(!isKept(folder))
         // Two saves of one email, and the older takes longer.
-        let older = shelf.nextTurn(), newer = shelf.nextTurn()
+        let older = shelf.nextTurn(for: "me@example.com"), newer = shelf.nextTurn(for: "me@example.com")
         await shelf.keep(Draft(body: "Next"), of: "me@example.com", turn: newer)
         await shelf.keep(Draft(body: "Before"), of: "me@example.com", turn: older)
         #expect(await shelf.find(for: "ME@example.com")?.body == "Next")
@@ -108,13 +108,39 @@ struct UnfinishedEmailTests {
         let store = await opened(folder)
         store.compose()
         await store.keepUnfinished(Draft(body: "Private"))?.value
+        let other = await opened(folder, as: "other@example.com")
+        #expect(other.draft == nil)
+        // Each has its own, and finishing one leaves the other.
+        other.compose()
+        await other.keepUnfinished(Draft(body: "Other"))?.value
+        #expect(await opened(folder).draft?.body == "Private")
+        #expect(await opened(folder, as: "Other@example.com").draft?.body == "Other")
+        other.draft = nil
         #expect(await opened(folder, as: "other@example.com").draft == nil)
-        #expect(!isKept(folder))
-        await store.keepUnfinished(Draft(body: "Private"))?.value
+        #expect(await opened(folder).draft?.body == "Private")
+        // The address can't be seen from outside.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path()).allSatisfy { !$0.contains("example") })
         // Signing out.
         store.stop()
         #expect(!isKept(folder))
         await store.keepUnfinished(Draft(body: "Private"))?.value
+        #expect(!isKept(folder))
+    }
+
+    /// Earlier versions kept only one, under one name.
+    @Test func anEmailKeptByAnEarlierVersionComesBack() async throws {
+        let folder = folder(), old = folder.appending(path: "email")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = await opened(folder)
+        store.compose()
+        await store.keepUnfinished(Draft(body: "Before"))?.value
+        let name = try #require(try FileManager.default.contentsOfDirectory(atPath: folder.path()).first)
+        try FileManager.default.moveItem(at: folder.appending(path: name), to: old)
+        #expect(await opened(folder).draft?.body == "Before")
+        #expect(!FileManager.default.fileExists(atPath: old.path()) && isKept(folder))
+        // Someone else's.
+        try FileManager.default.moveItem(at: folder.appending(path: name), to: old)
+        #expect(await opened(folder, as: "other@example.com").draft == nil)
         #expect(!isKept(folder))
     }
 

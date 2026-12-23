@@ -24,7 +24,7 @@ If you only want to try the interface, choose **Try sample mail** on the welcome
    - `https://www.googleapis.com/auth/gmail.modify` (required to read, send and organise email)
    - `https://www.googleapis.com/auth/userinfo.profile` (optional, used only for your profile photo)
    - `https://www.googleapis.com/auth/gmail.settings.basic` (optional, used only for sender rules, and requested only when you first use them)
-4. Under **Audience > Test users**, add the Gmail address you plan to sign in with.
+4. Under **Audience > Test users**, add every Gmail address you plan to sign in with.
 
 ## 3. Create an iOS OAuth client
 

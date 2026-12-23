@@ -13,12 +13,14 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Bcc and links**: you can't add **Bcc** to a new email, though one already on a draft is kept. Formatting can't include links or pictures within the text. Quoted or forwarded text cannot be edited before sending.
 - **Deleting labels**: you can make and rename labels, but not delete them or change their colours. Deleting one can't be undone, so do that in Gmail.
 - **Other rules**: a rule can only be for one sender, and only send their email to one place. For anything else, such as rules by subject, use Gmail's filters.
-- **Multiple accounts**: only one Google account can be signed in at a time.
+- **All accounts together**: one account is open at a time. There is no combined inbox, and new mail in your other accounts isn't checked or counted until you open them.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
 - **Permanent deletion**: there is no "Delete forever" or "Empty Bin" action. By design, Opal Mail uses the `gmail.modify` scope instead of full account access, so Gmail removes items in **Bin** and **Spam** automatically after 30 days.
 
 ## Known limits
 
+- **Switching account**: the list, your place in it, open searches and **Undo** start afresh each time. An account's photo shows as an initial until that account has been open since the app started.
+- **Several accounts in Google Testing mode**: each account has to be on the project's list of test users, and each has its own 7-day limit.
 - **Forwarding**: **Forward** passes on the same email that **Reply** answers, not an earlier one in the conversation. The write page shows the original's words, not its design. A forward can't be saved as a draft while its files are still downloading. Attached emails are passed on as `.eml` files.
 - **Attachments**: a file is downloaded again each time you open or save it, because no copy is kept. One download runs at a time, and asking for another file stops the first. ZIP files, contacts, calendar files, web pages and attached emails can be saved but not opened.
 - **iOS version**: requires iOS 27.1 or later.

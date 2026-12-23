@@ -27,6 +27,8 @@ struct SignInRequest: Sendable {
     let config: GoogleConfig
     /// Google can't add to an earlier sign-in from an app, so rules are asked for together with everything else.
     var asksForRules = false
+    /// For adding an account. Google would otherwise go straight on with the one it already knows.
+    var picksAccount = false
     let state = Self.random()
     let verifier = Self.random()
 
@@ -36,7 +38,7 @@ struct SignInRequest: Sendable {
             .init(name: "client_id", value: config.clientID), .init(name: "redirect_uri", value: config.redirectURI),
             .init(name: "response_type", value: "code"), .init(name: "scope", value: ([GoogleConfig.scope, GoogleConfig.photoScope] + (asksForRules ? [GoogleConfig.rulesScope] : [])).joined(separator: " ")), .init(name: "state", value: state),
             .init(name: "code_challenge", value: Data(SHA256.hash(data: Data(verifier.utf8))).base64URL), .init(name: "code_challenge_method", value: "S256"),
-            .init(name: "prompt", value: "consent"),
+            .init(name: "prompt", value: picksAccount ? "select_account consent" : "consent"),
         ]
         return parts.url!
     }
@@ -62,18 +64,74 @@ extension Data {
     }
 }
 
+extension String {
+    /// Stands for an account where its address mustn't be written. The same however the address is capitalised.
+    var accountID: String { Data(SHA256.hash(data: Data(lowercased().utf8))).base64URL }
+    func isSameAccount(as other: String) -> Bool { lowercased() == other.lowercased() }
+}
+
 struct SavedSignIn: Codable, Equatable, Sendable {
     var refreshToken: String
     var address: String
 }
 
-/// Where the sign-in is kept. Tests use memory instead of the Keychain.
-struct SignInStorage: Sendable {
-    var read: @Sendable () -> SavedSignIn?
-    var save: @Sendable (SavedSignIn) -> Bool
-    var delete: @Sendable () -> Bool
+/// Named pieces of data. Tests use memory instead of the Keychain.
+struct SecretItems: Sendable {
+    /// Oldest first, or nil if they can't be read.
+    var all: @Sendable () -> [(name: String, data: Data)]?
+    /// Adds one or changes it. If that fails, what was there stays.
+    var set: @Sendable (String, Data) -> Bool
+    var remove: @Sendable (String) -> Bool
 
-    static let keychain = SignInStorage(read: Keychain.read, save: Keychain.save, delete: Keychain.delete)
+    static let keychain = SecretItems(all: Keychain.all, set: Keychain.set, remove: Keychain.remove)
+}
+
+/// Where the sign-ins are kept.
+///
+/// Each account has an item of its own, so nothing done to one can harm another. Earlier versions had room for only one,
+/// in an item called "sign-in". That account simply stays in it, so there is no move that could fail halfway.
+struct SignInStorage: Sendable {
+    private static let current = "current"
+    private let items: SecretItems
+    /// Reading and then writing has to be one step, because each account's renewals run by themselves.
+    private let lock = NSLock()
+
+    static let keychain = SignInStorage(items: .keychain)
+    init(items: SecretItems) { self.items = items }
+
+    private func kept() -> [(name: String, signIn: SavedSignIn)]? {
+        items.all()?.filter { $0.name != Self.current }.compactMap { item in (try? JSONDecoder().decode(SavedSignIn.self, from: item.data)).map { (item.name, $0) } }
+    }
+
+    private func put(_ signIn: SavedSignIn) -> Bool {
+        guard let kept = kept(), let data = try? JSONEncoder().encode(signIn) else { return false }
+        return items.set(kept.first { $0.signIn.address.isSameAccount(as: signIn.address) }?.name ?? "account " + signIn.address.lowercased(), data)
+    }
+
+    /// Every account's, in the order they were added. Nil if they can't be read, such as before the device has been
+    /// unlocked for the first time, which is not the same as there being none.
+    func read() -> [SavedSignIn]? { lock.withLock { kept()?.map(\.signIn) } }
+
+    /// Adds an account, or replaces the sign-in of the same one.
+    func save(_ signIn: SavedSignIn) -> Bool { lock.withLock { put(signIn) } }
+
+    /// Only if the sign-in it renews is still there. By now the account may have been signed out, or signed in again.
+    func renew(_ used: SavedSignIn, with new: SavedSignIn) {
+        lock.withLock { if kept()?.contains(where: { $0.signIn == used }) == true { _ = put(new) } }
+    }
+
+    func delete(_ address: String) -> Bool {
+        lock.withLock {
+            guard let kept = kept() else { return false }
+            return kept.filter { $0.signIn.address.isSameAccount(as: address) }.allSatisfy { items.remove($0.name) }
+        }
+    }
+
+    /// The account used last. An address, so it is kept here and not with the settings.
+    func lastUsed() -> String? { lock.withLock { items.all()?.first { $0.name == Self.current }.map { String(decoding: $0.data, as: UTF8.self) } } }
+    func setLastUsed(_ address: String?) {
+        lock.withLock { if let address { _ = items.set(Self.current, Data(address.utf8)) } else { _ = items.remove(Self.current) } }
+    }
 }
 
 /// Hands out short-lived access tokens for one signed-in account.
@@ -120,13 +178,14 @@ actor GoogleAuth {
         return GoogleAuth(config: request.config, session: session, reply: reply, refreshToken: refresh)
     }
 
-    /// Saves this sign-in on the device, once its account is known.
-    func accept(address: String, in storage: SignInStorage) throws {
+    /// Takes on its account, once that is known. Returns what to save, which is up to the caller, so that nothing
+    /// can happen between deciding to save it and doing so.
+    func accept(address: String, in storage: SignInStorage) throws -> SavedSignIn {
         guard var saved else { throw MailError.signInExpired }
         saved.address = address
-        guard storage.save(saved) else { throw MailError.badResponse }
         self.saved = saved
         self.storage = storage
+        return saved
     }
 
     func accessToken(replacing rejected: String? = nil) async throws -> String {
@@ -145,7 +204,7 @@ actor GoogleAuth {
         guard saved?.refreshToken == used.refreshToken else { throw MailError.signInExpired }
         if let new = reply.refresh_token {
             saved?.refreshToken = new
-            if let saved { _ = storage?.save(saved) }
+            if let saved { storage?.renew(used, with: saved) }
         }
         access = (reply.access_token, .now + reply.expires_in)
         granted = reply.scopes
@@ -161,8 +220,11 @@ actor GoogleAuth {
         return token
     }
 
-    /// Stops this sign-in writing to the device while another is being saved, or lets it again.
-    func setStorage(_ storage: SignInStorage?) { self.storage = storage }
+    /// For when another account is opened. A renewal on its way is still saved, or this account could have to sign in again.
+    func rest() async {
+        if let refreshing { _ = try? await refreshing.value }
+        retire()
+    }
 
     /// Stops this object being used, without touching what is saved. For when another sign-in takes over.
     func retire() {
@@ -176,7 +238,7 @@ actor GoogleAuth {
     /// Forgets the account on this device first, so signing out works offline, then tells Google.
     /// Returns false if the device couldn't delete it.
     func signOut() async -> Bool {
-        let token = saved?.refreshToken, deleted = storage?.delete() ?? true
+        let token = saved?.refreshToken, deleted = saved.flatMap { storage?.delete($0.address) } ?? true
         retire()
         if let token { _ = try? await Self.post("https://oauth2.googleapis.com/revoke", ["token": token], session) }
         return deleted
@@ -206,21 +268,27 @@ actor GoogleAuth {
 }
 
 private enum Keychain {
-    private static var query: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "io.github.blurbery.opalmail.google", kSecAttrAccount: "sign-in"]
+    private static var service: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "io.github.blurbery.opalmail.google"] }
+    private static func query(_ name: String, _ more: [CFString: Any] = [:]) -> CFDictionary { service.merging([kSecAttrAccount: name]) { a, _ in a }.merging(more) { a, _ in a } as CFDictionary }
+
+    @Sendable static func all() -> [(name: String, data: Data)]? {
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(service.merging([kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true, kSecReturnData: true]) { a, _ in a } as CFDictionary, &found)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = found as? [[String: Any]] else { return nil }
+        func date(_ item: [String: Any]) -> Date { item[kSecAttrCreationDate as String] as? Date ?? .distantPast }
+        return items.sorted { date($0) < date($1) }.compactMap { item in
+            guard let name = item[kSecAttrAccount as String] as? String, let data = item[kSecValueData as String] as? Data else { return nil }
+            return (name, data)
+        }
     }
 
-    @Sendable static func read() -> SavedSignIn? {
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query.merging([kSecReturnData: true]) { a, _ in a } as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(SavedSignIn.self, from: data)
-    }
-
-    @Sendable static func save(_ signIn: SavedSignIn) -> Bool {
-        guard let data = try? JSONEncoder().encode(signIn), delete() else { return false }
+    /// Changes an item where it is, because deleting it first could lose it.
+    @Sendable static func set(_ name: String, _ data: Data) -> Bool {
         let values: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        return SecItemAdd(query.merging(values) { a, _ in a } as CFDictionary, nil) == errSecSuccess
+        let status = SecItemUpdate(query(name), values as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound && SecItemAdd(query(name, values), nil) == errSecSuccess
     }
 
-    @Sendable static func delete() -> Bool { [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(query as CFDictionary)) }
+    @Sendable static func remove(_ name: String) -> Bool { [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(query(name))) }
 }

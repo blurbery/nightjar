@@ -331,8 +331,7 @@ struct SettingsTests {
         let name = "settings-tests-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = AppSettings(defaults: defaults), saved = SavedSignIn(refreshToken: "x", address: "me@example.com")
-        let storage = SignInStorage(read: { saved }, save: { _ in true }, delete: { true })
-        let session = Session(config: GoogleConfig(clientID: "123-abc.apps.googleusercontent.com"), storage: storage, network: FakeServer.session { _ in .init() }, settings: settings)
+        let session = Session(config: GoogleConfig(clientID: "123-abc.apps.googleusercontent.com"), storage: MemoryStorage(saved).storage, network: FakeServer.session { _ in .init() }, settings: settings)
         let store = try #require(session.store)
         #expect(store.settings === settings)
         settings.usesSignature = true
@@ -342,8 +341,8 @@ struct SettingsTests {
         store.isShowingSettings = true
         await session.signOut()
         #expect(session.store == nil && !store.isShowingSettings)
-        #expect(defaults.object(forKey: "settings.signature") == nil)
-        let again = AppSettings(defaults: defaults)
+        #expect(!defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("settings.") && $0.hasSuffix("signature") })
+        let again = AppSettings(defaults: defaults, account: "me@example.com")
         #expect(again.signatureToAdd == nil && !again.usesSignature && !again.allowsRules && again.appearance == .dark)
     }
 

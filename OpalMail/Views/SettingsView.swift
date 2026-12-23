@@ -18,7 +18,7 @@ struct SettingsView: View {
                 Group {
                     // Beside a dock there is no bar to hold the title.
                     if dockEdge != nil { Text("Settings").font(.title2.bold()).accessibilityAddTraits(.isHeader).listRowInsets(.init()).listRowBackground(Color.clear) }
-                    AccountSettings(store: store, isSample: session.isSample) {
+                    AccountSettings(store: store, isSample: session.isSample, hasOthers: session.accounts.count > 1) {
                         // The keyboard would cover the question, and could still be finishing a word of the signature.
                         isWritingSignature = false
                         if session.isSample { signOut() } else { asksToSignOut = true }
@@ -68,14 +68,14 @@ struct SettingsView: View {
     }
 
     private var signingOut: Prompt {
-        var text = "Your email stays in Gmail."
-        if store.settings.signatureToAdd != nil { text += " Your signature will be removed from this device." }
-        let changes = store.unconfirmedChanges
-        if changes > 0 { text += " Gmail hasn't confirmed \(changes == 1 ? "1 change, which" : "\(changes) changes, which") could be lost. To keep \(changes == 1 ? "it" : "them"), wait a moment first." }
-        return Prompt(title: "Sign out?", text: text, choices: [.init(title: "Sign out", role: .destructive) { signOut() }, .init(title: "Cancel", role: .cancel)])
+        let hasOthers = session.accounts.count > 1
+        var text = hasOthers ? "Its email stays in Gmail, and your other accounts stay signed in." : "Your email stays in Gmail."
+        if store.settings.signatureToAdd != nil { text += hasOthers ? " Its signature will be removed from this device." : " Your signature will be removed from this device." }
+        if let warning = store.lossWarning { text += " " + warning }
+        return Prompt(title: hasOthers ? "Sign out of \(store.address)?" : "Sign out?", text: text, choices: [.init(title: "Sign out", role: .destructive) { signOut() }, .init(title: "Cancel", role: .cancel)])
     }
 
-    /// The whole mailbox goes, and Settings with it.
+    /// The whole mailbox goes, and Settings with it. Another account takes its place if there is one.
     private func signOut() { Task { await session.signOut() } }
 }
 
@@ -113,11 +113,12 @@ private struct SettingsSection<Content: View>: View {
 private struct AccountSettings: View {
     let store: MailStore
     let isSample: Bool
+    let hasOthers: Bool
     let signOut: () -> Void
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SettingsSection(title: "Account") {
+        SettingsSection(title: "Account", note: hasOthers && !isSample ? "Signing out is only for the account shown here. Your others stay signed in." : nil) {
             HStack(spacing: 12) {
                 ProfilePhoto(photo: store.photo, address: store.address)
                 Text(store.address).truncationMode(.middle).lineLimit(2)
@@ -178,7 +179,7 @@ private struct WritingSettings: View {
     let isFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        SettingsSection(title: "Writing", note: "Added to new emails, replies and forwards, where you can still change it. It's kept on this device and removed when you sign out.") {
+        SettingsSection(title: "Writing", note: "Added to new emails, replies and forwards, where you can still change it. It's only for this account, kept on this device and removed when you sign out.") {
             Toggle("Signature", isOn: $settings.usesSignature)
             if settings.usesSignature {
                 TextField("Signature", text: $settings.signature, prompt: Text("Your signature").foregroundStyle(Color.opalGrey), axis: .vertical)

@@ -26,7 +26,7 @@ struct PerformanceTests {
             }
             return slow("{\"messages\":[{\"id\":\"mt0\"}]}")
         }
-        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: SignInStorage(read: { nil }, save: { _ in true }, delete: { true }), session: session), session: session)
+        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage().storage, session: session), session: session)
     }
 
     private func wait(_ condition: () -> Bool) async {

@@ -1,6 +1,6 @@
 # Using Opal Mail
 
-Opal Mail connects directly to your Gmail account (or a built-in sample mailbox) and adapts its layout to iPhone Duo, iPhone and iPad.
+Opal Mail connects directly to your Gmail accounts (or a built-in sample mailbox) and adapts its layout to iPhone Duo, iPhone and iPad.
 
 ## Lists and folders
 
@@ -243,7 +243,7 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 | **After archiving or deleting**: **Open or iPad** | **Next email**, **Back to the list** | **Next email** |
 | **Signature** | On or off, and your own text | Off |
 
-- **Account** shows who is signed in. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too.
+- **Account** shows the account that is open. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too, and is only for the account shown.
 - **Labels** opens a page where you can make and rename labels.
 - **Sender rules** lists the rules made with **Always move to…**, and any filter made in Gmail that does the same. Tap one to change or remove it. Other Gmail filters aren't listed or changed.
 - **Appearance** covers the whole app. Emails that choose their own colours stay on white.
@@ -253,14 +253,27 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
 - **After archiving or deleting** also applies after moving an email or reporting spam.
 - **Dark emails**, under **Experimental**, is off until you turn it on. In dark mode it redraws emails designed on white on black instead. Photos, strong colours and anything over a picture stay as designed. Tap **Original colours** above an email to see it as it was sent, and **Dark colours** to go back.
-- **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Signing out removes it.
+- **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Each account has its own, and signing out removes it. Your other settings are the same for every account, apart from whether sender rules are allowed.
 - **Privacy** says how your email is handled, and **About** shows the app's version.
+
+## More than one account
+
+The menu shows a round photo for each account down its left side, with a ring around the one that is open. If there are more than fit, scroll them.
+
+- **Add account** (the plus below the photos) opens Google's sign-in page. Choose or enter another account there. Opal Mail keeps the others signed in and opens the new one. If you choose one you already have, its sign-in is renewed and it opens. If you close Google's page, or signing in fails, nothing changes.
+- **To switch**, tap a photo. Only one account is open at a time, and you see only its emails, labels, counts and address suggestions. The one you used last opens the next time you start the app.
+- **Changes still on their way** to Gmail get about 5 seconds to arrive before the switch. If some can't be sent, such as when you're offline, Opal Mail asks first, because switching could lose them. Tap **Cancel** to stay and let them finish, or **Switch** to go anyway. You can't tap **Undo** for a change in the other account after switching.
+- **While an email is being written or sent**, the account doesn't change. An account you were adding at that moment is still added, and you can tap its photo later.
+
+If your Google project is still in testing, add every account to its list of test users first. See [Set up Google sign-in](set-up-google.md).
+
+Sample mail has two made-up accounts, so you can try switching. **Add account** only explains there that it needs a real sign-in.
 
 ## Your profile photo and signing out
 
-If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu and compact top bar. Without it, you see your initial or a person icon.
+If you allowed the optional profile permission when signing in, Opal Mail shows your Google profile photo in the menu and compact top bar. Without it, you see your initial or a person icon. After the app starts, each of your other accounts shows its initial until you open it.
 
-If Google asks you to sign in again, use the same account, so changes still waiting are sent. To use another one, sign out first. To sign out, open the menu, tap **Settings**, then **Sign out**, and confirm. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
+If Google asks you to sign in again, use the same account, so changes still waiting are sent. To sign out, open the menu, tap **Settings**, then **Sign out**, and confirm. That signs out only the account that is open. Another of your accounts opens in its place, or the welcome page if there are no others. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
 
 ## Layouts
 

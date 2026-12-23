@@ -59,12 +59,33 @@ final class FakeServer: URLProtocol {
     }
 }
 
-private final class MemoryStorage: Sendable {
-    let value: Mutex<SavedSignIn?>
-    init(_ saved: SavedSignIn? = nil) { value = Mutex(saved) }
-    var saved: SavedSignIn? { value.withLock { $0 } }
+/// Stands in for the Keychain.
+final class MemoryStorage: Sendable {
+    struct State { var items: [(name: String, data: Data)], canWrite = true, canRead = true }
+    let state: Mutex<State>
+    /// The first one is where versions with room for only one account kept it.
+    init(_ saved: SavedSignIn...) {
+        state = Mutex(State(items: saved.enumerated().map { ($0 == 0 ? "sign-in" : "account " + $1.address, try! JSONEncoder().encode($1)) }))
+    }
+    var names: [String] { state.withLock { $0.items.map(\.name) } }
+    var all: [SavedSignIn] { storage.read() ?? [] }
+    var saved: SavedSignIn? { all.first }
+    func setReadable(_ canRead: Bool) { state.withLock { $0.canRead = canRead } }
+    func setWritable(_ canWrite: Bool) { state.withLock { $0.canWrite = canWrite } }
     var storage: SignInStorage {
-        SignInStorage(read: { self.saved }, save: { new in self.value.withLock { $0 = new }; return true }, delete: { self.value.withLock { $0 = nil }; return true })
+        SignInStorage(items: SecretItems(all: { self.state.withLock { $0.canRead ? $0.items : nil } }, set: { name, data in
+            self.state.withLock { state in
+                guard state.canWrite else { return false }
+                if let index = state.items.firstIndex(where: { $0.name == name }) { state.items[index].data = data } else { state.items.append((name, data)) }
+                return true
+            }
+        }, remove: { name in
+            self.state.withLock { state in
+                guard state.canWrite else { return false }
+                state.items.removeAll { $0.name == name }
+                return true
+            }
+        }))
     }
 }
 
@@ -639,10 +660,14 @@ struct GmailServiceTests {
         settings.allowsRules = true
         let other = Session(config: config, storage: saved.storage, network: google("other@example.com", scope: all), settings: settings)
         try await other.finish(request, code: "c")
-        #expect(other.store?.address == "other@example.com" && !settings.allowsRules)
-        settings.allowsRules = true
+        #expect(other.store?.address == "other@example.com" && !other.settings.allowsRules)
+        let own = other.settings
+        own.allowsRules = true
         await other.signOut()
-        #expect(!settings.allowsRules && !other.keepsRules && other.againAs == nil)
+        // The first account is still there, and opens.
+        #expect(!own.allowsRules && other.againAs == "me@example.com")
+        await other.signOut()
+        #expect(!other.settings.allowsRules && !other.keepsRules && other.againAs == nil)
         // Settings restored from a backup, with no one signed in.
         settings.allowsRules = true
         #expect(!Session(config: config, storage: MemoryStorage().storage, network: google(nil), settings: settings).keepsRules)
@@ -665,7 +690,7 @@ struct GmailServiceTests {
         #expect(settings.signatureToAdd == "Me")
         let other = Session(config: config, storage: saved.storage, network: google("other@example.com"), settings: settings)
         try await other.finish(request, code: "c")
-        #expect(other.store?.address == "other@example.com" && settings.signatureToAdd == nil && settings.signature.isEmpty)
+        #expect(other.store?.address == "other@example.com" && other.settings.signatureToAdd == nil && other.settings.signature.isEmpty && other.store?.settings === other.settings)
     }
 
     @Test @MainActor func anUnfinishedEmailKeepsItsAccount() async throws {
@@ -709,9 +734,14 @@ struct GmailServiceTests {
     @Test func aReplacedSignInCannotSaveOverTheNewOne() async throws {
         let other = SavedSignIn(refreshToken: "other", address: "other@example.com"), saved = MemoryStorage(other)
         let auth = GoogleAuth(config: config, saved: me, storage: saved.storage, session: google("me@example.com"))
-        await auth.setStorage(nil)
         _ = try await auth.accessToken()
-        #expect(saved.saved == other)
+        #expect(saved.all == [other])
+        // Nor over a newer one of the same account.
+        let newer = SavedSignIn(refreshToken: "newer", address: me.address)
+        saved.storage.renew(me, with: SavedSignIn(refreshToken: "late", address: me.address))
+        #expect(saved.all == [other] && saved.storage.save(newer))
+        saved.storage.renew(me, with: SavedSignIn(refreshToken: "late", address: me.address))
+        #expect(saved.all == [other, newer])
     }
 
     @Test func requestsShareOneRenewal() async throws {
