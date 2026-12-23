@@ -86,8 +86,9 @@ private struct CompactLayout: View {
     }
 }
 
-/// Open Duo and iPad: the account rail, then the list and message side by side. The folders slide out of the rail, moving the
-/// list along if there is room, and over it if there isn't.
+/// Open Duo and iPad: the menu, then the list and message side by side. If there is room, the account rail is always there and
+/// the folders slide out of it, moving the list along. If there isn't, such as a Duo held upright, the whole menu slides over
+/// the list in one piece and away again.
 private struct WideLayout: View {
     let store: MailStore
     let session: Session
@@ -103,15 +104,15 @@ private struct WideLayout: View {
             ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
-                        NavigationStack { ThreadListView(store: store, session: session, isWide: true) {} }.frame(width: listWidth(proxy))
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !hasRoom) { withAnimation(Self.glide) { showsFoldersOver = true } } }.frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
                 }
-                .padding(.leading, (hasRoom && shows ? width : AccountRail.width) + MenuPanel.gap * 2)
+                .padding(.leading, hasRoom ? (shows ? width : AccountRail.width) + MenuPanel.gap * 2 : 0)
                 .accessibilityHidden(!hasRoom && shows)
                 if !hasRoom, shows { Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { close() }.transition(.opacity).accessibilityHidden(true) }
-                MenuView(store: store, session: session, place: .beside(showsFolders: shows, width: width)) {
+                MenuView(store: store, session: session, place: .beside(showsFolders: shows || !hasRoom, width: width)) {
                     withAnimation(Self.glide) { if hasRoom { showsFolders.toggle() } else { showsFoldersOver.toggle() } }
                 } done: { if !hasRoom { close() } }
                     .padding(.top, topRoom(screen.safeAreaInsets.top))
@@ -120,6 +121,8 @@ private struct WideLayout: View {
                     .frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
                     .padding(MenuPanel.gap)
                     .ignoresSafeArea(edges: [.vertical, .leading])
+                    .offset(x: hasRoom || shows ? 0 : -width - 60)
+                    .allowsHitTesting(hasRoom || shows).accessibilityHidden(!hasRoom && !shows)
                     .accessibilityAction(.escape) { if !hasRoom { close() } }
             }
             // Turned, so the folders have a place of their own again.
