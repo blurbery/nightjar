@@ -1,3 +1,4 @@
+import Accessibility
 import Foundation
 import Observation
 
@@ -153,6 +154,7 @@ final class MailStore {
     @ObservationIgnored private var peopleTask: Task<Void, Never>?
     /// The next of your sent emails to look at, and how many more pages to read.
     @ObservationIgnored private var sentPages: (next: String?, left: Int) = (nil, 4)
+    @ObservationIgnored private var closedAt: ContinuousClock.Instant?
     /// The saved draft being fetched.
     private(set) var openingDraft: String?
     /// Waiting for you to confirm.
@@ -1258,7 +1260,11 @@ final class MailStore {
         openBase = nil
         openThread = nil
         reading = nil
+        closedAt = .now
     }
+
+    /// Whether an email was closed a moment ago. Swiping back twice would otherwise mark one in the list as read.
+    var hasJustClosed: Bool { closedAt.map { .now - $0 < .seconds(0.8) } ?? false }
 
     /// Loads the open conversation, and marks as read only the emails that really arrived on screen.
     func loadMessages() {
@@ -1623,14 +1629,14 @@ final class MailStore {
 
     func setRead(_ read: Bool, _ threads: [MailThread]) {
         if read {
-            change(threads, "marked as read", LabelChange(remove: [GmailLabel.unread]), to: \.messages)
+            change(threads, "marked as read", LabelChange(remove: [GmailLabel.unread]), offersUndo: threads.count > 1, to: \.messages)
         } else {
             // Like Gmail, only the newest message becomes unread, not the whole history.
             if let open = threads.first(where: { $0.id == openThread?.id }) {
                 reading?.markWhenSeen.subtract(open.messages.map(\.id))
                 reading?.keptUnread.formUnion(open.messages.map(\.id))
             }
-            change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread])) { (self.received($0).last ?? $0.messages.last).map { [$0] } ?? [] }
+            change(threads, "marked as unread", LabelChange(add: [GmailLabel.unread]), offersUndo: threads.count > 1) { (self.received($0).last ?? $0.messages.last).map { [$0] } ?? [] }
         }
     }
 
@@ -1679,7 +1685,7 @@ final class MailStore {
         enqueue(.markAllRead(mailbox, pressed: pressed), [])
     }
 
-    private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, thenNext: Bool = false, to messages: (MailThread) -> [MessageRef]) {
+    private func change(_ targets: [MailThread], _ text: String?, _ change: LabelChange, thenNext: Bool = false, offersUndo: Bool = true, to messages: (MailThread) -> [MessageRef]) {
         guard !targets.isEmpty else { return }
         let affected = targets.flatMap(messages)
         // A star is its own small action, and shouldn't throw away what you were selecting.
@@ -1693,7 +1699,11 @@ final class MailStore {
         let position = thenNext ? placeOfOpen(targets) : nil
         // Every one of them, even any that already look right: an earlier change that made them so could still fail.
         let id = enqueue(.change, [LabelEdit(messageIDs: Set(affected.map(\.id)), change: change)])
-        if let text { showUndo((count == 1 ? "Email " : "\(count) emails ") + text, for: id) }
+        if let text {
+            let text = (count == 1 ? "Email " : "\(count) emails ") + text
+            // Reading one email, or not, is undone by doing it again, so it isn't worth covering the list for.
+            if offersUndo { showUndo(text, for: id) } else { AccessibilityNotification.Announcement(text).post() }
+        }
         openNext(at: position)
     }
 

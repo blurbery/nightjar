@@ -973,6 +973,26 @@ struct MailStoreTests {
         #expect(await service.labels(of: "s0") == now ?? [])
     }
 
+    /// Opening an email, or marking one, is easily done again. Several at once are not.
+    @Test func readingOneEmailOffersNoUndo() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread), thread("c", unread)]), store = await opened(service)
+        store.open(try find("a", store))
+        await store.settle()
+        #expect(!store.hasJustClosed)
+        store.closeThread()
+        #expect(store.hasJustClosed && store.toast == nil)
+        #expect(await !service.labels(of: "a0").contains("UNREAD"))
+        store.setRead(true, [try find("b", store)])
+        store.setRead(false, [try find("a", store)])
+        await store.settle()
+        #expect(store.toast == nil)
+        #expect(await service.labels(of: "a0").contains("UNREAD"))
+        #expect(await !service.labels(of: "b0").contains("UNREAD"))
+        store.setRead(true, [try find("a", store), try find("c", store)])
+        #expect(store.toast?.text == "2 emails marked as read" && store.toast?.undo != nil)
+        await store.settle()
+    }
+
     @Test func undoCountsDownFromWhenItCameUp() async throws {
         let service = ControlledService([thread("a", unread), thread("b", unread)]), store = await opened(service)
         store.archive([try find("a", store)])
