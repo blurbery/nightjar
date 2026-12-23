@@ -4,12 +4,27 @@ import Foundation
 protocol MailService: Sendable {
     func address() async throws -> String
     func labels() async throws -> [UserLabel]
+    /// Gmail never has two labels with the same name, so asking twice can't make two.
+    func createLabel(_ name: String) async throws -> UserLabel
+    func renameLabel(_ id: String, to name: String) async throws -> UserLabel
     /// The account's profile photo, if it has one and allows it.
     func photo() async -> Data?
     func threads(in mailbox: Mailbox, pageToken: String?) async throws -> ThreadPage
     func search(_ text: String, pageToken: String?) async throws -> ThreadPage
     /// The same, handing over the first conversations while the rest are still arriving.
     func threads(in mailbox: Mailbox, pageToken: String?, soFar: @escaping @Sendable ([MailThread]) async -> Void) async throws -> ThreadPage
+    /// The newest emails from exactly this address, up to 10, leaving out Spam, Bin and drafts.
+    func recentEmails(from address: String) async throws -> [SenderEmail]
+    /// Every email from exactly this address that had arrived by then, with which of `labels` each one has. Leaves out Spam, Bin and drafts.
+    func messages(from address: String, before date: Date, inInbox: Bool, knowing labels: Set<String>) async throws -> [MessageRef]
+    /// Whether the person has to allow sender rules first.
+    var asksBeforeRules: Bool { get }
+    /// Only filters that do no more than a sender rule does.
+    func rules() async throws -> [SenderRule]
+    /// Never makes two, even if an answer is lost.
+    func createRule(_ rule: SenderRule) async throws -> SenderRule
+    /// Safe to repeat. One that has already gone counts as deleted.
+    func deleteRule(_ id: String) async throws
     /// Every email in the conversation. Long ones may still need `finish`.
     func messages(in threadID: String) async throws -> [MailMessage]
     /// Fetches the rest of a long email.
@@ -32,6 +47,7 @@ protocol MailService: Sendable {
 
 extension MailService {
     func photo() async -> Data? { nil }
+    var asksBeforeRules: Bool { false }
     func draft(messageID: String) async throws -> Draft? { nil }
     func save(_ draft: Draft) async throws {}
     func deleteDraft(messageID: String) async throws -> Bool { false }
@@ -47,6 +63,13 @@ enum MailError: LocalizedError, Equatable {
     case draftUnreadable
     /// Signed in to a different account while an email from this one was open.
     case otherAccount(String)
+    /// Sender rules need a permission of their own, which isn't there. Nothing else is affected.
+    case rulesNotAllowed
+    case ruleRefused
+    /// Different from what was on screen when it was changed.
+    case ruleChanged
+    /// Gmail may have made it, but hasn't said.
+    case ruleUncertain
     /// Gmail said no, but an earlier try at the same thing got no answer and may have worked.
     case refusedAfterTrying(Int)
     /// An attached file that has gone, or that Gmail doesn't hand over.
@@ -65,7 +88,11 @@ enum MailError: LocalizedError, Equatable {
         case .fileUnavailable: "Gmail no longer has this file, or doesn't give it to Opal Mail. Try opening the email in Gmail."
         case .draftChanged: "This draft was changed, sent or deleted somewhere else."
         case .draftUnreadable: "This draft has a layout Opal Mail can't edit. Open it in Gmail instead."
-        case .otherAccount(let address): "That's a different account. Sign in as \(address) to finish this email."
+        case .otherAccount(let address): "That's a different account. Sign in as \(address) to carry on, or sign out in Settings to change account."
+        case .rulesNotAllowed: "Google hasn't allowed Opal Mail to set rules. Try again, and tick the box about settings and filters when Google asks."
+        case .ruleChanged: "The rules for this sender have changed in Gmail, so nothing was done. Look at them again first."
+        case .ruleUncertain: "Gmail didn't say whether it made this rule. Look here again in a minute before trying again."
+        case .ruleRefused: "Gmail didn't accept this rule. The label has to still exist, and Gmail allows 1,000 filters."
         }
     }
 
@@ -84,7 +111,7 @@ enum MailError: LocalizedError, Equatable {
     var isRefusal: Bool {
         switch self {
         case .server(let code): code < 500 && code != 429 && code != 403
-        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount, .fileUnavailable: true
+        case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount, .rulesNotAllowed, .ruleRefused, .ruleChanged, .ruleUncertain, .fileUnavailable: true
         case .signInExpired, .missingPermission, .offline, .noAnswer: false
         }
     }

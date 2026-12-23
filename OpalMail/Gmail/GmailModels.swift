@@ -139,8 +139,10 @@ extension MailThread {
         func isSent(_ message: GmailMessage) -> Bool { message.labelIds?.contains(GmailLabel.sent) == true }
         let shown = real.last ?? last
         let name: String
+        var from: MailContact?
         if let latest = real.last(where: { !isSent($0) }) {
-            name = (MailContact.list(latest.header("From")).first ?? .unknown).name
+            from = MailContact.list(latest.header("From")).first
+            name = (from ?? .unknown).name
         } else {
             let people = MailContact.list(shown.header("To")).map(\.name)
             name = (real.isEmpty ? "Draft to: " : "To: ") + (people.isEmpty ? "(no one yet)" : people.joined(separator: ", "))
@@ -148,7 +150,7 @@ extension MailThread {
         self.init(id: thread.id, sender: name,
                   subject: first.header("Subject").flatMap { $0.isEmpty ? nil : $0 } ?? Self.noSubject,
                   snippet: (shown.snippet ?? "").unescapingHTML, date: shown.date,
-                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) }, drafts: all.filter(\.isDraft).map(\.id), count: max(1, real.count))
+                  messages: real.map { MessageRef(id: $0.id, labels: Set($0.labelIds ?? [])) }, drafts: all.filter(\.isDraft).map(\.id), count: max(1, real.count), from: from)
     }
 }
 

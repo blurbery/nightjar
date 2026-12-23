@@ -4,28 +4,37 @@ Opal Mail connects directly from your device to Google. There is no Opal Mail ba
 
 ## Google permissions (OAuth scopes)
 
-When you sign in, Opal Mail requests two Google scopes:
+An ordinary sign-in requests two Google scopes:
 
-1. **`https://www.googleapis.com/auth/gmail.modify`** (required): lets the app read, send, search and organise your email (archive, move to Bin, restore, report spam, mark read or unread, star, label and move between categories). Opal Mail does not request `https://mail.google.com/` (full access), so it cannot permanently delete messages or empty Bin and Spam. If you do not tick this permission during sign-in, Opal Mail refuses the sign-in.
+1. **`https://www.googleapis.com/auth/gmail.modify`** (required): lets the app read, send, search and organise your email (archive, move to Bin, restore, report spam, mark read or unread, star, label, move between categories, and make or rename labels). Opal Mail does not request `https://mail.google.com/` (full access), so it cannot permanently delete messages or empty Bin and Spam. If you do not tick this permission during sign-in, Opal Mail refuses the sign-in.
 2. **`https://www.googleapis.com/auth/userinfo.profile`** (optional): used only to look up your Google profile photo URL. If you do not grant it, the app works normally and shows your initial or a person icon instead.
+
+A third is requested only if you use sender rules:
+
+3. **`https://www.googleapis.com/auth/gmail.settings.basic`** (optional): lets the app list, create and delete Gmail filters, which is how **Always send to…** works when Opal Mail is closed. Google's wording covers more, because it has no narrower permission for filters: "See, edit, create, or change your email settings and filters in Gmail". Opal Mail uses it only for filters.
+   - It is requested the first time you tap **Always send to…** or open **Settings > Sender rules**, after Opal Mail explains why. Google can't add a permission to an existing sign-in from an app, so you sign in again to the same account.
+   - If you say no, nothing else changes and you stay signed in.
+   - If you say yes, later sign-ins to that account request it too. Signing out or changing account forgets that.
+   - Opal Mail changes or deletes a filter only if all it does is send one exact address to one category or label. Your other filters are never touched.
 
 ## Where data goes
 
 - **Google endpoints only**:
   - `accounts.google.com` and `oauth2.googleapis.com` for OAuth 2.0 PKCE sign-in, token refresh and sign-out token revocation.
-  - `gmail.googleapis.com` for all mailbox, message, label and send operations.
+  - `gmail.googleapis.com` for all mailbox, message, label, filter and send operations.
   - `openidconnect.googleapis.com` to fetch your profile photo URL, and `*.googleusercontent.com` over HTTPS (without your OAuth bearer token) to download the photo image. Redirects to other hosts are refused, and neither request is made if you didn't allow the permission.
+- **Sender profiles**: opening one asks Gmail for recent emails from that address, and nothing else. There is no contact lookup and no outside photo service. The list lives in memory until you close it.
 - **No intermediary servers**: credentials, tokens and message contents never pass through any server operated by Opal Mail.
 - **External content you choose to open**: if you tap **Load images** in an HTML email, or set **Load images** to **Always** in Settings, WebKit fetches HTTPS images from the hosts referenced in that message. If you tap a link in an email, iOS opens it outside the app.
 
 ## What is stored on your device
 
 - **Sign-in, in the Keychain**: your Google refresh token and Gmail address are stored in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. That protection keeps the sign-in encrypted on this device and prevents it from being synced to iCloud or restored to another device.
-- **Settings, in the app's preferences**: your choices in Settings are saved with `UserDefaults`, in the app's own storage. They hold nothing from your emails. The one personal thing there is your **Signature**, if you write one. It is saved as plain text, not in the Keychain, and like other app preferences it can be part of your device's backups. It is removed when you sign out or sign in to a different account. Your other choices stay. Sample mail has settings of its own that are never saved, so it can't show your signature.
+- **Settings, in the app's preferences**: your choices in Settings are saved with `UserDefaults`, in the app's own storage. One more, saved by the app, says whether you allowed sender rules. They hold nothing from your emails. The one personal thing there is your **Signature**, if you write one. It is saved as plain text, not in the Keychain, and like other app preferences it can be part of your device's backups. It is removed when you sign out or sign in to a different account. Your other choices stay. Sample mail has settings of its own that are never saved, so it can't show your signature.
 - **Files you open or save**: see [Attachments you receive](#attachments-you-receive). This is the only part of an email that is ever written to disk.
 - **In memory only**: thread lists, message bodies, search results, unread counts, your profile photo and pending offline edits live in memory and are cleared when the app closes or you sign out. The app's network connection keeps no copies on disk.
 - **Web view isolation**: HTML emails use `WKWebsiteDataStore.nonPersistent()`, which writes nothing to disk and is separate for each email, so nothing one email's images leave behind can be read by another.
-- **Signing out**: confirming **Sign out** clears the active store, cancels running requests, removes your signature and any temporary files, and deletes the Keychain entry (so sign-out works even when offline), then sends a revocation request to `oauth2.googleapis.com/revoke`.
+- **Signing out**: confirming **Sign out** clears the active store, cancels running requests, removes your signature and any temporary files, forgets that sender rules were allowed, and deletes the Keychain entry (so sign-out works even when offline), then sends a revocation request to `oauth2.googleapis.com/revoke`.
 
 ## Attachments you receive
 

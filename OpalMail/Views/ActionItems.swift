@@ -29,25 +29,32 @@ struct ActionItems: ToolbarContent {
             Menu("More", systemImage: "ellipsis") {
                 if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
                 if !isSelection { Button("Forward", systemImage: "arrowshape.turn.up.right") { forward?() }.disabled(forward == nil) }
-                let hasReceived = store.hasReceived(targets)
-                if hasReceived {
-                    Menu("Move to", systemImage: "folder") {
+                if targets.count == 1, let from = targets[0].from { Button("View sender", systemImage: "person.crop.circle") { store.showSender(from) } }
+                let sorting = store.sorting(targets, in: box)
+                Menu("Move to", systemImage: "folder") {
+                    if sorting.contains(.category) {
                         ForEach(Mailbox.movable, id: \.self) { box in Button(box.title, systemImage: box.symbol) { withAnimation(.snappy) { store.move(targets, to: box) } } }
+                        Divider()
                     }
+                    ForEach(store.labels) { label in Button(label.name) { move(to: label) } }
+                    Button("New label…", systemImage: "plus") { store.naming = LabelNaming { move(to: $0) } }
                 }
-                if !store.labels.isEmpty {
-                    Menu("Label as", systemImage: "tag") {
-                        ForEach(store.labels) { label in Button(label.name) { store.addLabel(label, to: targets) } }
+                Menu("Label as", systemImage: "tag") {
+                    ForEach(store.labels) { label in
+                        Toggle(label.name, isOn: Binding { store.allHave(label, targets) } set: { _ in withAnimation(.snappy) { store.toggleLabel(label, on: targets) } })
                     }
+                    Button("New label…", systemImage: "plus") { store.naming = LabelNaming { store.addLabel($0, to: targets) } }
                 }
-                if hasReceived {
+                if sorting.contains(.importance) {
                     let important = targets.contains(where: \.isImportant)
                     Button(important ? "Mark not important" : "Mark important", systemImage: "chevron.right.2") { store.setImportant(!important, targets) }
                 }
-                if hasReceived, box != .spam, box != .bin { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
+                if sorting.contains(.spam) { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
             }
         }
     }
+
+    private func move(to label: UserLabel) { withAnimation(.snappy) { store.move(targets, to: label, from: box) } }
 
     private var readButton: some View {
         let unread = targets.contains(where: \.isUnread)

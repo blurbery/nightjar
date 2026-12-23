@@ -4,12 +4,16 @@ struct SettingsView: View {
     let store: MailStore
     let session: Session
     @State private var asksToSignOut = false
+    @State private var path: [Page] = []
+    @State private var questions = RuleQuestions()
     @FocusState private var isWritingSignature: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
+    private enum Page: Hashable { case labels, rules, rule(SenderRule) }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 Group {
                     // Beside a dock there is no bar to hold the title.
@@ -20,6 +24,10 @@ struct SettingsView: View {
                         if session.isSample { signOut() } else { asksToSignOut = true }
                     }
                     ListSettings(settings: store.settings)
+                    SettingsSection {
+                        pageButton("Labels") { path = [.labels] }
+                        pageButton("Sender rules") { questions.whenAllowed(store) { path = [.rules] } }.disabled(session.isSigningIn)
+                    }
                     ReadingSettings(settings: store.settings)
                     WritingSettings(settings: store.settings, isFocused: $isWritingSignature)
                     AboutSettings()
@@ -32,9 +40,31 @@ struct SettingsView: View {
             .navigationTitle(dockEdge == nil ? "Settings" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .labels: LabelSettings(store: store)
+                case .rules: RuleSettings(store: store, questions: questions) { path.append(.rule($0)) }
+                case .rule(let rule): DestinationPage(store: store, questions: questions, contact: MailContact(name: rule.address, address: rule.address), purpose: .rule(rule)) { path = [.rules] }
+                }
+            }
         }
+        .overlay(alignment: .bottom) { ToastView(store: store).padding(.bottom, 12) }
+        .modifier(LabelNamingCard(store: store))
+        .modifier(RulePrompts(store: store, session: session, questions: questions))
         .prompt(signingOut, isPresented: $asksToSignOut)
         .presentationBackground(Color.opalSheet)
+    }
+
+    /// Looks like any row that leads to another page, but can ask something first.
+    private func pageButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).foregroundStyle(Color.primary)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
     }
 
     private var signingOut: Prompt {
@@ -47,6 +77,27 @@ struct SettingsView: View {
 
     /// The whole mailbox goes, and Settings with it.
     private func signOut() { Task { await session.signOut() } }
+}
+
+/// A page further into Settings, laid out like the first.
+struct SettingsPage<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+
+    var body: some View {
+        Form {
+            Group {
+                if dockEdge != nil { Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader).listRowInsets(.init()).listRowBackground(Color.clear) }
+                content
+            }
+            .listRowBackground(Color.opalCard)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.opalSheet)
+        .navigationTitle(dockEdge == nil ? title : "")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }
 
 private struct SettingsSection<Content: View>: View {

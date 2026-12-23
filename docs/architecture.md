@@ -19,9 +19,9 @@ flowchart LR
 ```
 
 - **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore` and `AppSettings`.
-- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`, `HTMLText`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf`, `AppSettings` and `MailStore`.
+- **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `UserLabel`, `SenderRule`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`, `HTMLText`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf`, `AppSettings` and `MailStore`.
 - **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache), `Download` (files) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
-- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `ComposeView`, `SettingsView`, `HTMLMessage` and `Style`.
+- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `LabelViews`, `SenderView`, `RuleViews`, `ComposeView`, `SettingsView`, `HTMLMessage` and `Style`.
 
 ## MailStore
 
@@ -38,7 +38,7 @@ flowchart LR
 
 - Every label change is reduced per message via `LabelEdit.edits(for:_:)` to only the labels that actually change (`effective(on:)`).
 - While an operation is still in `operations`, tapping **Undo** marks it `isCancelled = true` and rebuilds immediately. When the runner finishes or exits that operation, any chunks already sent (or left uncertain) are reversed by inserting an `.undo` operation at the front of the queue (`first: true`) so newer user actions queued behind it still win.
-- For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses.
+- For completed operations, `applied` stores the exact `LabelEdit` list (keeping the most recent 200 operation IDs) and **Undo** enqueues their inverses. `inverse(of:doneBy:)` leaves out any label that something later asked about on the same message (`asked`), so undoing an older change can't reverse a newer one.
 - **Mark all as read**, after **Select all** in a list with more to load, uses the time **Select all** was tapped (`selectedAllAt`, then `pressed`) and fetches matching unread IDs with Gmail's `before:<unix_seconds>` filter before mutating, so mail arriving after that stays unread and partial progress can still be undone.
 
 ### Serial queue, retries and uncertainty
@@ -48,7 +48,7 @@ flowchart LR
 - Sending (`messages/send`) sets `isRepeatable = false`: once the request might have left the device, it never retries and throws `MailError.maybeSent` so an email is never sent twice. A 401 or a rate limit is still retried, because Gmail refused those before sending anything.
 - If a label change still fails with a transient error (offline, lost answer, expired sign-in), `MailStore` stops the runner, updates `waitingChanges` and schedules a retry every 15 seconds (and also resumes on refresh or foreground check).
 - When a request fails with `mayHaveWorked` (5xx or `.noAnswer`), the exact chunk and computed `edits` are saved in `operation.uncertain`. On retry or undo, the store uses those saved edits even if a reload already reflects the change on Gmail's side.
-- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it, offers no **Undo**, and the list is loaded again to show what really happened.
+- If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it and offers **Undo** for it all the same, which does no harm if it never happened, and the list is loaded again to show what really happened.
 - A clear client refusal (4xx other than 403/429, or `.badResponse`) or 4 consecutive server errors drops that single operation and reports the error so one bad change cannot block the queue forever.
 
 ### Moved mail and saved views
@@ -58,12 +58,20 @@ flowchart LR
 - Threads older than everything loaded wait for their own page. If a newer list from Gmail lacks a thread it should have, `forgetMovedElsewhere(asOf:page:)` drops it, because it was moved somewhere else since, and clears it from the other saved views. Search and **Snoozed** rely on Gmail alone.
 - **Restore** changes each received message in one request, so a lost connection can't take it out of **Bin** without putting it in the inbox.
 
+### Labels
+
+- `Mailbox.label(id:)` holds only the ID. Views, saved lists, totals, scroll positions and queued changes are all keyed by `Mailbox`, so a rename can't lose any of them. The name lives only in `labels`, and `title(of:)` looks it up, which is also what makes every view update.
+- `UserLabel.name(from:among:)` ([UserLabel.swift](../OpalMail/Model/UserLabel.swift)) checks a typed name before Gmail is asked. `GmailService` turns 409, 400 and 404 into a `LabelProblem`.
+- Gmail nests labels by name alone, so `renamed(to:among:)` lists every label to change. The one you renamed goes last: if something fails on the way it still has its old name, and renaming it again finishes the rest.
+- After a lost answer, `found(after:where:)` asks for the labels again to see whether the change went through. `labelChanges` spots a list of labels that was asked for before a change, and asks again.
+- `move(_:to:from:)` for a label is an ordinary change in the queue, so **Undo** and retries work as for any other. `naming` holds the open card on the store, so folding keeps it. `LabelNamingCard` shows it, once on the main screen and once in each sheet that can start it.
+
 ## Reading and fetching ahead
 
 - `Reading` lives on `MailStore` (cached in `readings`, up to 40 conversations) rather than inside SwiftUI view state, so folding or unfolding an iPhone Duo preserves expanded messages, loaded bodies and measured web view heights.
 - **Progressive first page**: `GmailService.page` fetches thread summaries 6 at a time and calls `soFar` with the contiguous prefix ready from the top down so early rows appear without jumping. `SummaryCache` (up to 1,000 threads, keyed by Gmail's `historyId`) skips re-fetching summaries for unchanged conversations.
 - **Prefetching**: once scrolling settles (`ThreadListView` waits 300 ms, `MailStore.prefetch` waits 250 ms), up to 8 visible conversations are fetched 3 at a time. Opening a conversation also prefetches its neighbours (`+1`, `-1`, `+2`). It fetches at most 60 conversations a minute, to leave room in Gmail's limits for what you ask for. Prefetching never marks messages read and pauses while changes are waiting or sign-in is needed.
-- **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection, the composer or Settings, and only if **Mark as read when opened** is on. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
+- **Long bodies and read state**: Gmail stores very large message parts as separate attachment IDs (`unfinished`). `finishBodies(in:)` fetches them lazily only when a message is expanded, newest first. `markShownAsRead()` marks a message read only when it is in `markWhenSeen`, expanded on screen, fully loaded (`unfinished == nil`) and not hidden behind multi-selection, the composer, Settings or a sender's profile, and only if **Mark as read when opened** is on. `presented` records which messages have been on screen, as opposed to only fetched ahead, `keptUnread` those you marked unread on this visit, and `isInFront` whether the app is on screen.
 - **Polling**: while `scenePhase == .active`, `MailboxView` runs `store.watchForMail()` every 20 seconds as a quiet refresh (`isQuietLoad = true`, suppressing transient error toasts) and refreshes when returning to the foreground.
 
 ## Attachments
@@ -74,6 +82,28 @@ flowchart LR
 - `ReceivedFiles` ([ReceivedFiles.swift](../OpalMail/Model/ReceivedFiles.swift)) belongs to `MailStore`, so folding doesn't interrupt it. It runs one request at a time, and `cancel()` is called when the email is left or something else covers it.
 - `FileShelf` ([FileShelf.swift](../OpalMail/Model/FileShelf.swift)) is the only code that writes received files to disk. Each request has its own folder inside one that is cleared at launch, at sign-out and whenever a file is finished with.
 - `FilePresenter` ([FilePresenter.swift](../OpalMail/Views/FilePresenter.swift)) shows Quick Look, the export picker or the share sheet from outside the layouts, and reports when each has really gone.
+
+## Sender profiles
+
+- `showSender(_:)` puts a `SenderProfile` on `MailStore.sender`, which presents the sheet above the layouts, so folding keeps it. It is fetched only then.
+- `recentEmails(from:)` searches with the address in quotes, then checks each email's `From`, because Gmail's search also finds addresses that only look alike. Each result carries its whole conversation.
+- The results go through `entries(_:asOf:)` like a list, so your own changes are laid over them and **Undo** knows their labels.
+- `open(_:in:)` opens a result as part of **All mail**. Judged by the list on screen, it would close as soon as it was marked read.
+- `composeToSender()` keeps the new draft in `nextDraft` until `leftSender()`, because one sheet can't replace another that is still closing.
+
+### Moving a sender's emails
+
+- `moveAll(from:to:)` queues a `.moveSender` operation with no steps. Like **Mark all as read**, it finds its messages when its turn comes, so it can wait offline and follows the changes before it.
+- `messages(from:before:inInbox:knowing:)` lists the message IDs, then asks for each one's `From` and labels in one request. Gmail's search is loose, so every one is checked, and what it had comes from a single moment. `findMoves` puts that in `confirmedLabels`. From there the usual queue works out what each message really needs, and **Undo** reverses exactly that.
+- `Mailbox.move` is the change: a label adds itself and removes `INBOX`. A category replaces the other categories, and only for mail in the inbox.
+
+### Sender rules
+
+- A rule is a Gmail filter. `SenderRule(filter:)` ([SenderRule.swift](../OpalMail/Model/SenderRule.swift)) reads one only if its sole criterion is one exact `from`, and all it does is add one label or category, with or without skipping the inbox. Anything else returns nil, so the app can't list, change or delete it.
+- Rules don't go through the queue. `inTurn` does one thing at a time, and `changeRules` asks Gmail for the current rules each time. Gmail can't edit a filter, so the new one is created before the old one is deleted. If creating fails, the old one is still there. Only the rule that was chosen is replaced or removed. If it isn't in Gmail as it was shown, or there is one that wasn't shown, `ruleChanged` stops it. `RuleChange.after` lets **Undo** see that nothing has changed since.
+- Creating isn't safe to repeat. After a lost answer, `GmailService.createRule` looks for the new one in Gmail's list a few times, and never asks for it again. If it isn't there, it says so with `ruleUncertain`.
+- `ruleChanges` links a move to the rule set with it, so one **Undo** reverses both. If the rule was changed again since, it stays.
+- `asksBeforeRules` is true for Gmail and false for sample mail. `canSetRules` combines it with `AppSettings.allowsRules`, and `RuleQuestions.whenAllowed` asks before carrying on.
 
 ## Writing
 
@@ -88,7 +118,7 @@ flowchart LR
 - `IncomingFiles` fetches a forward's files one at a time while the write page is open. It checks each size before downloading, and keeps the ones that failed until you try again or leave them out.
 - Saved drafts use Gmail's drafts API. A new draft is sent only once, because trying twice could leave two. Gmail gives a draft a new message each time it is saved, so `savedMessageID` is checked before every replacement (including each retry) and before sending. A different one throws `draftChanged`, and the write page offers to carry on as a separate email. `deleteDraft(messageID:)` deletes only a draft that still holds that message. `draft(messageID:)` opens a draft only if every piece of it arrived.
 - A conversation's drafts are in `MailThread.drafts`, not `messages`, because Gmail refuses label changes on them.
-- `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page.
+- `Prompt` ([Prompt.swift](../OpalMail/Views/Prompt.swift)) replaces system alerts, which are centred beside the closed Duo's dock and not on the page. With a `Field` it also takes a line of text. Then it stays clear of the keyboard, and stays open until `submit` returns nil.
 
 - `Draft.signed(_:)` puts the signature in a new email. Only `MailStore.compose()`, `reply(to:all:)` and `forward(_:)` call it, so a draft opened again is never signed. `isSigned` puts the cursor above it, and `hasChanges(since:)` decides whether closing has to ask.
 
@@ -99,7 +129,7 @@ flowchart LR
 - The store applies the settings that change what happens: `markShownAsRead()` checks `marksReadWhenOpened`, `change(…)` checks `afterMoving` before opening the next email, and `loadsImagesUnasked(in:)` looks at the message's own labels as well as the list it was opened from. `leftSwipe(in:)` and `rightSwipe(in:)` give a row's swipe buttons, first the one a full swipe runs.
 - `isShowingSettings` is on `MailStore`, not in a view, because folding replaces the layout. Nothing is marked read behind Settings.
 - `WindowAppearance` ([SettingsView.swift](../OpalMail/Views/SettingsView.swift)) sets `overrideUserInterfaceStyle` on the window, which also covers sheets, web views and Apple's own screens.
-- `Session` calls `forgetSignature()` on signing out and on opening a different account.
+- `Session` calls `forgetAccount()` on signing out and on opening a different account. It clears the signature and `allowsRules`.
 
 ## HTML safety and rendering
 
@@ -114,6 +144,8 @@ Emails follow a two-path renderer:
 
 - `SignInRequest` ([GoogleAuth.swift](../OpalMail/Gmail/GoogleAuth.swift)) builds an OAuth 2.0 Authorization Code URL with PKCE (SHA-256 `code_challenge`) and random `state`, using the reversed client ID as a custom redirect scheme with `ASWebAuthenticationSession` (`WebAuthenticationSession`).
 - `Session.finish` ([OpalMailApp.swift](../OpalMail/App/OpalMailApp.swift)) validates the new token and fetches the account's Gmail address using an isolated `GoogleAuth.candidate` before touching the Keychain or replacing the active `MailStore`. If the user re-authenticated the same account, `store.signedInAgain(using:)` keeps the current navigation and draft; if it is a different account, the old store is stopped and replaced. A monotonic `attempt` counter ensures signing out during sign-in always wins.
+- `Session.allowRules(using:)` signs in to the same account again with `gmail.settings.basic` added, because Google doesn't support adding a scope from an installed app. `finish` sets `allowsRules` from what Google says was granted. `keepsRules` makes later sign-ins to that account ask for it again, and only those.
+- A filter request without the permission throws `rulesNotAllowed`, not `missingPermission`, so it never leads to **Sign in again**.
 - `GoogleAuth` is an `actor` that coalesces concurrent refreshes into a single `refreshing` task, refreshes tokens when fewer than 60 seconds remain, persists `SavedSignIn` (`refreshToken` and `address`) in Keychain under service `io.github.blurbery.opalmail.google` with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, and on sign-out deletes the Keychain item before revoking the refresh token with Google.
 
 ## Colours

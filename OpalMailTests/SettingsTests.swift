@@ -29,7 +29,7 @@ struct SettingsTests {
         #expect(settings.appearance == .device && settings.previewLines == 1)
         #expect(settings.swipeLeft == .archive && settings.swipeRight == .read)
         #expect(settings.images == .ask && settings.marksReadWhenOpened && settings.afterMoving == .next)
-        #expect(!settings.usesSignature && settings.signature.isEmpty && settings.signatureToAdd == nil)
+        #expect(!settings.allowsRules && !settings.usesSignature && settings.signature.isEmpty && settings.signatureToAdd == nil)
     }
 
     // MARK: Saving
@@ -51,14 +51,15 @@ struct SettingsTests {
             settings.afterMoving = .list
             settings.usesSignature = true
             settings.signature = "Me"
+            settings.allowsRules = true
             let again = AppSettings(defaults: defaults)
             #expect(again.appearance == .dark && again.previewLines == 0 && again.swipeLeft == .nothing && again.swipeRight == .star)
-            #expect(again.images == .always && !again.marksReadWhenOpened && again.afterMoving == .list && again.signatureToAdd == "Me")
+            #expect(again.images == .always && !again.marksReadWhenOpened && again.afterMoving == .list && again.signatureToAdd == "Me" && again.allowsRules)
         }
     }
 
     @Test func valuesItDoesNotKnowCountAsTheUsualOnes() throws {
-        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "afterMoving", "usesSignature", "signature"].map { "settings." + $0 }
+        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "afterMoving", "usesSignature", "signature", "allowsRules"].map { "settings." + $0 }
         for bad in ["purple", 7, -1, Data([1]), ["x"]] as [Any] {
             try withDefaults { defaults in
                 // Any words at all are a good signature.
@@ -298,12 +299,13 @@ struct SettingsTests {
         settings.usesSignature = true
         settings.signature = "Me"
         settings.appearance = .dark
+        settings.allowsRules = true
         store.isShowingSettings = true
         await session.signOut()
         #expect(session.store == nil && !store.isShowingSettings)
         #expect(defaults.object(forKey: "settings.signature") == nil)
         let again = AppSettings(defaults: defaults)
-        #expect(again.signatureToAdd == nil && !again.usesSignature && again.appearance == .dark)
+        #expect(again.signatureToAdd == nil && !again.usesSignature && !again.allowsRules && again.appearance == .dark)
     }
 
     /// Settings can come back from a backup without the sign-in they belong to.

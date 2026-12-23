@@ -40,7 +40,7 @@ struct ThreadView: View {
                             .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     ForEach(messages.dropFirst(hidden)) { message in
-                        MessageView(store: store, message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies) { store.toggleExpanded(message) }
+                        MessageView(store: store, message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies, showSender: { store.showSender(message.from) }) { store.toggleExpanded(message) }
                         if message.id != messages.last?.id { Divider() }
                     }
                     if reading.isOutdated {
@@ -97,6 +97,7 @@ private struct MessageView: View {
     let reading: Reading
     let loadsUnasked: Bool
     let retry: () -> Void
+    let showSender: () -> Void
     let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     /// On two lines when it is long or the text is large, to leave room for who sent it.
@@ -111,20 +112,12 @@ private struct MessageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Button(action: toggle) {
-                HStack(spacing: 11) {
-                    Avatar(name: message.from.name)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(message.from.name).fontWeight(.semibold).lineLimit(1)
-                        Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(Color.opalGrey).lineLimit(1)
-                    }
-                    Spacer(minLength: 6)
-                    Text(date).font(.footnote).foregroundStyle(Color.opalGrey).multilineTextAlignment(.trailing).lineLimit(2).layoutPriority(1)
-                }
-                .contentShape(.rect)
+            HStack(spacing: 11) {
+                senderCircle
+                Button(action: toggle) { summary }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isExpanded ? "Collapses this message" : "Expands this message")
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(isExpanded ? "Collapses this message" : "Expands this message")
             if isExpanded {
                 if message.unfinished != nil {
                     if let error = reading.failedBodies[message.id] {
@@ -146,5 +139,25 @@ private struct MessageView: View {
                 if !message.attachments.isEmpty { AttachmentList(store: store, message: message) }
             }
         }
+    }
+    /// Opens the sender's profile. The rest of the line opens and closes the email.
+    @ViewBuilder private var senderCircle: some View {
+        if MailContact.isAddress(message.from.address) {
+            Button(action: showSender) { Avatar(name: message.from.name).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(.plain).accessibilityLabel("Profile of \(message.from.name)").padding(-3)
+        } else { Avatar(name: message.from.name) }
+    }
+
+    private var summary: some View {
+        HStack(spacing: 11) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message.from.name).fontWeight(.semibold).lineLimit(1)
+                Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(Color.opalGrey).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Text(date).font(.footnote).foregroundStyle(Color.opalGrey).multilineTextAlignment(.trailing).lineLimit(2).layoutPriority(1)
+        }
+        .frame(minHeight: 38)
+        .contentShape(.rect)
     }
 }

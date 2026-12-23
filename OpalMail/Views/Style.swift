@@ -77,6 +77,7 @@ extension ShapeStyle where Self == LinearGradient {
 struct Avatar: View {
     let name: String
     var isChecked = false
+    var size: CGFloat = 38
     private static let colors: [Color] = [.purple, .teal, .red, .blue, .brown, .pink, .indigo, .gray]
 
     var body: some View {
@@ -84,8 +85,9 @@ struct Avatar: View {
             Circle().fill(isChecked ? AnyShapeStyle(.opal) : AnyShapeStyle(color.gradient))
             if isChecked { Image(systemName: "checkmark").fontWeight(.bold) } else { Text(initial).fontWeight(.semibold) }
         }
+        .font(size > 38 ? .title.weight(.semibold) : nil)
         .foregroundStyle(.white)
-        .frame(width: 38, height: 38)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 

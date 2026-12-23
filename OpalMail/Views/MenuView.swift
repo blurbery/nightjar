@@ -24,10 +24,13 @@ struct MenuView: View {
                 rows(Mailbox.main)
                 heading("Folders")
                 rows(Mailbox.folders)
-                if !store.labels.isEmpty {
+                HStack(alignment: .bottom) {
                     heading("Labels")
-                    rows(store.labels.map(Mailbox.label))
+                    Spacer()
+                    // As tall as a finger needs, without pushing the heading away from its labels.
+                    NewLabelButton(store: store).padding(.vertical, -10)
                 }
+                rows(store.labels.map { .label(id: $0.id) })
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 18)
@@ -40,10 +43,11 @@ struct MenuView: View {
 
     private func rows(_ boxes: [Mailbox]) -> some View {
         ForEach(boxes, id: \.self) { box in
-            MenuRow(title: box.title, symbol: box.symbol, count: store.counts[box].flatMap { $0.value > 0 ? $0.text : nil }, isCurrent: store.mailbox == box) {
+            MenuRow(title: store.title(of: box), symbol: box.symbol, count: store.counts[box].flatMap { $0.value > 0 ? $0.text : nil }, isCurrent: store.mailbox == box) {
                 store.show(box)
                 onPick()
             }
+            .modifier(LabelMenu(store: store, box: box))
         }
     }
 }
@@ -87,17 +91,28 @@ struct SidebarView: View {
     var body: some View {
         List(selection: Binding<Mailbox?> { store.mailbox } set: { if let box = $0, box != store.mailbox { store.show(box) } }) {
             Section {
-                HStack(spacing: 10) {
-                    ProfilePhoto(photo: store.photo, address: store.address)
-                    Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    SettingsButton { store.isShowingSettings = true }
+                // The whole row opens Settings, because there isn't room here for a button of its own.
+                Button { store.isShowingSettings = true } label: {
+                    HStack(spacing: 8) {
+                        ProfilePhoto(photo: store.photo, address: store.address)
+                        Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Image(systemName: "gearshape").foregroundStyle(.tint)
+                    }
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain).accessibilityLabel("Settings, \(store.address)")
                 .selectionDisabled()
                 rows(Mailbox.main)
             }
             Section("Folders") { rows(Mailbox.folders) }
-            if !store.labels.isEmpty { Section("Labels") { rows(store.labels.map(Mailbox.label)) } }
+            Section { rows(store.labels.map { .label(id: $0.id) }) } header: {
+                HStack {
+                    Text("Labels")
+                    Spacer()
+                    NewLabelButton(store: store).padding(.vertical, -10)
+                }
+            }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
@@ -107,6 +122,6 @@ struct SidebarView: View {
     }
 
     private func rows(_ boxes: [Mailbox]) -> some View {
-        ForEach(boxes, id: \.self) { box in Label(box.title, systemImage: box.symbol).badge(store.counts[box].flatMap { $0.value > 0 ? Text($0.text) : nil }) }
+        ForEach(boxes, id: \.self) { box in Label(store.title(of: box), systemImage: box.symbol).badge(store.counts[box].flatMap { $0.value > 0 ? Text($0.text) : nil }).modifier(LabelMenu(store: store, box: box)) }
     }
 }
