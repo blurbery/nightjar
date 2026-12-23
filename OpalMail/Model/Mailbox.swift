@@ -7,6 +7,8 @@ enum Mailbox: Hashable, Sendable {
     case label(id: String)
 
     static let main: [Mailbox] = [.primary, .social, .promotions, .updates, .starred, .important]
+    /// How the menu sets them apart: tabs, marks, what you write, and everything else.
+    static let groups: [[Mailbox]] = [[.primary, .social, .promotions, .updates], [.starred, .important, .snoozed], [.sent, .drafts], [.inbox, .allMail, .forums], [.spam, .bin]]
     static let folders: [Mailbox] = [.sent, .drafts, .spam, .bin, .allMail, .inbox, .snoozed, .forums]
     static let movable: [Mailbox] = [.primary, .social, .promotions, .updates, .forums]
 

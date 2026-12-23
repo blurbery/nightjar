@@ -76,7 +76,7 @@ private struct CompactLayout: View {
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
-        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, onPick: close) } }
+        .overlay { MenuDrawer(store: store, session: session, isOpen: showsMenu, close: close) }
     }
 
     private func close() { withAnimation(.snappy) { showsMenu = false } }
@@ -86,33 +86,70 @@ private struct CompactLayout: View {
     }
 }
 
-/// Open Duo and iPad: Apple's own sidebar, then the list and message side by side.
-/// Two columns, not three, because the system lays a third over the list at the Duo's width.
+/// Open Duo and iPad: the menu, then the list and message side by side. The menu slides in and out in one piece. If there is
+/// room it moves the list along. If there isn't, such as on a Duo held upright, it comes over the list.
 private struct WideLayout: View {
     let store: MailStore
     let session: Session
-    @State private var columns = NavigationSplitViewVisibility.all
+    /// One movement for the menu and the page beside it. It starts as gently as it stops, and never bounces.
+    private static let glide = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
+    @State private var showsMenu = true
+    @State private var showsMenuOver = false
+    /// Whether the menu has stopped moving.
+    @State private var isSettled = true
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(store: store).navigationSplitViewColumnWidth(216)
-        } detail: {
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    NavigationStack { ThreadListView(store: store, session: session, isWide: true) {} }.frame(width: listWidth(proxy))
-                    Divider().ignoresSafeArea()
-                    NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+        GeometryReader { screen in
+            // The largest text needs more room than there is beside a list.
+            let hasRoom = screen.size.width >= 820 && !textSize.isAccessibilitySize, shows = hasRoom ? showsMenu : showsMenuOver, width: CGFloat = hasRoom ? 230 : 300
+            ZStack(alignment: .topLeading) {
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true, showsMenu: hasRoom && shows, titleRoom: max(listWidth(proxy) - 104, 0)) { show(!shows, hasRoom) } }.frame(width: listWidth(proxy))
+                        Divider().ignoresSafeArea()
+                        NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+                    }
                 }
+                .padding(.leading, hasRoom && shows ? width + MenuPanel.gap * 2 : 0)
+                .accessibilityHidden(!hasRoom && shows)
+                if !hasRoom, shows { Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { show(false, hasRoom) }.transition(.opacity).accessibilityHidden(true) }
+                // Always there, so it only has to slide. Making it each time is what would make it stutter.
+                MenuView(store: store, session: session, place: .wide(isTight: hasRoom)) { show(false, hasRoom) } done: { if !hasRoom { show(false, hasRoom) } }
+                    .padding(.top, topRoom(screen.safeAreaInsets.top))
+                    .modifier(MenuPanel())
+                    // On a tall screen it is no longer than it would be on a wide one.
+                    .frame(width: width).frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
+                    .padding(MenuPanel.gap)
+                    .ignoresSafeArea(edges: [.vertical, .leading])
+                    .offset(x: shows ? 0 : -width - 60)
+                    .allowsHitTesting(shows).accessibilityHidden(!shows)
+                    // Out of a keyboard's reach too, once it has gone. Any sooner would show it fading as it leaves.
+                    .disabled(!shows && isSettled)
+                    .accessibilityAddTraits(!hasRoom && shows ? .isModal : [])
+                    .accessibilityAction(.escape) { if !hasRoom { show(false, hasRoom) } }
+                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { show(false, hasRoom) } })
             }
+            .task(id: shows) {
+                isSettled = false
+                try? await Task.sleep(for: .seconds(0.5))
+                if !Task.isCancelled { isSettled = true }
+            }
+            // Turned, so it has a place of its own again.
+            .onChange(of: hasRoom) { showsMenuOver = false }
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(Color.opalBase)
         .onAppear { store.isBesideList = true }
     }
 
+    private func show(_ shows: Bool, _ hasRoom: Bool) { withAnimation(Self.glide) { if hasRoom { showsMenu = shows } else { showsMenuOver = shows } } }
+    /// An iPad shows the time at the top. An open Duo leaves far more room there than the menu needs.
+    private func topRoom(_ inset: CGFloat) -> CGFloat { min(max(inset - MenuPanel.gap - 8, 0), 20) }
+
     /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
     private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
-        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 240, fold.midX <= proxy.size.width - 240 {
+        if let fold = proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame, fold.height > fold.width, fold.midX >= 225, fold.midX <= proxy.size.width - 240 {
             return fold.midX
         }
         return min(340, max(260, proxy.size.width * 0.42))
@@ -131,27 +168,73 @@ private struct WideLayout: View {
     }
 }
 
-/// A menu that slides over the screen from the left.
-private struct Drawer<Content: View>: View {
+/// The menu, sliding over the page of a closed Duo or an iPhone.
+private struct MenuDrawer: View {
+    let store: MailStore
+    let session: Session
     let isOpen: Bool
     let close: () -> Void
-    @ViewBuilder let content: Content
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            if isOpen {
-                Color.black.opacity(0.4).ignoresSafeArea().onTapGesture(perform: close).transition(.opacity).accessibilityHidden(true)
-                content
-                    .frame(maxWidth: 318)
-                    .background(Color.opalSide, in: .rect(cornerRadius: 34))
-                    .clipShape(.rect(cornerRadius: 34))
-                    .padding(8)
-                    .transition(.move(edge: .leading))
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityAction(.escape, close)
+        GeometryReader { screen in
+            // A closed Duo's dock stays bright, so the time and buttons are in view, and the menu fills the page beside it.
+            // It can be on either side.
+            let hasDock = dockEdge != nil, dockLeads = dockEdge == .leading, edge = dockLeads ? screen.safeAreaInsets.leading : 0
+            let page = screen.size.width + (dockLeads ? screen.safeAreaInsets.trailing : screen.safeAreaInsets.leading)
+            ZStack(alignment: .topLeading) {
+                if isOpen {
+                    // Tapping anywhere else closes it, the dock included, but only the page is dimmed.
+                    Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
+                    // Beside a dock it is the page's own colour, so no line shows where it ends.
+                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).padding(.leading, edge).allowsHitTesting(false).transition(.opacity)
+                    MenuView(store: store, session: session, place: .cover, close: close, done: close)
+                        .padding(.top, hasDock ? 0 : max(screen.safeAreaInsets.top - MenuPanel.gap - 8, 0))
+                        .modifier(MenuPanel())
+                        .frame(maxWidth: hasDock ? page - MenuPanel.gap : 340, maxHeight: .infinity, alignment: .top)
+                        .padding(MenuPanel.gap).padding(.leading, edge)
+                        .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
+                        .transition(.move(edge: .leading))
+                        .accessibilityAddTraits(.isModal)
+                        .accessibilityAction(.escape, close)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .ignoresSafeArea(edges: [.horizontal, .bottom])
+    }
+}
+
+/// Dark glass at night, pale glass by day. Its corners follow the screen's, but are always round, even beside a closed Duo's
+/// hinge where the screen's are nearly square.
+///
+/// Made from a material and a fill, because Apple's own glass is never as dark as the page at night.
+private struct MenuPanel: ViewModifier {
+    /// Between it and the screen, the same on every side.
+    static let gap: CGFloat = 7
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = ConcentricRectangle(corners: .concentric(minimum: 30), isUniform: false), isDark = scheme == .dark
+        content
+            .clipShape(shape)
+            .background {
+                ZStack {
+                    if isDark { shape.fill(.ultraThinMaterial) } else { shape.fill(.regularMaterial) }
+                    // Enough to read over anything, and still let a little of it through.
+                    shape.fill(Color.opalMenu.opacity(isDark ? 0.8 : 0.72))
+                    if isDark {
+                        // Something for the glass to catch where there is nothing behind it.
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .center))
+                        shape.fill(RadialGradient(colors: [.opalButton.opacity(0.1), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 260))
+                        shape.fill(RadialGradient(colors: [.opalOrange.opacity(0.05), .clear], center: .topTrailing, startRadius: 0, endRadius: 200))
+                    }
+                }
+                .shadow(color: .black.opacity(isDark ? 0.5 : 0.12), radius: isDark ? 24 : 20, y: isDark ? 10 : 8)
+            }
+            .overlay {
+                shape.stroke(LinearGradient(colors: isDark ? [.white.opacity(0.22), .white.opacity(0.07), .white.opacity(0.12)] : [.black.opacity(0.07), .black.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
