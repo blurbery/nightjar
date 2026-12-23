@@ -51,6 +51,13 @@ flowchart LR
 - If one request is refused after an earlier try inside it got no answer, `GmailService` throws `refusedAfterTrying`, so the store stops retrying. If **Undo** was tapped before then, the change is still reversed in case it went through. Otherwise the message says Gmail didn't confirm it and offers **Undo** for it all the same, which does no harm if it never happened, and the list is loaded again to show what really happened.
 - A clear client refusal (4xx other than 403/429, or `.badResponse`) or 4 consecutive server errors drops that single operation and reports the error so one bad change cannot block the queue forever.
 
+### Primary
+
+- Which emails are in **Primary** depends on the tabs someone has in Gmail, so it is asked for with `category:primary` rather than a label. The Gmail API can't say which tabs those are. `foldedCategories()` works it out by looking whether the newest email of each category is in Primary too, each time the account is loaded.
+  A category with no email in the inbox says nothing, so what was known about it stands.
+- `Mailbox.contains(_:folded:)` uses that for your own changes, which show before Gmail confirms them. It is asked only when a change touches one of the view's `decidingLabels`. Otherwise Gmail's own list decides, so reading or starring an email never makes it leave.
+- `category:primary` is a search, and search can be slow to notice a change. For two minutes after you move something in or out of Primary (`searchDelay`), the store goes by its labels instead, for the list and for marking everything read. One that Gmail's list is missing is asked about by itself (`askAboutMissing(from:)`), in case it left again on another device.
+
 ### Moved mail and saved views
 
 - `savedViews` caches up to 8 recent mailboxes in memory so switching back shows the list immediately while refreshing in the background. On refresh, `verified` tracks how many rows from the top Gmail has reconfirmed, and `checkLaterPages()` re-checks previously loaded pages so mail moved elsewhere does not linger below the fold.

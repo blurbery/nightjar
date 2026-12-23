@@ -7,6 +7,7 @@ enum GmailLabel {
     /// The rest of Gmail's own, none of which email can be sent to by a rule.
     static let others: Set = [inbox, unread, starred, important, sent, draft, spam, trash, "CHAT"]
     static let categories = ["CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"]
+    static let otherCategories = Set(categories.dropFirst())
 }
 
 struct UserLabel: Identifiable, Hashable, Sendable {

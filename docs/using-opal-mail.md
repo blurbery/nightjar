@@ -10,6 +10,8 @@ Your mail is grouped into main views, folders and your own Gmail labels.
 - **Folders**: **Sent**, **Drafts**, **Spam**, **Bin**, **All mail**, **Whole inbox**, **Snoozed** and **Forums**. Open them from the menu or sidebar.
 - **Labels**: your own labels appear in alphabetical order below Folders. Tap **New label** (the plus beside **Labels**) to make one. Press and hold a label and tap **Rename label…** to rename it. See [Labels, categories and stars](#labels-categories-and-stars).
 
+**Primary** shows the same emails as in Gmail. If you turned off a tab there, such as **Updates**, Gmail puts those emails in Primary, and so does Opal Mail. **Updates** still shows them by themselves.
+
 The main views show their unread message count (up to `99+`) in the menu, sidebar, category bar and list header; other folders and labels show their unread count once you open them. **Whole inbox** shows all inbox categories together. Tap an email in **Drafts** to carry on writing it.
 
 ## Marks in the list

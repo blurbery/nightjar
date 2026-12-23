@@ -430,13 +430,18 @@ struct MailboxTests {
     }
 
     @Test func unreadFilterForPrimary() {
-        #expect(GmailService.filter(.primary, unread: true).compactMap(\.value) == ["INBOX", "CATEGORY_PERSONAL", "UNREAD"])
+        #expect(GmailService.filter(.primary, unread: true).compactMap(\.value) == ["INBOX", "UNREAD", "category:primary"])
     }
 
     @Test func membership() {
         #expect(!Mailbox.primary.contains(thread(["CATEGORY_PERSONAL"])) && Mailbox.allMail.contains(thread(["CATEGORY_PERSONAL"])))
         #expect(!Mailbox.starred.contains(thread(["STARRED", "TRASH"])))
-        #expect(!Mailbox.primary.contains(thread(["INBOX"], ["CATEGORY_PERSONAL"])))
+        #expect(!Mailbox.primary.contains(thread(["INBOX", "CATEGORY_SOCIAL"], ["CATEGORY_PERSONAL"])))
+        // As Gmail does: email it hasn't sorted, and email whose tab is turned off.
+        #expect(Mailbox.primary.contains(thread(["INBOX"])) && !Mailbox.primary.contains(thread(["INBOX", "CATEGORY_UPDATES"])))
+        #expect(Mailbox.primary.contains(thread(["INBOX", "CATEGORY_UPDATES"]), folded: ["CATEGORY_UPDATES"]) && !Mailbox.primary.contains(thread(["INBOX", "CATEGORY_SOCIAL"]), folded: ["CATEGORY_UPDATES"]))
+        #expect(Mailbox.updates.contains(thread(["INBOX", "CATEGORY_UPDATES"]), folded: ["CATEGORY_UPDATES"]))
+        #expect(Mailbox.inbox.covers(.primary) && Mailbox.inbox.covers(.social) && Mailbox.primary.covers(.primary) && !Mailbox.primary.covers(.social) && !Mailbox.social.covers(.primary))
     }
 
     @Test func editsCoverOnlyWhatReallyChanges() {
