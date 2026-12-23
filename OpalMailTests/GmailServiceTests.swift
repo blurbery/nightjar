@@ -92,19 +92,91 @@ final class MemoryStorage: Sendable {
 
 private let me = SavedSignIn(refreshToken: "saved", address: "me@example.com")
 
+/// A Primary with 200 unread conversations of two emails each. It remembers changes and has a history, as Gmail does.
+final class LivingMailbox: Sendable {
+    struct State {
+        var threads = (0..<200).map { ["m\($0 * 2)", "m\($0 * 2 + 1)"] }, labels: [String: Set<String>] = [:], history: [String] = [], fetched: [String] = []
+        /// Does what it is asked, but never says so.
+        var losesAnswers = false
+        /// Says that nothing has happened, or shows only this many changes.
+        var hidesHistory = false, showsHistory: Int?
+        /// Has had too many requests, answers changes only after a while, or can't answer this at all.
+        var isLimited = false, answersChangesLate = false, broken: String?
+        /// Doesn't remember that far back.
+        var forgot = false
+        /// Answers for this conversation come late, with what was true when it was asked for.
+        var slow: String?
+        func labels(of id: String) -> Set<String> { labels[id] ?? ["INBOX", "UNREAD"] }
+        func thread(of id: String) -> Int { threads.firstIndex { $0.contains(id) } ?? 0 }
+        mutating func change(_ ids: [String], add: [String], remove: [String]) {
+            for id in ids {
+                labels[id] = labels(of: id).subtracting(remove).union(add)
+                for (name, list) in [("labelsAdded", add), ("labelsRemoved", remove)] where !list.isEmpty {
+                    history.append("{\"\(name)\":[{\"message\":{\"id\":\"\(id)\",\"threadId\":\"t\(thread(of: id))\"},\"labelIds\":[\(list.map { "\"\($0)\"" }.joined(separator: ","))]}]}")
+                }
+            }
+        }
+    }
+    private let state = Mutex(State())
+    var fetched: [String] { state.withLock { $0.fetched } }
+    func set(_ work: (inout State) -> Void) { state.withLock { work(&$0) } }
+    func change(_ ids: [String], add: [String] = [], remove: [String] = []) { set { $0.change(ids, add: add, remove: remove) } }
+    func reply(in thread: String) {
+        set {
+            $0.threads[Int(thread.dropFirst())!].append("new")
+            $0.history.append("{\"messagesAdded\":[{\"message\":{\"id\":\"new\",\"threadId\":\"\(thread)\"}}]}")
+        }
+    }
+
+    func answer(_ call: FakeServer.Call) -> FakeServer.Reply {
+        let items = URLComponents(url: call.url, resolvingAgainstBaseURL: false)?.queryItems ?? [], id = call.url.lastPathComponent
+        func number(_ name: String) -> Int { items.first { $0.name == name }?.value.flatMap { Int($0) } ?? 0 }
+        return state.withLock { state in
+            if state.isLimited { return .init(status: 429) }
+            if state.broken == id { return .init(status: 503) }
+            let shown = state.hidesHistory ? 0 : state.showsHistory ?? state.history.count
+            switch id {
+            case "profile": return .init(body: "{\"historyId\":\"\(shown)\"}")
+            case "history":
+                if state.forgot { return .init(status: 404) }
+                let start = number("startHistoryId")
+                return .init(body: "{\"historyId\":\"\(max(shown, start))\",\"history\":[\(state.history[start..<max(shown, start)].joined(separator: ","))]}")
+            case "batchModify":
+                struct Change: Decodable { let ids: [String], addLabelIds: [String], removeLabelIds: [String] }
+                let change = try! JSONDecoder().decode(Change.self, from: Data(call.body.utf8))
+                state.change(change.ids, add: change.addLabelIds, remove: change.removeLabelIds)
+                return state.losesAnswers ? .init(error: .timedOut) : .init(body: "", delay: state.answersChangesLate ? 0.3 : 0)
+            case "messages":
+                let all = state.threads.enumerated().flatMap { place, ids in ids.map { ($0, place) } }, start = number("pageToken"), end = min(start + number("maxResults"), all.count)
+                return .init(body: "{\"messages\":[\(all[start..<end].map { "{\"id\":\"\($0)\",\"threadId\":\"t\($1)\"}" }.joined(separator: ","))]\(end < all.count ? ",\"nextPageToken\":\"\(end)\"" : "")}")
+            case "threads":
+                // Fifty at a time, so this list and the one of emails drift apart. Every ID changes with the conversation in it.
+                let start = number("pageToken"), end = min(start + number("maxResults"), 200)
+                return .init(body: "{\"threads\":[\((start..<end).map { "{\"id\":\"t\($0)\",\"historyId\":\"\(state.threads[$0].map { state.labels(of: $0).sorted().joined() }.joined(separator: "-"))\"}" }.joined(separator: ","))]\(end < 200 ? ",\"nextPageToken\":\"\(end)\"" : "")}")
+            default:
+                state.fetched.append(id)
+                let messages = state.threads[Int(id.dropFirst())!].map { "{\"id\":\"\($0)\",\"labelIds\":[\(state.labels(of: $0).map { "\"\($0)\"" }.joined(separator: ","))]}" }
+                return .init(body: "{\"id\":\"\(id)\",\"messages\":[\(messages.joined(separator: ","))]}", delay: state.slow == id ? 0.3 : 0)
+            }
+        }
+    }
+}
+
 @Suite(.serialized)
 struct GmailServiceTests {
     private let config = GoogleConfig(clientID: "123-abc.apps.googleusercontent.com")!
     static let token = "{\"access_token\":\"fresh\",\"expires_in\":3600}"
     private static let photoToken = "{\"access_token\":\"fresh\",\"expires_in\":3600,\"scope\":\"\(GoogleConfig.scope) \(GoogleConfig.photoScope)\"}"
 
-    func service(token: String = Self.token, pace: GmailService.Pace = .init(10_000, in: .seconds(60)), _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
+    func service(token: String = Self.token, pace: GmailService.Pace = .init(10_000, in: .seconds(60)), budget: GmailService.Budget = .init(window: .zero), _ handler: @escaping @Sendable (FakeServer.Call) -> FakeServer.Reply) -> GmailService {
         let session = FakeServer.session { $0.url.path() == "/token" ? .init(body: token) : handler($0) }
-        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1), pace: pace)
+        return GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1), pace: pace, budget: budget)
     }
     /// Primary's list, the way Gmail gives it: the emails, newest first, and the conversations they are in.
     static func primary(_ call: FakeServer.Call, _ ids: String...) -> FakeServer.Reply? {
         let path = call.url.path()
+        // Nothing ever happens in this account.
+        if path.hasSuffix("/profile") || path.hasSuffix("/history") { return .init(body: "{\"historyId\":\"1\"}") }
         if path.hasSuffix("/threads") { return .init(body: "{\"threads\":[\(ids.map { "{\"id\":\"\($0)\",\"historyId\":\"1\"}" }.joined(separator: ","))]}") }
         guard path.hasSuffix("/messages"), call.url.query()?.contains("maxResults=40") == true else { return nil }
         return .init(body: "{\"messages\":[\(ids.map { "{\"id\":\"m\($0)\",\"threadId\":\"\($0)\"}" }.joined(separator: ","))]}")
@@ -140,7 +212,8 @@ struct GmailServiceTests {
 
     @Test func searchKeepsPlusSigns() async throws {
         _ = try await service { _ in .init() }.search("alice+receipts@example.com c++ a&b", pageToken: nil)
-        #expect(gmailCalls[0].url.query(percentEncoded: true)?.contains("q=alice%2Breceipts@example.com%20c%2B%2B%20a%26b") == true)
+        let search = try #require(gmailCalls.first { $0.url.path().hasSuffix("/messages") })
+        #expect(search.url.query(percentEncoded: true)?.contains("q=alice%2Breceipts@example.com%20c%2B%2B%20a%26b") == true)
     }
 
     @Test(arguments: [("https://lh3.googleusercontent.com/a/x=s96-c", 200, true), ("https://evil.example.com/x.png", 200, false), ("http://lh3.googleusercontent.com/x", 200, false), ("https://lh3.googleusercontent.com/a/x=s96-c", 403, false)])
@@ -519,19 +592,276 @@ struct GmailServiceTests {
             let calls = gmailCalls.count, second = try await gmail.threads(in: .primary, pageToken: first.nextPageToken)
             // The one already shown comes again with its older email. The store leaves it where it is.
             #expect(second.threads.map(\.id) == ["old", "last"] && second.nextPageToken == nil)
-            // Each list carries on from its own place.
-            let next = gmailCalls.dropFirst(calls).compactMap { $0.url.query() }
-            #expect(next.contains { $0.contains("pageToken=M2") } && next.contains { $0.contains("pageToken=T2") })
+            // It carries on from its own place.
+            #expect(gmailCalls.dropFirst(calls).contains { $0.url.query()?.contains("pageToken=M2") == true })
         }
     }
 
     @Test func unchangedConversationsAreNotFetchedTwice() async throws {
         let gmail = service { call in
-            Self.primary(call, "t") ?? .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"m\",\"labelIds\":[\"INBOX\"]}]}")
+            Self.primary(call, "t") ?? .init(body: "{\"id\":\"t\",\"messages\":[{\"id\":\"mt\",\"labelIds\":[\"INBOX\"]}]}")
         }
         #expect(try await gmail.threads(in: .primary, pageToken: nil).threads.count == 1)
         #expect(try await gmail.threads(in: .primary, pageToken: nil).threads.count == 1)
         #expect(gmailCalls.filter { $0.url.path().hasSuffix("/threads/t") }.count == 1)
+    }
+
+    // MARK: Asking only for what has changed
+
+    /// Loads this many pages of Primary, as the check for new mail does, and gives every conversation on them.
+    @discardableResult private func pass(_ gmail: GmailService, pages: Int = 5) async throws -> [MailThread] {
+        var token: String?, all: [MailThread] = []
+        for _ in 0..<pages {
+            let page = try await gmail.threads(in: .primary, pageToken: token)
+            all += page.threads
+            token = page.nextPageToken
+        }
+        return all
+    }
+    private func unread(_ threads: [MailThread]) -> Set<String> { Set(threads.filter(\.isUnread).map(\.id)) }
+
+    /// This runs every 20 seconds, so fetching pages again further down soon uses up what Gmail allows in a minute.
+    @Test func unchangedConversationsOnLaterPagesAreNotFetchedTwice() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        for _ in 0..<3 { #expect(try await pass(gmail).map(\.id) == (0..<100).map { "t\($0)" }) }
+        #expect(server.fetched.count == 100 && Set(server.fetched).count == 100)
+    }
+
+    /// Gmail counts every one of them as changed, and fetching them all again would use up a whole minute's worth.
+    @Test func markingManyReadDoesNotFetchThemAgain() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        #expect(unread(try await pass(gmail)).count == 100)
+        try await gmail.modify(messageIDs: (0..<200).map { "m\($0)" }, change: LabelChange(remove: [GmailLabel.unread]))
+        for _ in 0..<2 { #expect(unread(try await pass(gmail)).isEmpty) }
+        #expect(server.fetched.count == 100)
+        // The same when it is done somewhere else, and back again.
+        server.change(["m0", "m1", "m50"], add: ["UNREAD", "STARRED"])
+        server.change(["m50"], remove: ["UNREAD"])
+        let after = try await pass(gmail)
+        #expect(unread(after) == ["t0"] && after[25].isStarred)
+        // Only the one that was marked the other way round here a moment ago is looked up, in case the history is behind.
+        #expect(server.fetched.count == 101)
+    }
+
+    @Test func changesBetweenPagesAreSeen() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 2)
+        let first = try await gmail.threads(in: .primary, pageToken: nil)
+        server.change(["m50", "m51"], remove: ["UNREAD"])
+        server.reply(in: "t30")
+        try await gmail.modify(messageIDs: ["m54", "m55"], change: LabelChange(remove: [GmailLabel.unread]))
+        let second = try await gmail.threads(in: .primary, pageToken: first.nextPageToken).threads
+        #expect(unread(second).isDisjoint(with: ["t25", "t27"]) && unread(second).contains("t26"))
+        #expect(second.first { $0.id == "t30" }?.messages.count == 3)
+    }
+
+    /// Gmail did it, but every answer was lost. What was kept can't be trusted, and Undo relies on it.
+    @Test func aChangeWithoutAnAnswerIsLookedUp() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 1)
+        server.set { $0.losesAnswers = true; $0.hidesHistory = true }
+        await #expect(throws: MailError.noAnswer) { try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(remove: [GmailLabel.unread])) }
+        #expect(!unread(try await pass(gmail, pages: 1)).contains("t0"))
+        #expect(server.fetched.filter { $0 == "t0" }.count == 2)
+    }
+
+    /// Read and then unread again, while Gmail's history has only the first of the two.
+    @Test func aLateHistoryDoesNotReverseAnUndo() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 1)
+        try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(remove: [GmailLabel.unread]))
+        server.set { $0.showsHistory = $0.history.count }
+        try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(add: [GmailLabel.unread]))
+        #expect(unread(try await pass(gmail, pages: 1)).contains("t0"))
+        server.set { $0.showsHistory = nil }
+        #expect(unread(try await pass(gmail, pages: 1)).contains("t0"))
+    }
+
+    /// Undo right away, which mustn't cost any more than the change did.
+    @Test func undoingManyDoesNotFetchThemAgain() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }, ids = (0..<200).map { "m\($0)" }
+        try await pass(gmail)
+        try await gmail.modify(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread]))
+        try await gmail.modify(messageIDs: ids, change: LabelChange(add: [GmailLabel.unread]))
+        #expect(unread(try await pass(gmail)).count == 100 && server.fetched.count == 100)
+        // Nor does being told to wait, when nothing changed.
+        server.set { $0.isLimited = true }
+        await #expect(throws: MailError.busy) { try await gmail.modify(messageIDs: ids, change: LabelChange(remove: [GmailLabel.unread])) }
+        server.set { $0.isLimited = false }
+        #expect(unread(try await pass(gmail)).count == 100 && server.fetched.count == 100)
+    }
+
+    /// Marked read here and then unread somewhere else, while the answer to the first was still on its way.
+    @Test func aLateAnswerDoesNotHideANewerChange() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 1)
+        server.set { $0.answersChangesLate = true }
+        async let change: Void = gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(remove: [GmailLabel.unread]))
+        await eventually { gmailCalls.contains { $0.url.path().hasSuffix("/batchModify") } }
+        server.change(["m1"], add: ["UNREAD"])
+        try await pass(gmail, pages: 1)
+        try await change
+        for _ in 0..<2 { #expect(unread(try await pass(gmail, pages: 1)).contains("t0")) }
+    }
+
+    /// Knowing what changed only saves asking. Mail has to load without it.
+    @Test(arguments: ["profile", "history"]) func mailLoadsWithoutTheHistory(broken: String) async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        if broken == "history" { try await pass(gmail, pages: 1) }
+        server.set { $0.broken = broken }
+        server.change(["m0", "m1"], remove: ["UNREAD"])
+        let threads = try await pass(gmail, pages: 2)
+        #expect(threads.count == 40 && !unread(threads).contains("t0"))
+        // It isn't worth waiting for, either.
+        #expect(gmailCalls.filter { $0.url.path().hasSuffix("/\(broken)") }.count <= 3)
+    }
+
+    /// Emails say which conversations to show, so the list of conversations would only use up what Gmail allows.
+    @Test func searchesNeverAskForConversationsAsWell() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 3)
+        #expect(!gmailCalls.contains { $0.url.path().hasSuffix("/threads") })
+    }
+
+    /// Scrolling a long way down a list that has never been loaded. It waits for Gmail's next minute, and what the person does doesn't.
+    @Test func aLongListLeavesRoomForMarkingRead() async throws {
+        let server = LivingMailbox(), gmail = service(budget: .init(window: .seconds(2))) { server.answer($0) }, clock = ContinuousClock(), start = clock.now
+        async let loading = pass(gmail, pages: 8)
+        await eventually { server.fetched.count >= 110 }
+        try await Task.sleep(for: .milliseconds(100))
+        // Five thousand units are 125 conversations, less what the lists cost.
+        #expect(server.fetched.count <= 125)
+        let pressed = clock.now
+        try await gmail.modify(messageIDs: ["m0"], change: LabelChange(remove: [GmailLabel.unread]))
+        #expect(clock.now - pressed < .seconds(1))
+        #expect(try await loading.count == 160)
+        #expect(clock.now - start >= .seconds(2))
+    }
+
+    /// Something else can have used it up. Loading stops for a moment instead of asking again and again.
+    @Test func gmailSayingStopHoldsUpWhatCanWait() async throws {
+        let budget = GmailService.Budget(window: .milliseconds(600)), clock = ContinuousClock(), start = clock.now
+        await budget.pause()
+        try await budget.spend(50, below: nil)
+        #expect(clock.now - start < .milliseconds(60))
+        try await budget.spend(40, below: GmailService.Budget.lists)
+        #expect(clock.now - start >= .milliseconds(95))
+        // Leaving the list ends the wait.
+        try await budget.spend(6000, below: nil)
+        let waiting = Task { try await budget.spend(40, below: GmailService.Budget.lists) }
+        waiting.cancel()
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+    }
+
+    /// The first screen has nothing to show yet, so whatever is wrong with this, mail comes first.
+    @Test(arguments: [(429, nil), (200, .notConnectedToInternet), (200, .timedOut)] as [(Int, URLError.Code?)])
+    func theFirstScreenNeverWaitsForTheHistory(status: Int, error: URLError.Code?) async throws {
+        let server = LivingMailbox(), gmail = service { $0.url.path().hasSuffix("/profile") ? .init(status: status, error: error) : server.answer($0) }
+        #expect(try await pass(gmail, pages: 1).count == 20)
+        #expect(gmailCalls.filter { $0.url.path().hasSuffix("/profile") }.count <= 2)
+    }
+
+    /// The list got through, so this gets another chance before anything is thrown away or refused.
+    @Test(arguments: [(429, nil, 2), (200, .networkConnectionLost, 1)] as [(Int, URLError.Code?, Int)])
+    func aMomentsTroubleWithTheHistoryCostsNothing(status: Int, error: URLError.Code?, times: Int) async throws {
+        let server = LivingMailbox(), left = Mutex(0)
+        let gmail = service { call in
+            let fails = call.url.path().hasSuffix("/history") && left.withLock { left in left -= 1; return left >= 0 }
+            return fails ? .init(status: status, error: error) : server.answer(call)
+        }
+        try await pass(gmail, pages: 2)
+        left.withLock { $0 = times }
+        server.change(["m0", "m1"], remove: ["UNREAD"])
+        let threads = try await pass(gmail, pages: 2)
+        #expect(threads.count == 40 && !unread(threads).contains("t0") && server.fetched.count == 40)
+    }
+
+    /// Going through several views can use most of a minute's worth. The next one still has something to show.
+    @Test func aNewViewShowsSomethingAtOnce() async throws {
+        let server = LivingMailbox(), budget = GmailService.Budget(window: .seconds(3)), gmail = service(budget: budget) { server.answer($0) }, clock = ContinuousClock(), start = clock.now
+        try await budget.spend(5000, below: nil)
+        let shown = Mutex<Duration?>(nil)
+        let page = try await gmail.threads(in: .primary, pageToken: nil) { _ in shown.withLock { $0 = $0 ?? (clock.now - start) } }
+        #expect(page.threads.count == 20)
+        #expect(try #require(shown.withLock { $0 }) < .seconds(1.5))
+    }
+
+    /// Looking one up is the newest there is, so the list shows it too.
+    @Test func lookingOneUpCorrectsTheList() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 1)
+        // Gmail's history never says so.
+        server.set { $0.hidesHistory = true }
+        server.change(["m0", "m1"], remove: ["UNREAD"])
+        #expect(unread(try await pass(gmail, pages: 1)).contains("t0"))
+        #expect(try await gmail.thread("t0")?.isUnread == false)
+        #expect(!unread(try await pass(gmail, pages: 1)).contains("t0"))
+    }
+
+    /// Read, unread, then starred, while the history has only the first. A star says nothing about reading.
+    @Test func aLaterChangeToSomethingElseKeepsAnUndoSafe() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 1)
+        try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(remove: [GmailLabel.unread]))
+        server.set { $0.showsHistory = $0.history.count }
+        try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(add: [GmailLabel.unread]))
+        try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(add: [GmailLabel.starred]))
+        // Nor does one that Gmail refuses.
+        server.set { $0.isLimited = true }
+        await #expect(throws: MailError.busy) { try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(remove: [GmailLabel.unread])) }
+        server.set { $0.isLimited = false }
+        #expect(unread(try await pass(gmail, pages: 1)).contains("t0"))
+    }
+
+    /// It was asked for before the change and arrives after it, so it mustn't be kept.
+    @Test func aConversationOnItsWayDuringAChangeIsNotKept() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        server.set { $0.slow = "t0" }
+        async let loading = pass(gmail, pages: 1)
+        await eventually { server.fetched.contains("t0") }
+        try await gmail.modify(messageIDs: ["m0", "m1"], change: LabelChange(remove: [GmailLabel.unread]))
+        _ = try await loading
+        #expect(!unread(try await pass(gmail, pages: 1)).contains("t0"))
+    }
+
+    /// Two loads at once, when one starts before a change and the other after it.
+    @Test func overlappingLoadsAgree() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 2)
+        async let one = pass(gmail, pages: 2), two = pass(gmail, pages: 2)
+        server.change(["m0", "m1"], remove: ["UNREAD"])
+        server.change(["m0"], add: ["UNREAD"])
+        server.change(["m0"], remove: ["UNREAD"])
+        _ = try await (one, two)
+        #expect(!unread(try await pass(gmail, pages: 2)).contains("t0"))
+    }
+
+    /// Gmail only remembers changes for a while. After that everything has to be asked for again, never guessed.
+    @Test func forgottenHistoryStartsAgain() async throws {
+        let server = LivingMailbox(), gmail = service { server.answer($0) }
+        try await pass(gmail, pages: 1)
+        server.change(["m0", "m1"], remove: ["UNREAD"])
+        server.set { $0.forgot = true }
+        #expect(!unread(try await pass(gmail, pages: 1)).contains("t0"))
+        #expect(server.fetched.count == 40)
+        server.set { $0.forgot = false }
+        try await pass(gmail, pages: 1)
+        #expect(server.fetched.count == 40)
+    }
+
+    /// It passes by itself, so it is never the same as Gmail refusing something.
+    @Test(arguments: [(429, ""), (403, "userRateLimitExceeded")]) func beingLimitedIsNotARefusal(status: Int, reason: String) async {
+        let gmail = service { _ in .init(status: status, body: reason) }
+        let error = await #expect(throws: MailError.self) { try await gmail.modify(messageIDs: ["a"], change: LabelChange(add: ["X"])) }
+        #expect(error == .busy && error?.isRefusal == false && error?.mayHaveWorked == false && error?.needsSignIn == false)
+    }
+
+    /// The request for a sign-in got no answer, so the change was never sent and Undo has nothing to reverse.
+    @Test func aChangeNeedsASignInToHaveWorked() async {
+        let session = FakeServer.session { $0.url.path() == "/token" ? .init(error: .timedOut) : .init() }
+        let gmail = GmailService(auth: GoogleAuth(config: config, saved: me, storage: MemoryStorage(me).storage, session: session), session: session, retryDelay: .milliseconds(1))
+        await #expect(throws: MailError.offline) { try await gmail.modify(messageIDs: ["a"], change: LabelChange(add: ["X"])) }
+        #expect(gmailCalls.isEmpty)
     }
 
     @Test func fetchesLongBodies() async throws {

@@ -331,16 +331,17 @@ struct ToastView: View {
     let store: MailStore
     /// Longer when it has to be heard first, and then found.
     private static var announced: Toast.ID?
-    private var lasts: TimeInterval { UIAccessibility.isVoiceOverRunning ? 25 : 10 }
+    /// Something to read, such as what went wrong, stays longer than a glance needs.
+    private func lasts(_ toast: Toast) -> TimeInterval { UIAccessibility.isVoiceOverRunning ? 25 : toast.isObvious || toast.text.count < 40 ? 5 : 10 }
 
     var body: some View {
         if let toast = store.toast {
             HStack(spacing: 6) {
-                Text(toast.text).font(.subheadline)
-                if toast.undo != nil { Countdown(toast: toast, lasts: lasts).padding(.leading, 4) }
-                if let undo = toast.undo { Button("Undo") { store.dismissToast(toast.id); undo() }.fontWeight(.bold).tint(.opalOrangeText).frame(minWidth: 52, minHeight: 44) }
+                if !toast.isObvious { Text(toast.text).font(.subheadline) }
+                if toast.undo != nil { Countdown(toast: toast, lasts: lasts(toast)).padding(.leading, toast.isObvious ? 0 : 4) }
+                if let undo = toast.undo { Button("Undo") { store.dismissToast(toast.id); undo() }.accessibilityHint(toast.isObvious ? toast.text : "").fontWeight(.bold).tint(.opalOrangeText).frame(minWidth: 52, minHeight: 44) }
             }
-            .padding(.leading, 18)
+            .padding(.leading, toast.isObvious ? 12 : 18)
             .padding(.trailing, toast.undo == nil ? 18 : 8)
             .frame(minHeight: 46)
             .glassEffect()
@@ -348,7 +349,7 @@ struct ToastView: View {
             .task(id: toast.id) {
                 // Once, though it moves to the email when that fills the screen, and to the other layout on folding.
                 if Self.announced != toast.id { Self.announced = toast.id; AccessibilityNotification.Announcement(toast.text).post() }
-                try? await Task.sleep(for: .seconds(toast.timeLeft(of: lasts)))
+                try? await Task.sleep(for: .seconds(toast.timeLeft(of: lasts(toast))))
                 if !Task.isCancelled { store.dismissToast(toast.id) }
             }
         }

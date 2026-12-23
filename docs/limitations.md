@@ -4,7 +4,7 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 
 ## Not built yet
 
-- **Offline mail storage**: emails are kept in memory only and are not saved to disk for offline reading. Offline label changes wait in memory while the app stays open, not across app restarts.
+- **Offline mail storage**: emails are kept in memory only and are not saved to disk for offline reading. Marking as read is kept for a day if you close Opal Mail first. Every other change made offline, such as archiving, deleting or **Undo**, waits only while the app stays open.
 - **Automatic drafts**: an email is saved as a draft only when you choose to. Several drafts can't be changed at once.
 - **Inline (`cid:`) images**: embedded `cid:` images inside HTML emails are not fetched or displayed.
 - **Undo send**: sending an email cannot be undone once tapped.

@@ -5,7 +5,7 @@ import SwiftUI
 struct OpalMailApp: App {
     @UIApplicationDelegateAdaptor private var orientation: OrientationLock
     @Environment(\.scenePhase) private var phase
-    @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared, alerts: .bundled())
+    @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared, waiting: .shared, alerts: .bundled())
     private let events = AlertEvents.shared
 
     var body: some Scene {
@@ -77,13 +77,15 @@ final class Session {
     @ObservationIgnored private let patience: Duration
     /// Nil keeps nothing. Tests rely on that, because they run inside the real app.
     @ObservationIgnored private let unfinished: UnfinishedEmail?
+    @ObservationIgnored private let waiting: WaitingChanges?
     /// Nil if this build has no notifications.
     let alerts: Alerts?
 
-    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil, unfinished: UnfinishedEmail? = nil, patience: Duration = .seconds(5), alerts: Alerts? = nil) {
+    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil, unfinished: UnfinishedEmail? = nil, waiting: WaitingChanges? = nil, patience: Duration = .seconds(5), alerts: Alerts? = nil) {
         self.alerts = alerts
         own = settings ?? AppSettings()
         self.unfinished = unfinished
+        self.waiting = waiting
         self.storage = storage
         self.config = config
         self.network = network
@@ -125,10 +127,15 @@ final class Session {
     /// Accounts that were left while renewing their sign-in, which has to be saved before it is read again.
     @ObservationIgnored private var resting: [String: Task<Void, Never>] = [:]
 
+    @ObservationIgnored private var budgets: [String: GmailService.Budget] = [:]
+
     private func savedSignIn(for address: String) -> SignedIn? {
         guard let config, let saved = storage.read()?.first(where: { $0.address.isSameAccount(as: address) }) else { return nil }
         let network = connection(), auth = GoogleAuth(config: config, saved: saved, storage: storage, session: network)
-        return (auth, GmailService(auth: auth, session: network))
+        // Gmail still counts what was used before going to another account and back.
+        let budget = budgets[address.accountID] ?? .init()
+        budgets[address.accountID] = budget
+        return (auth, GmailService(auth: auth, session: network, budget: budget))
     }
 
     private func open(_ account: SignedIn, _ address: String) {
@@ -140,7 +147,7 @@ final class Session {
         own = settings
         auth = account.auth
         isSample = false
-        store = MailStore(service: account.service, address: address, settings: settings, unfinished: unfinished)
+        store = MailStore(service: account.service, address: address, settings: settings, unfinished: unfinished, waiting: waiting)
     }
 
     func openSample() {

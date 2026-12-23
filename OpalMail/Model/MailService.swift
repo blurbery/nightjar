@@ -68,6 +68,8 @@ extension MailService {
 }
 
 enum MailError: LocalizedError, Equatable {
+    /// Gmail has had too many requests for now. It passes within a minute or so.
+    case busy
     case signInExpired, signInRejected, missingPermission, offline, noAnswer, maybeSent, server(Int), badResponse
     /// The saved draft was edited, sent or deleted somewhere else after it was opened here.
     case draftChanged
@@ -95,6 +97,7 @@ enum MailError: LocalizedError, Equatable {
         case .maybeSent: "The connection dropped while sending. Look in Sent before trying again, so it doesn't go twice."
         case .noAnswer: "Gmail didn't answer. Try again shortly."
         case .offline: "You appear to be offline."
+        case .busy: "Gmail is limiting how much Opal Mail can ask for. Try again in a minute."
         case .server(let code), .refusedAfterTrying(let code): "Gmail had a problem (error \(code)). Try again shortly."
         case .badResponse: "Gmail sent something Opal Mail couldn't read."
         case .fileUnavailable: "Gmail no longer has this file, or doesn't give it to Opal Mail. Try opening the email in Gmail."
@@ -124,7 +127,7 @@ enum MailError: LocalizedError, Equatable {
         switch self {
         case .server(let code): code < 500 && code != 429 && code != 403
         case .badResponse, .signInRejected, .maybeSent, .refusedAfterTrying, .draftChanged, .draftUnreadable, .otherAccount, .rulesNotAllowed, .ruleRefused, .ruleChanged, .ruleUncertain, .fileUnavailable: true
-        case .signInExpired, .missingPermission, .offline, .noAnswer: false
+        case .signInExpired, .missingPermission, .offline, .noAnswer, .busy: false
         }
     }
 }

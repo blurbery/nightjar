@@ -129,7 +129,7 @@ There is no permanent delete button. As noted in the **Bin** and **Spam** header
 
 ## Undo
 
-Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show a confirmation bar at the bottom for 10 seconds (25 with VoiceOver) with an **Undo** button. The ring beside it counts down the seconds left. Marking one email read or unread shows no bar, because doing it again undoes it.
+Most actions (archiving, deleting, restoring, marking read or unread, moving, labelling, marking important and reporting spam) show an **Undo** button at the bottom for 5 seconds (25 with VoiceOver). Longer messages, such as what went wrong, stay for 10. The ring beside it counts down the seconds left. It has words beside it only when there is something you couldn't see for yourself, such as a change that partly failed. VoiceOver always says what happened. Marking one email read or unread shows no bar, because doing it again undoes it.
 
 Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answered yet or your connection dropped. Starring and sending an email do not have an Undo button.
 
@@ -138,7 +138,8 @@ Tap **Undo** to reverse only what changed. Undo works even if Gmail has not answ
 Press and hold an email to select it. **Mark as read** appears at the top. Select more, or tap **Select all**, and it becomes **Mark all as read**. The read button beside **Archive** and **Delete** has the same name and does the same thing.
 
 - After **Select all**, it also covers unread emails further down that haven't loaded yet. Otherwise it covers only the ones you selected, even if you ticked every email on screen yourself.
-- After **Select all** in a list with more to load, it only covers emails that arrived before you tapped **Select all**, however many more load afterwards, and an **Undo** bar shows how many were marked once Gmail finishes.
+- After **Select all**, it only covers emails that arrived before you tapped **Select all**. If the list has more to load, those that were on it show as read at once, and **Undo** appears once Gmail finishes.
+- If Gmail can't be reached, or is limiting how much Opal Mail can ask for, the change waits and is sent when it's back. If you close Opal Mail first, it is sent the next time you open it within a day, and then without an **Undo**. This is only for marking as read. For anything else, keep Opal Mail open until it is sent.
 - It doesn't appear when nothing selected is unread. The envelope button beside it can mark emails unread.
 
 ## Labels, categories and stars

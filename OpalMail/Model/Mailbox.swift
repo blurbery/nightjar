@@ -1,6 +1,6 @@
 import Foundation
 
-enum Mailbox: Hashable, Sendable {
+enum Mailbox: Hashable, Codable, Sendable {
     case primary, social, promotions, updates, starred, important
     case inbox, forums, snoozed, sent, drafts, allMail, spam, bin
     /// Only the ID, because a label can be renamed while its view is open or saved. `MailStore.title(of:)` has its name.
