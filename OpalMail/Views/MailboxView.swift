@@ -71,7 +71,7 @@ private struct CompactLayout: View {
         }
         // Folding while choosing emails: the choice is what matters now, not the email that was open beside it.
         .onAppear {
-            store.opensNext = false
+            store.isBesideList = false
             if store.isSelecting { store.closeThread() }
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
@@ -107,7 +107,7 @@ private struct WideLayout: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .onAppear { store.opensNext = true }
+        .onAppear { store.isBesideList = true }
     }
 
     /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.

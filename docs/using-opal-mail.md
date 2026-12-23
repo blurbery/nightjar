@@ -122,7 +122,7 @@ Swipe a row in the list for quick actions. You can change the first two in [Sett
 - In **Bin**, tap **Restore** (in the toolbar or by swiping left) to put received emails back in the inbox and your own replies back in **Sent**.
 - In **Spam**, tap **Not spam** to do the same.
 - You can also use **More > Move to** from **Bin** or **Spam** to place a conversation straight into an inbox category (**Primary**, **Social**, **Promotions**, **Updates** or **Forums**) or under one of your labels.
-- On an open iPhone Duo and iPad, archiving, deleting or restoring the open email opens the next one, unless **After archiving or deleting** in **Settings** says otherwise.
+- Archiving, deleting or restoring the open email opens the next one on an open iPhone Duo and iPad, and goes back to the list on a closed iPhone Duo and iPhone. Change either under **After archiving or deleting** in **Settings**.
 
 There is no permanent delete button. As noted in the **Bin** and **Spam** headers, Gmail deletes messages in those folders permanently after 30 days.
 
@@ -239,7 +239,8 @@ Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while
 | **Swipe right** | The same | **Mark read or unread** |
 | **Load images** | **Ask each time**, **Always** | **Ask each time** |
 | **Mark as read when opened** | On or off | On |
-| **After archiving or deleting** | **Next email**, **Back to the list** | **Next email** |
+| **After archiving or deleting**: **Closed or iPhone** | **Next email**, **Back to the list** | **Back to the list** |
+| **After archiving or deleting**: **Open or iPad** | **Next email**, **Back to the list** | **Next email** |
 | **Signature** | On or off, and your own text | Off |
 
 - **Account** shows who is signed in. **Manage Google Account** opens Google's own page in your browser. **Sign out** is here too.
@@ -250,7 +251,7 @@ Open the menu (or sidebar) and tap **Settings**, which stays at the bottom while
 - **Swipe left** and **Swipe right**: swiping all the way across does what you choose. **Archive** has **Delete** beside it. If you choose **Delete**, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.
 - **Load images**: loading images can tell senders you opened their email. **Always** never applies to emails in **Spam** or **Bin**.
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
-- **After archiving or deleting** is for when the list and the open email are side by side, as on an open iPhone Duo and iPad. It also applies after moving an email or reporting spam. Otherwise you always go back to the list.
+- **After archiving or deleting** also applies after moving an email or reporting spam.
 - **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Signing out removes it.
 - **Privacy** says how your email is handled, and **About** shows the app's version.
 

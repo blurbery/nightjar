@@ -28,7 +28,7 @@ struct SettingsTests {
     private func expectUsual(_ settings: AppSettings) {
         #expect(settings.appearance == .device && settings.previewLines == 1)
         #expect(settings.swipeLeft == .archive && settings.swipeRight == .read)
-        #expect(settings.images == .ask && settings.marksReadWhenOpened && settings.afterMoving == .next)
+        #expect(settings.images == .ask && settings.marksReadWhenOpened && settings.afterMoving == .next && settings.afterMovingAlone == .list)
         #expect(!settings.allowsRules && !settings.usesSignature && settings.signature.isEmpty && settings.signatureToAdd == nil)
     }
 
@@ -49,17 +49,18 @@ struct SettingsTests {
             settings.images = .always
             settings.marksReadWhenOpened = false
             settings.afterMoving = .list
+            settings.afterMovingAlone = .next
             settings.usesSignature = true
             settings.signature = "Me"
             settings.allowsRules = true
             let again = AppSettings(defaults: defaults)
             #expect(again.appearance == .dark && again.previewLines == 0 && again.swipeLeft == .nothing && again.swipeRight == .star)
-            #expect(again.images == .always && !again.marksReadWhenOpened && again.afterMoving == .list && again.signatureToAdd == "Me" && again.allowsRules)
+            #expect(again.images == .always && !again.marksReadWhenOpened && again.afterMoving == .list && again.afterMovingAlone == .next && again.signatureToAdd == "Me" && again.allowsRules)
         }
     }
 
     @Test func valuesItDoesNotKnowCountAsTheUsualOnes() throws {
-        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "afterMoving", "usesSignature", "signature", "allowsRules"].map { "settings." + $0 }
+        let keys = ["appearance", "previewLines", "swipeLeft", "swipeRight", "images", "marksReadWhenOpened", "afterMoving", "afterMovingAlone", "usesSignature", "signature", "allowsRules"].map { "settings." + $0 }
         for bad in ["purple", 7, -1, Data([1]), ["x"]] as [Any] {
             try withDefaults { defaults in
                 // Any words at all are a good signature.
@@ -99,11 +100,29 @@ struct SettingsTests {
 
     // MARK: Reading
 
+    /// On a closed Duo or an iPhone the choice is its own, and starts as going back to the list.
+    @Test func theNextEmailCanFollowWithoutAListBesideIt() async throws {
+        let settings = AppSettings(), service = ControlledService(["a", "b", "c", "d"].map { thread($0, inbox) }), store = await opened(service, settings)
+        store.open(try find("a", store))
+        store.archive([try find("a", store)])
+        #expect(store.openThread == nil)
+        settings.afterMovingAlone = .next
+        settings.afterMoving = .list
+        store.open(try find("b", store))
+        store.archive([try find("b", store)])
+        #expect(store.openThread?.id == "c")
+        // Unfolded, so the other choice counts.
+        store.isBesideList = true
+        store.bin([try find("c", store)])
+        #expect(store.openThread == nil)
+        await store.settle()
+    }
+
     @Test func openingLeavesEmailsUnreadWhenAsked() async throws {
         let settings = AppSettings(), service = ControlledService([thread("a", unread), thread("b", unread), thread("c", unread)])
         settings.marksReadWhenOpened = false
         let store = await opened(service, settings)
-        store.opensNext = true
+        store.isBesideList = true
         store.open(try find("a", store))
         await store.settle()
         #expect(store.reading?.expanded == ["a0"])
@@ -157,7 +176,7 @@ struct SettingsTests {
     @Test func goesBackToTheListWhenAsked() async throws {
         let settings = AppSettings(), service = ControlledService([thread("a", unread), thread("b", unread), thread("c", unread)])
         let store = await opened(service, settings)
-        store.opensNext = true
+        store.isBesideList = true
         settings.afterMoving = .list
         store.open(try find("a", store))
         store.archive([try find("a", store)])

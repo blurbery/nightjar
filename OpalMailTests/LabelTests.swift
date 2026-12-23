@@ -142,7 +142,7 @@ struct LabelTests {
         let service = ControlledService([thread("a", inbox, ["SENT"]), thread("b", inbox)])
         await service.setLabels("Work")
         let store = await opened(service), work = try label("Work", store)
-        store.opensNext = true
+        store.isBesideList = true
         store.open(try find("a", store))
         await store.settle()
         store.move([try find("a", store)], to: work, from: .primary)
