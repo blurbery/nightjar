@@ -367,6 +367,29 @@ struct MailStoreTests {
         await store.settle()
     }
 
+    @Test(arguments: [(Mailbox.bin, "TRASH"), (.spam, "SPAM")])
+    func restoringOpensTheNextEmailBesideTheList(box: Mailbox, label: String) async throws {
+        let service = ControlledService(["a", "b", "c"].map { thread($0, [label]) })
+        let store = await opened(service, box)
+        store.opensNext = true
+        store.open(try find("b", store))
+        store.restore([try find("b", store)], from: box)
+        #expect(ids(store) == ["a", "c"] && store.openThread?.id == "c")
+        // Not the open one, so what is being read stays.
+        store.restore([try find("a", store)], from: box)
+        #expect(store.openThread?.id == "c")
+        store.opensNext = false
+        store.restore([try find("c", store)], from: box)
+        #expect(store.openThread == nil)
+        await store.settle()
+    }
+
+    @Test func mailYouOnlySentCannotBeSorted() async {
+        let store = await opened(ControlledService([]))
+        #expect(!store.hasReceived([thread("a", ["SENT"])]) && !store.hasReceived([]))
+        #expect(store.hasReceived([thread("a", ["SENT"]), thread("b", ["SENT"], inbox)]) && store.hasReceived([thread("me", ["SENT", "INBOX"])]))
+    }
+
     @Test func longEmailsAreMarkedReadOnlyOnceFetched() async throws {
         let service = ControlledService([thread("a", inbox, unread)])
         let stub = try JSONDecoder().decode(GmailMessage.self, from: Data("{\"id\":\"x\"}".utf8))
