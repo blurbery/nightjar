@@ -35,8 +35,16 @@ enum SwipeAction: String {
         }
     }
 
-    /// The first button is what a full swipe does. Delete sits beside Archive, so it takes a tap of its own there.
-    fileprivate var buttons: [SwipeAction] { switch self { case .nothing: []; case .archive: [.archive, .delete]; default: [self] } }
+}
+
+/// What swiping one way offers: up to two buttons. The first is nearest the edge, and is what a full swipe does.
+struct Swipe: Equatable {
+    var first: SwipeAction {
+        // Choosing what the second one has makes them change places, so the same button is never there twice.
+        didSet { if first == second { second = oldValue } }
+    }
+    var second: SwipeAction
+    var buttons: [SwipeAction] { (first == second ? [first] : [first, second]).filter { $0 != .nothing } }
 }
 
 /// Things that aren't obvious from the screen. Each is said until it has been done once, or closed.
@@ -61,8 +69,8 @@ final class AppSettings {
     var appearance: Appearance { didSet { save(appearance.rawValue, "appearance") } }
     /// How much of each email the list shows under its subject: none, 1 or 2 lines.
     var previewLines: Int { didSet { save(previewLines, "previewLines") } }
-    var swipeLeft: SwipeAction { didSet { save(swipeLeft.rawValue, "swipeLeft") } }
-    var swipeRight: SwipeAction { didSet { save(swipeRight.rawValue, "swipeRight") } }
+    var swipeLeft: Swipe { didSet { save(swipeLeft, "swipeLeft") } }
+    var swipeRight: Swipe { didSet { save(swipeRight, "swipeRight") } }
     var images: ImageLoading { didSet { save(images.rawValue, "images") } }
     /// Being tried out, so it is off until it is asked for.
     var darkensEmails: Bool { didSet { save(darkensEmails, "darkensEmails") } }
@@ -106,8 +114,13 @@ final class AppSettings {
         func swipe(_ key: String) -> SwipeAction? { choice(key).flatMap { SwipeAction.choices.contains($0) ? $0 : nil } }
         appearance = choice("appearance") ?? .device
         previewLines = saved("previewLines").flatMap { (0...2).contains($0) ? $0 : nil } ?? 1
-        swipeLeft = swipe("swipeLeft") ?? .archive
-        swipeRight = swipe("swipeRight") ?? .read
+        // Earlier versions had one choice each way, and always put Delete beside Archive.
+        func swipes(_ key: String, _ usual: SwipeAction) -> Swipe {
+            let first = swipe(key) ?? usual
+            return Swipe(first: first, second: swipe(key + "Second") ?? (first == .archive ? .delete : .nothing))
+        }
+        swipeLeft = swipes("swipeLeft", .archive)
+        swipeRight = swipes("swipeRight", .read)
         images = choice("images") ?? .ask
         darkensEmails = saved("darkensEmails") ?? false
         marksReadWhenOpened = saved("marksReadWhenOpened") ?? true
@@ -171,6 +184,10 @@ final class AppSettings {
     private static let personalKeys = ["usesSignature", "signature", "allowsRules", "trustedSenders"]
     private static func prefix(for address: String) -> String { accountPrefix + address.accountID + "." }
     private func save(_ value: Any?, _ key: String) { defaults?.set(value, forKey: Self.prefix + key) }
+    private func save(_ swipe: Swipe, _ key: String) {
+        save(swipe.first.rawValue, key)
+        save(swipe.second.rawValue, key + "Second")
+    }
     private func savePersonal(_ value: Any?, _ key: String) { if let personalPrefix { defaults?.set(value, forKey: personalPrefix + key) } }
 
     // MARK: Swipes

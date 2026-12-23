@@ -109,10 +109,10 @@ You can act on several conversations at once:
 
 ## Swiping
 
-Swipe a row in the list for quick actions. You can change the first two in [Settings](#settings):
+Swipe a row in the list for quick actions. Each way can have up to two buttons, and swiping all the way across does the one nearest the edge. You can change the first two in [Settings](#settings):
 
 - **Swipe right**: **Read** or **Unread**.
-- **Swipe left**: **Archive** and **Delete**. Swiping all the way across runs **Archive**, so a full swipe doesn't delete anything unless you choose **Delete** in Settings.
+- **Swipe left**: **Archive** and **Delete**. A full swipe archives, so it doesn't delete anything unless you choose **Delete** first in Settings.
 - **Swipe left in Spam**: **Not spam** and **Delete**.
 - **Swipe left in Bin**: **Restore**.
 
@@ -250,7 +250,9 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 | **Appearance** | **Match device**, **Light**, **Dark** | **Match device** |
 | **Preview** | **None**, **1 line**, **2 lines** | **1 line** |
 | **Swipe left** | **Archive**, **Delete**, **Mark read or unread**, **Star**, **None** | **Archive** |
+| Its **Second button** | The same | **Delete** |
 | **Swipe right** | The same | **Mark read or unread** |
+| Its **Second button** | The same | **None** |
 | **Load images** | **Ask for each sender**, **Primary and Important**, **Always** | **Ask for each sender** |
 | **Mark as read when opened** | On or off | On |
 | **After archiving or deleting**: **Closed or iPhone** | **Next email**, **Back to the list** | **Back to the list** |
@@ -263,7 +265,7 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 - **Sender rules** lists the rules made with **Always move to…**, and any filter made in Gmail that does the same. Tap one to change or remove it. Other Gmail filters aren't listed or changed.
 - **Appearance** covers the whole app. Emails that choose their own colours stay on white.
 - **Preview** is how much of each email the list shows under its subject. At the largest text sizes it shows one line more than you choose, unless you choose **None**.
-- **Swipe left** and **Swipe right**: swiping all the way across does what you choose. **Archive** has **Delete** beside it. If you choose **Delete**, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.
+- **Swipe left** and **Swipe right**: swiping all the way across does what you choose, and **Second button** adds another beside it. If you choose what the other one has, they change places. If you choose **Delete** first, a full swipe deletes, and you can still tap **Undo**. **Bin**, **Spam** and **Drafts** keep their own swipes.
 - **Load images**: loading images can tell senders you opened their email. **Primary and Important** covers everything Gmail puts in Primary, even after you archive it, and anything it marks important. None of the choices apply to emails in **Spam** or **Bin**. **Forget trusted senders** shows once you have trusted someone. See [Images in emails](#images-in-emails).
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
 - **After archiving or deleting** also applies after moving an email or reporting spam.
