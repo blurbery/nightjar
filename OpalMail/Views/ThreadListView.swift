@@ -7,6 +7,8 @@ struct ThreadListView: View {
     let isWide: Bool
     /// On a wide screen, whether the menu is beside this.
     var showsMenu = false
+    /// How wide the title can be there.
+    var titleRoom: CGFloat = 0
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -111,15 +113,20 @@ struct ThreadListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
+            let hasTitle = !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching)
+            if isWide || dockEdge == nil && hasTitle {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 10) {
-                        // Beside the title whether the menu is there or not, so the button, title and list move as one.
+                        // Beside the title whether the menu is there or not, so the button, title and list move as one. It
+                        // stays while searching and selecting, when there is no title.
                         if isWide {
                             Button(showsMenu ? "Hide menu" : "Show menu", systemImage: "sidebar.left", action: openMenu)
                                 .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular, in: .circle)
-                        }
-                        Text(store.title(of: store.mailbox)).font(isWide ? .title2.bold() : .title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
+                                .keyboardShortcut("s", modifiers: [.command, .control])
+                            // Exactly the room there is, because the bar would let a long name run out of the list.
+                            Text(hasTitle ? store.title(of: store.mailbox) : "").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7).frame(width: titleRoom, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader).accessibilityHidden(!hasTitle)
+                        } else { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
                     }
                 }
                     .sharedBackgroundVisibility(.hidden)
