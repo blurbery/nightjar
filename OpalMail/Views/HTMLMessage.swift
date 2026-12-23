@@ -12,18 +12,25 @@ struct HTMLMessage: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        WebContent(page: page, height: Binding { shownHeight } set: { new in
-            height = new
+        WebContent(page: page) { new in
             reading?.heights[key] = new
-        })
+            if height == nil || abs(new - shownHeight) > 1 { height = new }
+        }
         .frame(height: shownHeight)
         .clipShape(.rect(cornerRadius: 12))
         .overlay { if height == nil, reading?.heights[key] == nil { ProgressView() } }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; height = nil }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
+            // Until it has been measured at this width it stays as tall as it was, so the page doesn't shrink and lose your place.
+            height = shownHeightIfKnown
+            width = new
+            if let known = reading?.heights[key(at: new)] { height = known }
+        }
     }
 
-    private var key: String { "\(messageID) \(Int(width)) \(loadsImages)" }
-    private var shownHeight: CGFloat { height ?? reading?.heights[key] ?? 120 }
+    private var key: String { key(at: width) }
+    private func key(at width: CGFloat) -> String { "\(messageID) \(Int(width)) \(loadsImages)" }
+    private var shownHeightIfKnown: CGFloat? { height ?? reading?.heights[key] }
+    private var shownHeight: CGFloat { shownHeightIfKnown ?? 120 }
     private var page: WebContent.Page { WebContent.Page(messageID: messageID, loadsImages: loadsImages, isDarkened: isDarkened, html: html) }
 }
 
@@ -64,7 +71,7 @@ private struct WebContent: UIViewRepresentable {
     /// What to show. The full page is put together only when this changes.
     struct Page: Equatable { let messageID: String, loadsImages: Bool, isDarkened: Bool, html: HTMLBody }
     let page: Page
-    @Binding var height: CGFloat
+    let measured: (CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -80,7 +87,7 @@ private struct WebContent: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MeasuringWebView, context: Context) {
-        view.onHeight = { if abs($0 - height) > 1 { height = $0 } }
+        view.onHeight = measured
         guard context.coordinator.page != page else { return }
         context.coordinator.page = page
         view.show(page.html, loadsImages: page.loadsImages, isDarkened: page.isDarkened)

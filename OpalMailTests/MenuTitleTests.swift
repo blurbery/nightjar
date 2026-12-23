@@ -62,4 +62,67 @@ struct MenuTitleTests {
         #expect(WideLayout.menuButtonTop(inset: 24, isPad: true, isShort: false) == 28)
         #expect(WideLayout.menuButtonTop(inset: 0, isPad: false, isShort: true) == 4)
     }
+
+    @Test func theEmailGetsMoreRoomWithoutTheMenu() {
+        // An open Duo: beside the menu the list ends at the fold, and without it a little sooner.
+        #expect(WideLayout.listWidth(in: 900, menu: 200, fold: 450) == 250)
+        #expect(WideLayout.listWidth(in: 900, menu: 0, fold: 450) == 396)
+        // No fold to end at: an iPad, with and without the menu, and a Duo held upright.
+        #expect(WideLayout.listWidth(in: 1376, menu: 244, fold: nil) == 340)
+        #expect(WideLayout.listWidth(in: 1376, menu: 0, fold: nil) == 340)
+        #expect(WideLayout.listWidth(in: 640, menu: 0, fold: nil) == 640 * 0.42)
+        // An 11-inch iPad held upright, once its dock has had its share: too narrow for the menu as well.
+        #expect(!WideLayout.hasRoomForMenu(in: 834 - SideDock.width) && WideLayout.hasRoomForMenu(in: 1024 - SideDock.width))
+        // A fold too near an edge to be of use.
+        #expect(WideLayout.listWidth(in: 900, menu: 244, fold: 450) == (900 - 244) * 0.42)
+    }
+
+    @Test func whereTheListAndTheEmailRest() {
+        // An open Duo with the menu, without it, and with the email filling the screen.
+        #expect(WideLayout.places(in: 900, menu: 200, fold: 450, isExpanded: false, line: 1) == Places(menuX: 0, listX: 200, listWidth: 250, emailX: 451))
+        #expect(WideLayout.places(in: 900, menu: 0, fold: 450, isExpanded: false, line: 1) == Places(menuX: 0, listX: 0, listWidth: 396, emailX: 397))
+        #expect(WideLayout.places(in: 900, menu: 200, fold: 450, isExpanded: true, line: 1) == Places(menuX: 0, listX: -250, listWidth: 250, emailX: 1))
+        #expect(Places(listX: 200, listWidth: 250).listEnd == 450)
+    }
+
+    @Test func aMoveIsLaidOutOnce() {
+        let open = Places(listX: 200, listWidth: 250, emailX: 451), closed = Places(listX: 0, listWidth: 396, emailX: 397), full = Places(listX: -250, listWidth: 250, emailX: 1)
+        // At rest everything is laid out where it is.
+        #expect(Laid(open) == Laid(open).moving(to: open))
+        // Closing the menu: the list is as wide as it gets, the page reaches as far left as it gets, and the words are where
+        // they will stop.
+        let closing = Laid(open).moving(to: closed)
+        #expect(closing.listWidth == 396 && closing.pageX == 397 && closing.emailX == 397 && closing.listX == 0)
+        // Opening it: neither changes size until it stops.
+        let opening = Laid(closed).moving(to: open)
+        #expect(opening.listWidth == 396 && opening.pageX == 397 && opening.emailX == 451 && opening.listX == 200)
+        // Turned back midway, and then to fill the screen: still the widest list and the furthest page.
+        let back = opening.moving(to: closed).moving(to: full)
+        #expect(back.listWidth == 396 && back.pageX == 1 && back.emailX == 1 && back.listX == -250)
+    }
+
+    @Test func aMoveGlidesToAStop() {
+        // From rest it sets off gently, never passes where it is going, and is there within about half a second.
+        var place: CGFloat = 0, speed: CGFloat = 0, fastest: CGFloat = 0
+        let first = Mover.glide(from: 0, speed: 0, to: 100, after: 1 / 60)
+        #expect(first.place > 0 && first.place < 5)
+        for _ in 0..<36 {
+            (place, speed) = Mover.glide(from: place, speed: speed, to: 100, after: 1 / 60)
+            #expect(place <= 100 && speed >= 0)
+            fastest = max(fastest, speed)
+        }
+        #expect(place > 99 && speed < 20 && fastest > 300)
+        // A late frame goes as far as the frames it stands in for.
+        let two = Mover.glide(from: first.place, speed: first.speed, to: 100, after: 1 / 60), late = Mover.glide(from: 0, speed: 0, to: 100, after: 2 / 60)
+        #expect(abs(two.place - late.place) < 0.001 && abs(two.speed - late.speed) < 0.001)
+        // Sent back midway, it carries on for a moment before it turns, so there is no jolt.
+        let turned = Mover.glide(from: 50, speed: 400, to: 0, after: 1 / 60)
+        #expect(turned.place > 50 && turned.speed < 400)
+    }
+
+    @Test func movingPartsSitOnWholePixels() {
+        let snapped = Places(menuX: -100.4, listX: 10.17, listWidth: 231.5, emailX: 0.2).snapped(to: 1 / 3)
+        for place in snapped.all { #expect(abs(place * 3 - (place * 3).rounded()) < 0.0001) }
+        #expect(abs(snapped.listX - 10.17) < 1 / 6 + 0.0001)
+    }
 }

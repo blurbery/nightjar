@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import WebKit
 @testable import OpalMail
@@ -44,6 +45,15 @@ struct DarkEmailTests {
         #expect(link[2] > link[0] + 40)
         #expect(light(try parts(page["grey"]).words) < light(try parts(page["card"]).words))
         #expect(light(page["pale line"]![...]) < 0.2)
+    }
+
+    /// Any other black shows as a box on the page.
+    @Test func aWhiteAreaBecomesTheSameBlackAsThePage() async throws {
+        var red: CGFloat = 1, green: CGFloat = 1, blue: CGFloat = 1
+        UIColor(Color.opalBase).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        let back = numbers(try parts(try await drawn("<div id='a' style='background:#fff;color:#111'>x</div>", ["a"])["a"]).back)
+        let page = [red, green, blue].map { Double(($0 * 255).rounded()) }
+        #expect(back == page, "\(back) on \(page)")
     }
 
     @Test func buttonsBannersAndPicturesStayAsDesigned() async throws {

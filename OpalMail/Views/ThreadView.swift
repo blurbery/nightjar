@@ -3,6 +3,20 @@ import SwiftUI
 struct ThreadView: View {
     let store: MailStore
     let isWide: Bool
+    /// On a wide screen, whether this fills it, and what changes that.
+    var isExpanded = false
+    var toggleExpanded: () -> Void = {}
+    /// Where the buttons are down the side, from the top of the screen to the button drawn over the email, and how much of
+    /// that the system keeps free. Nil if there is a bar along the top for it.
+    var expandButtonTop: CGFloat?, topInset: CGFloat = 0
+    /// Whether the buttons are in an iPad's own dock, not a bar.
+    var hasSideDock = false
+    /// On a wide screen, the room kept at the left for the list as it comes, and how this slides. It is laid out once for
+    /// where it will stop, because wrapping its words again in every frame would stutter. Only its left side slides: the
+    /// star, the times and the other things at the far edge stay where they are (`slide.undone`).
+    var inset: CGFloat = 0, slide = Moved()
+    /// While a page with a bar along its top is laid out in every frame, how wide this will be when it stops.
+    var heldWidth: CGFloat?
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @State private var showsAll = false
 
@@ -13,7 +27,7 @@ struct ThreadView: View {
                     Text(store.openThread?.subject ?? "").font(.title2.bold()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
                     if let thread = store.openThread {
                         Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.fill" : "star") { store.toggleStar(thread) }
-                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(Color.opalGrey)).frame(width: 44, height: 44).padding(.vertical, -6)
+                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.opalOrange) : AnyShapeStyle(Color.opalGrey)).frame(width: 44, height: 44).padding(.vertical, -6).modifier(slide.undone)
                     }
                 }
                 if let thread = store.openThread, case let labels = store.labelNames(on: thread), thread.isImportant || !labels.isEmpty {
@@ -40,16 +54,16 @@ struct ThreadView: View {
                             .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     // Not both tips on someone's first email.
-                    if store.settings.doneTips.contains(.select), messages.contains(where: { MailContact.isAddress($0.from.address) }) { TipRow(tip: .sender, settings: store.settings) }
+                    if store.settings.doneTips.contains(.select), messages.contains(where: { MailContact.isAddress($0.from.address) }) { TipRow(tip: .sender, settings: store.settings, slide: slide) }
                     ForEach(messages.dropFirst(hidden)) { message in
-                        MessageView(store: store, message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies, showSender: { store.showSender(message.from) }) { store.toggleExpanded(message) }
-                        if message.id != messages.last?.id { Divider() }
+                        MessageView(store: store, message: message, reading: reading, stay: slide.undone, held: Held(width: heldWidth.map { $0 - 22 - (dockEdge == nil && !hasSideDock ? 22 : 11) }), loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies, showSender: { store.showSender(message.from) }) { store.toggleExpanded(message) }
+                        if message.id != messages.last?.id { Divider().modifier(slide.stretched) }
                     }
                     if reading.isOutdated {
                         HStack {
                             Text(reading.errorText == nil ? "Loading a newer email…" : "A newer email here didn't load.").foregroundStyle(Color.opalGrey)
                             Spacer()
-                            if reading.errorText != nil { Button("Try again") { store.loadMessages() } } else { ProgressView() }
+                            Group { if reading.errorText != nil { Button("Try again") { store.loadMessages() } } else { ProgressView() } }.modifier(slide.undone)
                         }
                         .frame(minHeight: 44)
                     }
@@ -61,28 +75,44 @@ struct ThreadView: View {
                         Avatar(name: thread.sender)
                         Text(thread.sender).fontWeight(.semibold).lineLimit(1)
                         Spacer()
-                        ProgressView()
+                        ProgressView().modifier(slide.undone)
                     }
                     Text(thread.snippet).foregroundStyle(Color.opalGrey).lineSpacing(3)
                 }
             }
-            .padding(.vertical, 20)
+            // Slides with the edge beside the list. Its far edge stays where it is, so longer lines don't show past it.
+            .modifier(slide).clipShape(Shortened(by: 0, reach: 4000))
+            .padding(.top, expandButtonTop == nil ? 20 : 8).padding(.bottom, 20)
             .padding(.leading, 22)
-            .padding(.trailing, dockEdge == nil ? 22 : 11)
+            .padding(.trailing, dockEdge == nil && !hasSideDock ? 22 : 11)
+            .padding(.leading, inset)
         }
+        .safeAreaBar(edge: .top, spacing: 0) { if let expandButtonTop { Color.clear.frame(height: max(expandButtonTop - topInset, 0) + 46) } }
         .background(Color.opalBase)
-        .overlay(alignment: .bottom) { if !isWide { ToastView(store: store).padding(.bottom, 12) } }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            let newest = store.replyTarget
-            ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar,
-                        replyAll: newest.flatMap { last in store.canReplyAll(to: last) ? { store.reply(to: last, all: true) } : nil },
-                        forward: newest.flatMap { last in last.unfinished == nil ? { store.forward(last) } : nil })
-            if let last = newest {
-                if isWide { ToolbarSpacer(.fixed, placement: .topBarTrailing) } else if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
-                ToolbarItem(placement: isWide ? .topBarTrailing : .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }
+        .overlay(alignment: .topLeading) {
+            if let expandButtonTop {
+                expandButton.labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 42, height: 42).contentShape(.circle).glassEffect(.regular.interactive(), in: .circle)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityShowsLargeContentViewer()
+                    .modifier(ClearOfWindowButtons()).padding(.top, expandButtonTop).padding(.leading, 18 + inset).modifier(slide).ignoresSafeArea(edges: .top).accessibilitySortPriority(1)
             }
+        }
+        .overlay(alignment: .bottom) { if !isWide || isExpanded { ToastView(store: store).padding(.bottom, 12) } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(hasSideDock ? .hidden : .automatic, for: .navigationBar)
+        .toolbar { if !hasSideDock { bar } }
+    }
+
+    private var expandButton: some View {
+        Button(isExpanded ? "Show list" : "Expand email", systemImage: isExpanded ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right", action: toggleExpanded).contentTransition(.symbolEffect(.replace)).animation(.snappy, value: isExpanded)
+    }
+
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
+        if isWide, expandButtonTop == nil { ToolbarItem(placement: .topBarLeading) { expandButton } }
+        ActionItems.forOpenEmail(in: store, placement: isWide || dockEdge != nil ? .topBarTrailing : .bottomBar)
+        if let last = store.replyTarget {
+            if isWide { ToolbarSpacer(.fixed, placement: .topBarTrailing) } else if dockEdge == nil { ToolbarSpacer(.flexible, placement: .bottomBar) }
+            ToolbarItem(placement: isWide ? .topBarTrailing : .bottomBar) { Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }.buttonStyle(.glassProminent).tint(.opalButton) }
         }
     }
 
@@ -97,6 +127,10 @@ private struct MessageView: View {
     let store: MailStore
     let message: MailMessage
     let reading: Reading
+    /// Holds what is at the far edge where it is while the rest slides.
+    let stay: Moved
+    /// Keeps the words wrapped as they will be, where the page is laid out in every frame.
+    let held: Held
     let loadsUnasked: Bool
     let retry: () -> Void
     let showSender: () -> Void
@@ -129,7 +163,7 @@ private struct MessageView: View {
                         HStack {
                             Text("This email couldn't be loaded. \(error)").foregroundStyle(Color.opalGrey)
                             Spacer()
-                            Button("Try again", action: retry)
+                            Button("Try again", action: retry).modifier(stay)
                         }
                     } else { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
                 } else if let html = message.html {
@@ -146,11 +180,11 @@ private struct MessageView: View {
                         }
                         .font(.subheadline).buttonStyle(.bordered)
                     }
-                    HTMLMessage(messageID: message.id, html: html, loadsImages: loadsImages, isDarkened: isDarkened, reading: reading)
+                    HTMLMessage(messageID: message.id, html: html, loadsImages: loadsImages, isDarkened: isDarkened, reading: reading).modifier(held)
                 } else {
-                    Text(message.linkedText ?? AttributedString(message.text ?? "")).textSelection(.enabled).lineSpacing(3)
+                    Text(message.linkedText ?? AttributedString(message.text ?? "")).textSelection(.enabled).lineSpacing(3).modifier(held)
                 }
-                if !message.attachments.isEmpty { AttachmentList(store: store, message: message) }
+                if !message.attachments.isEmpty { AttachmentList(store: store, message: message, slide: stay.undone) }
             }
         }
     }
@@ -198,7 +232,7 @@ private struct MessageView: View {
                 Text(isExpanded ? message.from.address : message.snippet).font(.subheadline).foregroundStyle(Color.opalGrey).lineLimit(1)
             }
             Spacer(minLength: 6)
-            Text(date).font(.footnote).foregroundStyle(Color.opalGrey).multilineTextAlignment(.trailing).lineLimit(2).layoutPriority(1)
+            Text(date).font(.footnote).foregroundStyle(Color.opalGrey).multilineTextAlignment(.trailing).lineLimit(2).layoutPriority(1).modifier(stay)
         }
         .frame(minHeight: 38)
         .contentShape(.rect)

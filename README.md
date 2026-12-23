@@ -47,7 +47,7 @@ Your email moves only between your device and Google. There are no ads, analytic
 | Device | Layout |
 | --- | --- |
 | **iPhone Duo, closed** | One list, with the main buttons in a dock at the side |
-| **iPhone Duo, open** | The menu, list and open email side by side, with the list ending at the fold |
+| **iPhone Duo, open** | The menu, list and open email side by side, with **Expand email** to fill the screen with the email |
 | **iPhone** | One list, with search and writing at the bottom |
 | **iPad** | The menu, list and open email side by side |
 

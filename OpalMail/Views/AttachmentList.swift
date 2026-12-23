@@ -4,6 +4,8 @@ import SwiftUI
 struct AttachmentList: View {
     let store: MailStore
     let message: MailMessage
+    /// On a wide screen, how this slides when the email changes width. The button at the far end stays where it is.
+    var slide = Moved()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -39,13 +41,13 @@ struct AttachmentList: View {
             .accessibilityHint("Downloads and opens this file")
             if progress != nil {
                 Button("Stop downloading", systemImage: "xmark.circle.fill") { store.received.cancel() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.opalGrey).frame(width: 48, height: 60).contentShape(.rect)
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.opalGrey).frame(width: 48, height: 60).contentShape(.rect).modifier(slide.undone)
             } else {
                 Menu { choices(file) } label: { Image(systemName: "ellipsis").foregroundStyle(Color.opalGrey).frame(width: 48, height: 60).contentShape(.rect) }
-                    .buttonStyle(.plain).accessibilityLabel("More for \(file.name)")
+                    .buttonStyle(.plain).accessibilityLabel("More for \(file.name)").modifier(slide.undone)
             }
         }
-        .background(Color.opalRaised, in: .rect(cornerRadius: 14))
+        .background { RoundedRectangle(cornerRadius: 14).fill(Color.opalRaised).modifier(slide.stretched) }
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
         .contextMenu { choices(file) }
     }

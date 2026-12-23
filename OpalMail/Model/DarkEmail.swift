@@ -17,8 +17,8 @@ enum DarkEmail {
       const root = document.documentElement, body = document.body;
       const show = () => { root.style.setProperty("animation", "none", "important"); root.style.setProperty("visibility", "visible", "important"); };
       try {
-        // The same black as the page around it.
-        const page = [14, 13, 18], white = [255, 255, 255];
+        // The same black as the page around it, `opalBase`.
+        const page = [0, 0, 0], white = [255, 255, 255];
         const all = [root, body, ...body.querySelectorAll("*")];
         // Rather white than frozen.
         if (all.length > 12000) return;
