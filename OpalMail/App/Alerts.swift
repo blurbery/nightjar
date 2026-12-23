@@ -39,7 +39,15 @@ struct AlertSystem {
     /// Where Apple reaches this device, or nil if it can't be found out now.
     var token: () async -> String?
 
-    static let live = AlertSystem(isAllowed: { (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false }, token: { await DeviceToken.shared.get() })
+    /// Asks for whatever this version uses and an earlier one didn't. iOS shows nothing for that.
+    var catchUp: () async -> Void = {}
+
+    private static let options: UNAuthorizationOptions = [.alert, .sound, .badge]
+    static let live = AlertSystem(isAllowed: { (try? await UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false }, token: { await DeviceToken.shared.get() }, catchUp: {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized, settings.badgeSetting == .notSupported else { return }
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: options)
+    })
 }
 
 /// iOS hands this over through the app delegate, some time after it is asked for.
@@ -191,6 +199,7 @@ final class Alerts {
         // The Keychain couldn't be read when the app started.
         guard let ids = storage.accounts()?.map(\.id) else { return }
         on.formUnion(ids.filter { $0 != turningOn })
+        if !on.isEmpty { await system.catchUp() }
         for id in ids where id != turningOn {
             guard let saved = signIns() else { return }
             guard var account = storage.account(id) else { continue }
@@ -252,8 +261,10 @@ final class Alerts {
 
     private static func take(_ isDone: @Sendable ([AnyHashable: Any]) -> Bool) async {
         let center = UNUserNotificationCenter.current()
-        let ids = await center.deliveredNotifications().filter { isDone($0.request.content.userInfo) }.map(\.request.identifier)
+        let shown = await center.deliveredNotifications().map { (identifier: $0.request.identifier, info: $0.request.content.userInfo) }, ids = shown.filter { isDone($0.info) }.map(\.identifier)
         if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        // Even if nothing went, because someone may have cleared them away themselves.
+        try? await center.setBadgeCount(AlertContent.waiting(shown, without: ids))
     }
 }
 
@@ -297,9 +308,9 @@ extension OrientationLock: UNUserNotificationCenterDelegate {
 
     /// Nothing for the account on screen, whose list shows new email by itself.
     static func presentation(account: String?, isQuiet: Bool) -> UNNotificationPresentationOptions {
-        if isQuiet { return [] }
-        guard let front = AlertEvents.shared.inFront, front.address.accountID == account else { return [.banner, .list, .sound] }
+        if isQuiet { return [.badge] }
+        guard let front = AlertEvents.shared.inFront, front.address.accountID == account else { return [.banner, .list, .sound, .badge] }
         Task { await front.refresh() }
-        return []
+        return [.badge]
     }
 }

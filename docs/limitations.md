@@ -13,7 +13,7 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Deleting labels**: you can make and rename labels, but not delete them or change their colours. Deleting one can't be undone, so do that in Gmail.
 - **Other rules**: a rule can only be for one sender, and only send their email to one place. For anything else, such as rules by subject, use Gmail's filters.
 - **All accounts together**: one account is open at a time. There is no combined inbox, and new mail in your other accounts isn't counted until you open them, though each can have notifications.
-- **Notification badge and buttons**: the app's icon shows no count, and a notification has no **Archive** or **Reply** of its own.
+- **Notification buttons**: a notification has no **Archive** or **Reply** of its own.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
 - **Permanent deletion**: there is no "Delete forever" or "Empty Bin" action. By design, Opal Mail uses the `gmail.modify` scope instead of full account access, so Gmail removes items in **Bin** and **Spam** automatically after 30 days.
 

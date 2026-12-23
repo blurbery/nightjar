@@ -35,6 +35,11 @@ enum AlertContent {
         content.userInfo = [Self.account: account.id]
     }
 
+    /// The number on the app's icon: how many emails still have a notification waiting, apart from those being taken away.
+    static func waiting(_ shown: [(identifier: String, info: [AnyHashable: Any])], without gone: [String]) -> Int {
+        Set(shown.filter { !gone.contains($0.identifier) }.compactMap { $0.info[email] as? String }).count
+    }
+
     /// Which notifications on screen to take away: earlier quiet ones, and those for emails that need no telling any more.
     static func outdated(_ shown: [(identifier: String, info: [AnyHashable: Any])], gone: Set<String>, in account: String) -> [String] {
         shown.filter { $0.info[quiet] != nil || $0.info[Self.account] as? String == account && ($0.info[email] as? String).map(gone.contains) == true }.map(\.identifier)

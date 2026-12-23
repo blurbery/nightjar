@@ -237,6 +237,7 @@ Turn on **New email** in **Settings > Notifications**. iOS asks for permission t
 - A notification says who the email is from and its subject. With more than one account on, it also says which account it came to.
 - You hear only about new email in **Primary**, the same as the list shows. **Social**, **Promotions** and the rest never notify you.
 - Tap one to open that email, in its own account. If you are writing an email, that stays open instead.
+- The number on the app's icon is how many emails still have a notification waiting, in every account that has them on. It isn't everything unread, so older email doesn't count. It goes down as you read, archive or delete them, here or on another device. If you clear the notifications away yourself, it goes the next time you open the app.
 - Opening an email clears its notification. If you read, archive or delete it on another device, it is cleared the next time your device hears from Gmail.
 - While the account is open on screen, the list updates by itself and nothing is announced.
 - Now and then a silent **No new email** can appear among your notifications. See [Limitations](limitations.md#known-limits).
