@@ -29,26 +29,65 @@ enum AddressEntry {
 struct AddressField: View {
     let title: String
     @Binding var text: String
+    let known: AddressBook
     /// Return with nothing typed.
     let next: () -> Void
     @State private var done: [String]
     @State private var typed = Self.start
     /// Tapped once. Tapping again, or the delete key, removes it.
     @State private var chosen: Int?
+    @State private var suggested = Suggestions()
     @FocusState private var isFocused: Bool
 
     /// An invisible first character, because the keyboard only reports its delete key when there is something to delete.
     private static let start = "\u{200B}"
     private var typing: String { typed.replacing(Self.start, with: "") }
 
-    init(title: String, text: Binding<String>, next: @escaping () -> Void) {
+    init(title: String, text: Binding<String>, known: AddressBook = AddressBook(), next: @escaping () -> Void) {
         self.title = title
+        self.known = known
         _text = text
         self.next = next
         _done = State(initialValue: Draft().recipients(text.wrappedValue))
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            field
+            if isFocused { suggestions }
+        }
+        .onChange(of: typed) {
+            edited()
+            suggested.typed(typing, from: known, leavingOut: done)
+        }
+        .onChange(of: known) { suggested.learned(typing, from: known, leavingOut: done) }
+        .onChange(of: isFocused) { if !isFocused { finish(); chosen = nil } }
+    }
+
+    /// People you have written to before who match what is typed so far. Nothing is added until one is tapped.
+    @ViewBuilder private var suggestions: some View {
+        ForEach(suggested.people, id: \.address) { person in
+            Button { choose(person) } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    if person.name != person.address { Text(person.name).font(.subheadline.weight(.semibold)) }
+                    Text(person.address).font(person.name == person.address ? .subheadline : .footnote).foregroundStyle(person.name == person.address ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.opalGrey)).truncationMode(.middle)
+                }
+                .lineLimit(1).padding(.leading, 42).padding(.trailing, 14)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine).accessibilityHint("Adds this address")
+        }
+    }
+
+    private func choose(_ person: MailContact) {
+        done.append(person.address)
+        typed = Self.start
+        isFocused = true
+        save()
+    }
+
+    private var field: some View {
         HStack(alignment: .top, spacing: 0) {
             Text(title).font(.subheadline).foregroundStyle(Color.opalGrey).frame(minWidth: 28, minHeight: 48, alignment: .leading).accessibilityHidden(true)
             Flow(spacing: 6, lastWidth: typing.isEmpty ? 40 : 150) {
@@ -65,8 +104,6 @@ struct AddressField: View {
         .padding(.leading, 14).padding(.trailing, 8)
         .contentShape(.rect)
         .onTapGesture { isFocused = true }
-        .onChange(of: typed) { edited() }
-        .onChange(of: isFocused) { if !isFocused { finish(); chosen = nil } }
     }
 
     private func pill(_ address: String, _ index: Int) -> some View {

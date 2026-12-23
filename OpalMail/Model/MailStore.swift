@@ -144,6 +144,11 @@ final class MailStore {
     let received: ReceivedFiles
     /// Emails on screen now, whose contents are worth having ready.
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    /// People you have written to, offered as you type an address.
+    private(set) var addressBook = AddressBook()
+    @ObservationIgnored private var peopleTask: Task<Void, Never>?
+    /// The next of your sent emails to look at, and how many more pages to read.
+    @ObservationIgnored private var sentPages: (next: String?, left: Int) = (nil, 4)
     /// The saved draft being fetched.
     private(set) var openingDraft: String?
     /// Waiting for you to confirm.
@@ -388,8 +393,9 @@ final class MailStore {
         sender = nil
         naming = nil
         generation += 1
-        [accountTask, loadTask, moreTask, countTask, readTask, runner, retry, prefetchTask, checkTask, senderTask, ruleTask].forEach { $0?.cancel() }
+        [accountTask, loadTask, moreTask, countTask, readTask, runner, retry, prefetchTask, checkTask, senderTask, ruleTask, peopleTask].forEach { $0?.cancel() }
         operations = []
+        addressBook = AddressBook()
         received.stop()
     }
 
@@ -1353,6 +1359,20 @@ final class MailStore {
 
     // MARK: Writing
 
+    /// Looks at who your latest 100 emails went to, once, the first time you write one. If it is cut off, the next one carries on.
+    func loadAddresses() {
+        guard !isStopped, peopleTask == nil, sentPages.left > 0 else { return }
+        peopleTask = Task { [service] in
+            defer { peopleTask = nil }
+            // Only a convenience, so a problem isn't worth a message. Typing a whole address always works.
+            while sentPages.left > 0, let page = try? await service.sentEmails(pageToken: sentPages.next) {
+                guard !Task.isCancelled else { return }
+                page.emails.forEach { addressBook.add($0) }
+                sentPages = (page.next, page.next == nil ? 0 : sentPages.left - 1)
+            }
+        }
+    }
+
     func compose() { draft = Draft().signed(settings.signatureToAdd) }
 
     /// The newest email here that belongs to the list it was opened from. In Bin, that is the newest one in the bin,
@@ -1455,6 +1475,7 @@ final class MailStore {
             throw error
         }
         finished(draft)
+        addressBook.add(SentEmail(people: [draft.to, draft.cc, draft.bcc].flatMap(draft.recipients).map { MailContact(name: $0, address: $0) }, date: .now))
         show(Toast(text: "Email sent"))
         if draft.threadID != nil, draft.threadID == reading?.threadID { loadMessages() }
         Task { await refresh() }
@@ -1948,6 +1969,9 @@ final class MailStore {
             }
         }
     }
+
+    /// Waits for the addresses being looked up. Used by tests.
+    func addressesLoaded() async { await peopleTask?.value }
 
     /// Waits for emails being fetched ahead. Used by tests.
     func settleFetchingAhead() async { await prefetchTask?.value }

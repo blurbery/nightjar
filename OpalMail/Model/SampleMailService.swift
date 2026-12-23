@@ -104,6 +104,11 @@ actor SampleMailService: MailService {
             .map { SenderEmail(id: $0.id, subject: $0.subject, date: $0.date, thread: $0) }
     }
 
+    func sentEmails(pageToken: String?) -> (emails: [SentEmail], next: String?) {
+        let names = ["Maya Fernandes", "Sam Okafor", "Tom Reyes", "Maya Fernandes", "Priya Shah", "Leo Marsh", "Nina Cole"]
+        return (names.enumerated().map { SentEmail(people: [MailContact(name: $1, address: Self.address(of: $1))], date: .now.addingTimeInterval(Double(-$0) * 86_400)) }, nil)
+    }
+
     func messages(in threadID: String) throws -> [MailMessage] {
         guard let thread = threads.first(where: { $0.id == threadID }) else { throw MailError.badResponse }
         if let draft = written[threadID] {
