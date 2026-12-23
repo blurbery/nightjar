@@ -10,7 +10,7 @@ struct MenuTitleTests {
         let window = UIWindow(windowScene: scene), session = Session(config: nil)
         session.openSample()
         let store = try #require(session.store)
-        window.rootViewController = UIHostingController(rootView: NavigationStack { ThreadListView(store: store, session: session, isWide: isWide) {} }.frame(width: width))
+        window.rootViewController = UIHostingController(rootView: NavigationStack { ThreadListView(store: store, session: session, isWide: isWide) {} }.frame(width: width).frame(maxWidth: .infinity, alignment: .leading))
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
@@ -24,11 +24,19 @@ struct MenuTitleTests {
     private func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
     private func bars(_ window: UIWindow) -> [UIView] { views(window).filter { $0 is UINavigationBar && !$0.isHidden && $0.alpha > 0 } }
 
-    /// Everything VoiceOver would find, by name and place.
-    private func spoken(_ object: NSObject, _ window: UIWindow) -> [(name: String, frame: CGRect)] {
-        let own = object.isAccessibilityElement ? [(object.accessibilityLabel ?? "", window.convert(object.accessibilityFrame, from: nil))] : []
-        let children = (object.accessibilityElements as? [NSObject]) ?? (object as? UIView)?.subviews ?? []
-        return own + children.flatMap { spoken($0, window) }
+    /// Whether anything is drawn here, told by its brightness not being the same all over. VoiceOver's names for things would
+    /// say more, but iOS only makes those while something like VoiceOver is on.
+    private func isDrawn(_ rect: CGRect, _ window: UIWindow) throws -> Bool {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
+            window.drawHierarchy(in: CGRect(origin: CGPoint(x: -rect.minX, y: -rect.minY), size: window.bounds.size), afterScreenUpdates: true)
+        }
+        let width = Int(rect.width), height = Int(rect.height)
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let context = try #require(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+        context.draw(try #require(image.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
+        return Int(pixels.max()!) - Int(pixels.min()!) > 100
     }
 
     /// iOS swaps anything that doesn't fit in its bar for a "…" button. While the menu slides the list is too narrow for a
@@ -36,8 +44,10 @@ struct MenuTitleTests {
     @Test(arguments: [231, 300, 475] as [CGFloat]) func menuButtonAndTitleAreAlwaysThere(width: CGFloat) async throws {
         try await withList(isWide: true, width: width) { window in
             #expect(bars(window).isEmpty)
-            let found = spoken(window, window), names = found.map(\.name)
-            #expect(names.contains("Show menu") && names.contains("Primary"), "\(names)")
+            // Inside the button's circle, where the title starts, and the gap under both.
+            let button = try isDrawn(CGRect(x: 24, y: 35, width: 26, height: 26), window), title = try isDrawn(CGRect(x: 68, y: 35, width: 60, height: 26), window)
+            let gap = try isDrawn(CGRect(x: 68, y: 71, width: 60, height: 18), window)
+            #expect(button && title && !gap, "button \(button), title \(title), gap \(gap)")
         }
     }
 
