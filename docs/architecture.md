@@ -21,7 +21,7 @@ flowchart LR
 - **`OpalMail/App/`**: `OpalMailApp` and `Session` own sign-in lifecycle and hold the active `MailStore` and `AppSettings`.
 - **`OpalMail/Model/`**: value models (`Mail`, `MailAttachment`, `Mailbox`, `UserLabel`, `SenderRule`, `Draft`, `MailContact`, `HTMLBody`, `SimpleHTML`, `HTMLText`), the `MailService` protocol, `SampleMailService`, `Reading`, `ReceivedFiles`, `FileShelf`, `AppSettings` and `MailStore`.
 - **`OpalMail/Gmail/`**: `GoogleAuth` (PKCE sign-in, token refresh, Keychain), `GmailService` (direct REST calls, retries, summary cache), `Download` (files) and `GmailModels` (MIME decoding, charset handling, HTML unescaping).
-- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView` / `SidebarView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `LabelViews`, `SenderView`, `RuleViews`, `ComposeView`, `SettingsView`, `HTMLMessage` and `Style`.
+- **`OpalMail/Views/`**: `WelcomeView`, `MailboxView`, `MenuView`, `ThreadListView`, `ThreadView`, `AttachmentList`, `FilePresenter`, `ActionItems`, `LabelViews`, `SenderView`, `RuleViews`, `ComposeView`, `SettingsView`, `HTMLMessage` and `Style`.
 
 ## MailStore
 
@@ -159,11 +159,13 @@ Emails follow a two-path renderer:
 
 ## Colours
 
-[Style.swift](../OpalMail/Views/Style.swift) names every tone, each with a light and a dark value: `opalBase` for the list and the open email, `opalSide` for the sidebar and menu, `opalRaised` for fields, `opalSelected` for the open or ticked row, and `opalGrey` for quieter words. Use these instead of system greys. Text needs a contrast of at least 4.5:1, so `opalOrange` is for marks only and `opalOrangeText` is for words.
+[Style.swift](../OpalMail/Views/Style.swift) names every tone, each with a light and a dark value: `opalBase` for the list and the open email, `opalSide` for the menu, `opalRaised` for fields, `opalSelected` for the open or ticked row, and `opalGrey` for quieter words. Use these instead of system greys. Text needs a contrast of at least 4.5:1, so `opalOrange` is for marks only and `opalOrangeText` is for words.
 
 ## Layouts
 
 [MailboxView.swift](../OpalMail/Views/MailboxView.swift) branches on `horizontalSizeClass`:
 
-- **`CompactLayout`** (iPhone and closed iPhone Duo): a single `NavigationStack` with `ThreadListView` pushing `ThreadView`, plus a custom left-aligned `Drawer` overlay for `MenuView`. `ThreadListView` and `ThreadView` read `@Environment(\.toolbarVerticalEdge)` to detect when iOS places a vertical side dock (closed Duo) and adjust toolbar item placements and horizontal margins accordingly.
-- **`WideLayout`** (open iPhone Duo and iPad): a balanced two-column `NavigationSplitView` (`SidebarView` at 216 pt wide, plus a detail `HStack` containing `ThreadListView` and `ThreadView`). It uses two columns rather than three so the system does not overlay a third column over the list at the Duo's open width. `listWidth(_:)` inspects `proxy.reservedRegions(kind: .division, options: .includeInactive)` to end the list column at the Duo's vertical fold, falling back to 42% of available width (clamped between 260 and 340 pt) on iPad.
+- **`menuPanel()`** gives the menu its glass and shape: `ConcentricRectangle` follows the screen's corners, but is never less than 30 pt.
+- **`OrientationLock`** ([OrientationLock.swift](../OpalMail/App/OrientationLock.swift)) keeps a closed Duo upright. `HingeReader` hears about folding from `UIHingeInteraction`.
+- **`CompactLayout`** (iPhone and closed iPhone Duo): a single `NavigationStack` with `ThreadListView` pushing `ThreadView`, plus `MenuDrawer`, which slides `MenuView` over it and stops short of a side dock. `ThreadListView` and `ThreadView` read `@Environment(\.toolbarVerticalEdge)` to detect when iOS places a vertical side dock (closed Duo) and adjust toolbar item placements and horizontal margins accordingly.
+- **`WideLayout`** (open iPhone Duo and iPad): `MenuView`, `ThreadListView` and `ThreadView` in one row. Below 820 pt there is only room for the last two, and `MenuDrawer` floats the menu over them, no taller than 660 pt. Apple's `NavigationSplitView` isn't used, because its sidebar can't float or change its height. `listWidth(_:)` inspects `proxy.reservedRegions(kind: .division, options: .includeInactive)` to end the list column at the Duo's vertical fold, falling back to 42% of available width (clamped between 260 and 340 pt) on iPad.

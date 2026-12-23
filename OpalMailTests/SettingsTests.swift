@@ -85,6 +85,8 @@ struct SettingsTests {
         let settings = AppSettings()
         #expect(settings.leftSwipe(in: .primary) == [.archive, .delete] && settings.rightSwipe(in: .primary) == [.read])
         // The first is what a full swipe does, and by default that never deletes email.
+        // The menu leaves none out, and shows none twice.
+        #expect(Set(Mailbox.groups.joined()) == Set(Mailbox.main + Mailbox.folders) && Mailbox.groups.joined().count == Mailbox.main.count + Mailbox.folders.count)
         for box in Mailbox.main + Mailbox.folders where box != .drafts { #expect(settings.leftSwipe(in: box).first != .delete && settings.rightSwipe(in: box).first != .delete) }
         for (left, right) in [(SwipeAction.archive, SwipeAction.read), (.delete, .archive), (.nothing, .nothing), (.star, .delete)] {
             settings.swipeLeft = left
@@ -399,6 +401,12 @@ struct SettingsTests {
     }
 
     // MARK: Appearance
+
+    /// Only a closed Duo stays upright.
+    @Test func aClosedDuoStaysUpright() {
+        #expect(OrientationLock.allowed(whenClosed: true, on: .phone) == .portrait)
+        #expect(OrientationLock.allowed(whenClosed: false, on: .phone) == .allButUpsideDown && OrientationLock.allowed(whenClosed: false, on: .pad) == .all)
+    }
 
     @Test func appearanceReachesTheWholeWindow() throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

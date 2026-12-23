@@ -5,6 +5,8 @@ struct ThreadListView: View {
     let store: MailStore
     let session: Session
     let isWide: Bool
+    /// Beside the list there is none while the menu is showing.
+    var showsMenuButton = false
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -110,6 +112,7 @@ struct ThreadListView: View {
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
+                if isWide, showsMenuButton { ToolbarItem(placement: .topBarLeading) { Button("Show menu", systemImage: "sidebar.left", action: openMenu) } }
                 ToolbarItem(placement: .topBarLeading) { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
                     .sharedBackgroundVisibility(.hidden)
             }

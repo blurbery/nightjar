@@ -76,7 +76,7 @@ private struct CompactLayout: View {
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
-        .overlay { Drawer(isOpen: showsMenu, close: close) { MenuView(store: store, onPick: close) } }
+        .overlay { MenuDrawer(store: store, isOpen: showsMenu, place: .cover, close: close) }
     }
 
     private func close() { withAnimation(.snappy) { showsMenu = false } }
@@ -86,27 +86,42 @@ private struct CompactLayout: View {
     }
 }
 
-/// Open Duo and iPad: Apple's own sidebar, then the list and message side by side.
-/// Two columns, not three, because the system lays a third over the list at the Duo's width.
+/// Open Duo and iPad: the menu, then the list and message side by side. The menu stays beside them if there is room, and
+/// otherwise comes over them when asked for.
 private struct WideLayout: View {
     let store: MailStore
     let session: Session
-    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var showsMenu = true
+    @State private var showsMenuOver = false
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(store: store).navigationSplitViewColumnWidth(216)
-        } detail: {
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    NavigationStack { ThreadListView(store: store, session: session, isWide: true) {} }.frame(width: listWidth(proxy))
-                    Divider().ignoresSafeArea()
-                    NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+        GeometryReader { screen in
+            let hasRoom = screen.size.width >= 820
+            HStack(spacing: 0) {
+                if hasRoom, showsMenu {
+                    MenuView(store: store, place: .beside) { withAnimation(.snappy) { showsMenu = false } }
+                        .menuPanel().frame(width: 212).padding(MenuDrawer.gap)
+                        .ignoresSafeArea(edges: [.vertical, .leading])
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        NavigationStack {
+                            ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !hasRoom || !showsMenu) { withAnimation(.snappy) { if hasRoom { showsMenu = true } else { showsMenuOver = true } } }
+                        }
+                        .frame(width: listWidth(proxy))
+                        Divider().ignoresSafeArea()
+                        NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
+                    }
                 }
             }
+            .accessibilityHidden(showsMenuOver && !hasRoom)
+            .overlay { MenuDrawer(store: store, isOpen: showsMenuOver && !hasRoom, place: .floating) { withAnimation(.snappy) { showsMenuOver = false } } }
+            // Turned, so the one beside the list takes over.
+            .onChange(of: hasRoom) { showsMenuOver = false }
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(Color.opalBase)
         .onAppear { store.isBesideList = true }
     }
 
@@ -131,27 +146,55 @@ private struct WideLayout: View {
     }
 }
 
-/// A menu that slides over the screen from the left.
-private struct Drawer<Content: View>: View {
+/// The menu, sliding over the screen from the left.
+private struct MenuDrawer: View {
+    /// The same on every side.
+    static let gap: CGFloat = 7
+    let store: MailStore
     let isOpen: Bool
+    let place: MenuView.Place
     let close: () -> Void
-    @ViewBuilder let content: Content
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+
+    /// On a closed Duo it fills the page, and stops short of the dock so the time and buttons stay in view.
+    private var hasDock: Bool { place == .cover && dockEdge != nil }
+
+    /// An iPad and iPhone show the time at the top. An open Duo leaves far more room there than the menu needs.
+    private func topRoom(_ inset: CGFloat) -> CGFloat {
+        let room = max(inset - Self.gap - 8, 0)
+        return hasDock ? 0 : place == .floating ? min(room, 20) : room
+    }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            if isOpen {
-                Color.black.opacity(0.4).ignoresSafeArea().onTapGesture(perform: close).transition(.opacity).accessibilityHidden(true)
-                content
-                    .frame(maxWidth: 318)
-                    .background(Color.opalSide, in: .rect(cornerRadius: 34))
-                    .clipShape(.rect(cornerRadius: 34))
-                    .padding(8)
-                    .transition(.move(edge: .leading))
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityAction(.escape, close)
+        GeometryReader { screen in
+            ZStack(alignment: .topLeading) {
+                if isOpen {
+                    // Beside a dock, the page behind fades so it doesn't show around the edges. The dock itself stays clear.
+                    Color.black.opacity(hasDock ? 0.001 : 0.4).onTapGesture(perform: close).transition(.opacity).accessibilityHidden(true)
+                    if hasDock { Color.opalBase.opacity(0.88).frame(width: screen.safeAreaInsets.leading + screen.size.width).allowsHitTesting(false).transition(.opacity) }
+                    MenuView(store: store, place: place, close: close)
+                        .padding(.top, topRoom(screen.safeAreaInsets.top))
+                        .menuPanel()
+                        // On a tall screen it is no longer than it would be on a wide one.
+                        .frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width - Self.gap : 318, maxHeight: place == .floating ? min(660, screen.size.height * 0.75) : .infinity, alignment: .top)
+                        .padding(Self.gap)
+                        .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
+                        .transition(.move(edge: .leading))
+                        .accessibilityAddTraits(.isModal)
+                        .accessibilityAction(.escape, close)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .ignoresSafeArea(edges: [.horizontal, .bottom])
+    }
+}
+
+private extension View {
+    /// Glass, but mostly the menu's own colour, so nothing behind makes it hard to read. Its corners follow the screen's,
+    /// but are always round, even beside a closed Duo's hinge where the screen's are nearly square.
+    func menuPanel() -> some View {
+        let shape = ConcentricRectangle(corners: .concentric(minimum: 30), isUniform: false)
+        return clipShape(shape).glassEffect(.regular.tint(.opalSide.opacity(0.75)), in: shape)
     }
 }
