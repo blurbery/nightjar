@@ -76,7 +76,7 @@ private struct CompactLayout: View {
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
         .accessibilityHidden(showsMenu)
-        .overlay { MenuDrawer(store: store, isOpen: showsMenu, place: .cover, close: close) }
+        .overlay { MenuDrawer(store: store, session: session, isOpen: showsMenu, close: close) }
     }
 
     private func close() { withAnimation(.snappy) { showsMenu = false } }
@@ -86,51 +86,52 @@ private struct CompactLayout: View {
     }
 }
 
-/// Open Duo and iPad: the menu, then the list and message side by side. The menu stays beside them if there is room, and
-/// otherwise comes over them when asked for.
+/// Open Duo and iPad: the account rail, then the list and message side by side. The folders slide out of the rail, moving the
+/// list along if there is room, and over it if there isn't.
 private struct WideLayout: View {
     let store: MailStore
     let session: Session
-    private static let menuWidth: CGFloat = 212
     /// One movement for the panel and the page beside it, with no bounce.
     private static let glide = Animation.smooth(duration: 0.38)
-    @State private var showsMenu = true
-    @State private var showsMenuOver = false
+    @State private var showsFolders = true
+    @State private var showsFoldersOver = false
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
     var body: some View {
         GeometryReader { screen in
-            let hasRoom = screen.size.width >= 820
-            let isBeside = hasRoom && showsMenu
-            ZStack(alignment: .leading) {
+            let hasRoom = screen.size.width >= 820, shows = hasRoom ? showsFolders : showsFoldersOver, width: CGFloat = hasRoom ? 220 : 300
+            ZStack(alignment: .topLeading) {
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
-                        NavigationStack {
-                            ThreadListView(store: store, session: session, isWide: true, showsMenuButton: !isBeside) { withAnimation(hasRoom ? Self.glide : .snappy) { if hasRoom { showsMenu = true } else { showsMenuOver = true } } }
-                        }
-                        .frame(width: listWidth(proxy))
+                        NavigationStack { ThreadListView(store: store, session: session, isWide: true) {} }.frame(width: listWidth(proxy))
                         Divider().ignoresSafeArea()
                         NavigationStack { detail.toolbar { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                     }
                 }
-                .padding(.leading, isBeside ? Self.menuWidth + MenuDrawer.gap * 2 : 0)
-                if hasRoom {
-                    // Always there, so it only has to slide. Making it each time is what would make it stutter.
-                    MenuView(store: store, place: .beside) { withAnimation(Self.glide) { showsMenu = false } }
-                        .menuPanel().frame(width: Self.menuWidth).padding(MenuDrawer.gap)
-                        .ignoresSafeArea(edges: [.vertical, .leading])
-                        .offset(x: isBeside ? 0 : -Self.menuWidth - 60)
-                        .allowsHitTesting(isBeside).accessibilityHidden(!isBeside)
-                }
+                .padding(.leading, (hasRoom && shows ? width : AccountRail.width) + MenuPanel.gap * 2)
+                .accessibilityHidden(!hasRoom && shows)
+                if !hasRoom, shows { Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { close() }.transition(.opacity).accessibilityHidden(true) }
+                MenuView(store: store, session: session, place: .beside(showsFolders: shows, width: width)) {
+                    withAnimation(Self.glide) { if hasRoom { showsFolders.toggle() } else { showsFoldersOver.toggle() } }
+                } done: { if !hasRoom { close() } }
+                    .padding(.top, topRoom(screen.safeAreaInsets.top))
+                    .modifier(MenuPanel())
+                    // On a tall screen it is no longer than it would be on a wide one.
+                    .frame(maxHeight: hasRoom ? .infinity : min(660, screen.size.height * 0.75), alignment: .top)
+                    .padding(MenuPanel.gap)
+                    .ignoresSafeArea(edges: [.vertical, .leading])
+                    .accessibilityAction(.escape) { if !hasRoom { close() } }
             }
-            .accessibilityHidden(showsMenuOver && !hasRoom)
-            .overlay { MenuDrawer(store: store, isOpen: showsMenuOver && !hasRoom, place: .floating) { withAnimation(.snappy) { showsMenuOver = false } } }
-            // Turned, so the one beside the list takes over.
-            .onChange(of: hasRoom) { showsMenuOver = false }
+            // Turned, so the folders have a place of their own again.
+            .onChange(of: hasRoom) { showsFoldersOver = false }
         }
         .background(Color.opalBase)
         .onAppear { store.isBesideList = true }
     }
+
+    private func close() { withAnimation(Self.glide) { showsFoldersOver = false } }
+    /// An iPad shows the time at the top. An open Duo leaves far more room there than the menu needs.
+    private func topRoom(_ inset: CGFloat) -> CGFloat { min(max(inset - MenuPanel.gap - 8, 0), 20) }
 
     /// The list ends at the Duo's fold. Without one, it takes a comfortable share of the space beside the sidebar.
     private func listWidth(_ proxy: GeometryProxy) -> CGFloat {
@@ -153,39 +154,29 @@ private struct WideLayout: View {
     }
 }
 
-/// The menu, sliding over the screen from the left.
+/// The menu, sliding over the page of a closed Duo or an iPhone.
 private struct MenuDrawer: View {
-    /// The same on every side.
-    static let gap: CGFloat = 7
     let store: MailStore
+    let session: Session
     let isOpen: Bool
-    let place: MenuView.Place
     let close: () -> Void
     @Environment(\.toolbarVerticalEdge) private var dockEdge
 
-    /// A closed Duo's dock stays bright, so the time and buttons are in view.
-    private var hasDock: Bool { place == .cover && dockEdge != nil }
-
-    /// An iPad and iPhone show the time at the top. An open Duo leaves far more room there than the menu needs.
-    private func topRoom(_ inset: CGFloat) -> CGFloat {
-        let room = max(inset - Self.gap - 8, 0)
-        return hasDock ? 0 : place == .floating ? min(room, 20) : room
-    }
-
     var body: some View {
         GeometryReader { screen in
+            // A closed Duo's dock stays bright, so the time and buttons are in view, and the menu fills the page beside it.
+            let hasDock = dockEdge != nil, page = screen.safeAreaInsets.leading + screen.size.width
             ZStack(alignment: .topLeading) {
                 if isOpen {
                     // Tapping anywhere else closes it, the dock included, but only the page is dimmed.
                     Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
                     // Beside a dock it is the page's own colour, so no line shows where it ends.
-                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width : .infinity).allowsHitTesting(false).transition(.opacity)
-                    MenuView(store: store, place: place, close: close)
-                        .padding(.top, topRoom(screen.safeAreaInsets.top))
-                        .menuPanel()
-                        // On a tall screen it is no longer than it would be on a wide one.
-                        .frame(maxWidth: hasDock ? screen.safeAreaInsets.leading + screen.size.width - Self.gap : 340, maxHeight: place == .floating ? min(660, screen.size.height * 0.75) : .infinity, alignment: .top)
-                        .padding(Self.gap)
+                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).allowsHitTesting(false).transition(.opacity)
+                    MenuView(store: store, session: session, place: .cover, toggle: close, done: close)
+                        .padding(.top, hasDock ? 0 : max(screen.safeAreaInsets.top - MenuPanel.gap - 8, 0))
+                        .modifier(MenuPanel())
+                        .frame(maxWidth: hasDock ? page - MenuPanel.gap : 340, maxHeight: .infinity, alignment: .top)
+                        .padding(MenuPanel.gap)
                         .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
                         .transition(.move(edge: .leading))
                         .accessibilityAddTraits(.isModal)
@@ -198,14 +189,13 @@ private struct MenuDrawer: View {
     }
 }
 
-private extension View {
-    /// Dark glass at night, pale glass by day. Its corners follow the screen's, but are always round, even beside a closed
-    /// Duo's hinge where the screen's are nearly square.
-    func menuPanel() -> some View { modifier(MenuPanel()) }
-}
-
+/// Dark glass at night, pale glass by day. Its corners follow the screen's, but are always round, even beside a closed Duo's
+/// hinge where the screen's are nearly square.
+///
 /// Made from a material and a fill, because Apple's own glass is never as dark as the page at night.
 private struct MenuPanel: ViewModifier {
+    /// Between it and the screen, the same on every side.
+    static let gap: CGFloat = 7
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {

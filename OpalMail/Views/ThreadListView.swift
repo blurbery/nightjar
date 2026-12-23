@@ -5,8 +5,6 @@ struct ThreadListView: View {
     let store: MailStore
     let session: Session
     let isWide: Bool
-    /// Beside the list there is none while the menu is showing.
-    var showsMenuButton = false
     let openMenu: () -> Void
     /// Which rows are on screen. Not observed, because it changes constantly while scrolling.
     @State private var onScreen = OnScreen()
@@ -112,19 +110,7 @@ struct ThreadListView: View {
         .toolbar {
             ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
             if (isWide || dockEdge == nil) && !store.isSelecting && store.activeSearch == nil && (isWide || !store.isSearching) {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 0) {
-                        // Part of the title, so the title slides along when this comes and goes. As an item of its own, the
-                        // bar would fade everything out and in again.
-                        if isWide {
-                            Button("Show menu", systemImage: "sidebar.left", action: openMenu)
-                                .labelStyle(.iconOnly).font(.body.weight(.medium)).buttonStyle(.plain).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-                                .opacity(showsMenuButton ? 1 : 0).frame(width: showsMenuButton ? 54 : 0, alignment: .leading)
-                                .allowsHitTesting(showsMenuButton).accessibilityHidden(!showsMenuButton)
-                        }
-                        Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader)
-                    }
-                }
+                ToolbarItem(placement: .topBarLeading) { Text(store.title(of: store.mailbox)).font(.title.bold()).fixedSize().accessibilityAddTraits(.isHeader) }
                     .sharedBackgroundVisibility(.hidden)
             }
             if store.isSelecting && !isWide {
