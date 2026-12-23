@@ -56,6 +56,26 @@ struct LabelTag: View {
     }
 }
 
+/// Says something once, in the way of nothing.
+struct TipRow: View {
+    let tip: Tip
+    let settings: AppSettings
+
+    var body: some View {
+        if !settings.doneTips.contains(tip) {
+            HStack(spacing: 8) {
+                Image(systemName: "hand.tap").foregroundStyle(.tint).accessibilityHidden(true)
+                Text(tip.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Close tip", systemImage: "xmark") { withAnimation(.snappy) { settings.finish(tip) } }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).font(.footnote.weight(.semibold)).foregroundStyle(Color.opalGrey).frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .padding(.leading, 14)
+            .background(Color.opalSelected, in: .rect(cornerRadius: 14))
+        }
+    }
+}
+
 /// An empty screen, with the app's own envelope.
 struct EmptyScreen: View {
     let title: String, text: String

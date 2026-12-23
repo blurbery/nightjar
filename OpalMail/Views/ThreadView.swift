@@ -39,6 +39,8 @@ struct ThreadView: View {
                         Button("\(hidden) earlier emails", systemImage: "ellipsis.bubble") { withAnimation(.snappy) { showsAll = true } }
                             .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    // Not both tips on someone's first email.
+                    if store.settings.doneTips.contains(.select), messages.contains(where: { MailContact.isAddress($0.from.address) }) { TipRow(tip: .sender, settings: store.settings) }
                     ForEach(messages.dropFirst(hidden)) { message in
                         MessageView(store: store, message: message, reading: reading, loadsUnasked: store.loadsImagesUnasked(in: message), retry: store.retryBodies, showSender: { store.showSender(message.from) }) { store.toggleExpanded(message) }
                         if message.id != messages.last?.id { Divider() }

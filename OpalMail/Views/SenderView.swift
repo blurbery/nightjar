@@ -71,7 +71,7 @@ struct SenderView: View {
             if rules.count > 1 {
                 ForEach(rules) { rule in Button("Change “\(store.place(of: rule))”", systemImage: "arrow.turn.down.right") { path = [.rule(rule)] } }
             } else {
-                Button("Always send to…", systemImage: "arrow.turn.down.right") {
+                Button("Always move to…", systemImage: "arrow.turn.down.right") {
                     questions.whenAllowed(store) {
                         Task {
                             let rules = await store.knownRules(for: profile.contact.address)

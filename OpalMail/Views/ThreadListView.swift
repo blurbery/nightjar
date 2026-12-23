@@ -176,6 +176,7 @@ private struct ListHeader: View {
                     Text("Gmail deletes these for good after 30 days.").font(.footnote).foregroundStyle(Color.opalGrey)
                 }
                 if !isWide { CategoryBar(store: store) }
+                if !store.threads.isEmpty, store.mailbox != .drafts { TipRow(tip: .select, settings: store.settings) }
             }
         }
         .buttonStyle(.borderless)
@@ -296,7 +297,8 @@ struct ToastView: View {
             .padding(.horizontal, 12)
             .task(id: toast.id) {
                 AccessibilityNotification.Announcement(toast.text).post()
-                try? await Task.sleep(for: .seconds(6))
+                // Longer when it has to be heard first, and then found.
+                try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 25 : 10))
                 if !Task.isCancelled { store.dismissToast(toast.id) }
             }
         }

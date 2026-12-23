@@ -66,7 +66,7 @@ struct DestinationPage: View {
     private var old: SenderRule? { if case .rule(let old) = purpose { old } else { nil } }
 
     var body: some View {
-        SettingsPage(title: isRule ? "Always send to" : "Move all emails to") {
+        SettingsPage(title: isRule ? "Always move to" : "Move all emails to") {
             Section {
                 Text(contact.address).fontWeight(.medium)
                 if isRule { Toggle("Move existing emails too", isOn: $movesExisting) }
@@ -110,7 +110,7 @@ struct DestinationPage: View {
                 finished()
             }
         } else if movesExisting {
-            questions.moving = .init(title: "Always send to \(place)?", text: "New emails from \(contact.address) will go there, and the ones you already have will move too.", action: "Set rule") { set(box, pressed: .now) }
+            questions.moving = .init(title: "Always move to \(place)?", text: "New emails from \(contact.address) will go there, and the ones you already have will move too.", action: "Set rule") { set(box, pressed: .now) }
         } else { set(box, pressed: .now) }
     }
 
@@ -134,7 +134,7 @@ struct RuleSettings: View {
                     Text(error).foregroundStyle(Color.opalGrey)
                     Button("Try again") { questions.whenAllowed(store) { store.loadRules() } }
                 } else if let rules = store.rules {
-                    if rules.isEmpty { Text("No sender rules yet. In an open email, tap the sender's circle, then “Always send to…”.").foregroundStyle(Color.opalGrey) }
+                    if rules.isEmpty { Text("No sender rules yet. In an open email, tap the sender's circle, then “Always move to…”.").foregroundStyle(Color.opalGrey) }
                     ForEach(rules) { rule in
                         Button { open(rule) } label: {
                             HStack {
