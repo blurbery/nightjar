@@ -16,6 +16,8 @@ struct Draft: Identifiable, Sendable {
     var quoted = ""
     /// Something to check before sending.
     var warning: String?
+    /// It began with the person's signature.
+    var isSigned = false
     /// Set when replying, so Gmail keeps the conversation together.
     var threadID: String?
     /// Set once it is saved in Gmail's Drafts.
@@ -144,6 +146,27 @@ struct Draft: Identifiable, Sendable {
 }
 
 extension Draft {
+    /// The same new email with a signature under an empty line to write on, above any quoted text.
+    func signed(_ signature: String?) -> Draft {
+        guard let signature, !isSigned, savedID == nil else { return self }
+        var draft = self
+        draft.body = "\(body)\n\n\(signature)"
+        draft.isSigned = true
+        return draft
+    }
+
+    /// Everything the person can change.
+    private var contents: String { ([to, cc, bcc, subject, rich?.html ?? body] + files.map(\.id.uuidString)).joined(separator: "\u{0}") }
+
+    /// Whether closing would lose anything written since `start`. Only taking out the signature leaves nothing to lose.
+    func hasChanges(since start: Draft) -> Bool {
+        guard contents != start.contents else { return false }
+        guard start.isSigned, body.allSatisfy(\.isWhitespace) else { return true }
+        var unsigned = self
+        (unsigned.body, unsigned.rich) = (start.body, start.rich)
+        return unsigned.contents != start.contents
+    }
+
     /// A draft saved earlier, here or in another app. Throws if its words can't be read, because saving it would lose them.
     init(_ message: GmailMessage, savedID: String, files: [DraftFile], fetched: [String: Data]) throws {
         guard let payload = message.payload, payload.hasWholeBody(fetched: fetched) else { throw MailError.badResponse }

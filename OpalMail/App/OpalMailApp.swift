@@ -3,16 +3,19 @@ import SwiftUI
 
 @main
 struct OpalMailApp: App {
-    @State private var session = Session()
+    @State private var session = Session(settings: AppSettings(defaults: .standard))
 
     var body: some Scene {
         WindowGroup {
-            if let store = session.store {
-                MailboxView(store: store, session: session)
-                    .id(ObjectIdentifier(store))
-            } else {
-                WelcomeView(session: session)
+            Group {
+                if let store = session.store {
+                    MailboxView(store: store, session: session)
+                        .id(ObjectIdentifier(store))
+                } else {
+                    WelcomeView(session: session)
+                }
             }
+            .background(WindowAppearance(appearance: session.settings.appearance))
         }
     }
 }
@@ -26,13 +29,18 @@ final class Session {
     /// Google cancels the whole sign-in when told about a sign-out, so a new one waits for that to finish.
     private(set) var isSigningOut = false
     var errorText: String?
+    private let own: AppSettings
+    /// Sample mail has its own, so trying it shows nothing personal and changes nothing of yours.
+    private var sample = AppSettings()
+    var settings: AppSettings { isSample ? sample : own }
     @ObservationIgnored private var auth: GoogleAuth?
     /// Changes whenever someone signs in or out, so an unfinished sign-in from before can tell it is too late.
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private let storage: SignInStorage
     @ObservationIgnored private let network: URLSession
 
-    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil) {
+    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil) {
+        own = settings ?? AppSettings()
         self.storage = storage
         // Never writes what it downloads to disk, because that is your email. Clears what earlier versions left there.
         let network = network ?? URLSession(configuration: .ephemeral)
@@ -43,14 +51,15 @@ final class Session {
     }
 
     func openSample() {
+        sample = own.forSample()
         isSample = true
-        store = MailStore(service: SampleMailService())
+        store = MailStore(service: SampleMailService(), settings: settings)
     }
 
     private func open(_ auth: GoogleAuth, address: String) {
         self.auth = auth
         isSample = false
-        store = MailStore(service: GmailService(auth: auth, session: network), address: address)
+        store = MailStore(service: GmailService(auth: auth, session: network), address: address, settings: settings)
     }
 
     /// `address` is the only account to accept, for when an unfinished email would be lost by changing to another.
@@ -108,6 +117,8 @@ final class Session {
             store.signedInAgain(using: service)
         } else {
             store?.stop()
+            // It may be someone else's, such as after restoring a backup, which has settings but no sign-in.
+            own.forgetSignature()
             open(candidate, address: address)
         }
         await old?.retire()
@@ -121,7 +132,8 @@ final class Session {
         store?.stop()
         store = nil
         self.auth = nil
-        if !isSample, await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
-        isSample = false
+        guard !isSample else { return isSample = false }
+        own.forgetSignature()
+        if await auth?.signOut() == false { errorText = "This device couldn't delete the saved sign-in. Restart it and sign out again." }
     }
 }

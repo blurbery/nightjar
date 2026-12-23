@@ -12,7 +12,7 @@ struct ComposeView: View {
     @State private var failure: Prompt?
     /// The last try got no answer, so sending again could send two.
     @State private var mayHaveSent = false
-    @State private var original: String
+    @State private var original: Draft
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var browser
@@ -36,7 +36,7 @@ struct ComposeView: View {
         _draft = State(initialValue: draft)
         showsBcc = !draft.bcc.isEmpty
         _showsCc = State(initialValue: !draft.cc.isEmpty)
-        _original = State(initialValue: Self.content(draft))
+        _original = State(initialValue: draft)
     }
 
     var body: some View {
@@ -49,7 +49,7 @@ struct ComposeView: View {
                         Label(warning, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.opalOrangeText).padding(.horizontal, 14).padding(.bottom, 10)
                     }
                     card
-                    BodyField(editor: editor, start: draft.rich ?? RichText(draft.body), prompt: bodyPrompt) { text in
+                    BodyField(editor: editor, start: draft.rich ?? RichText(draft.body), prompt: bodyPrompt, startsAtTop: draft.isSigned) { text in
                         draft.body = text.plain
                         draft.rich = text.isPlain ? nil : text
                     }
@@ -214,10 +214,7 @@ struct ComposeView: View {
         .padding(.bottom, 14)
     }
 
-    private var hasChanges: Bool { preparing > 0 || Self.content(draft) != original }
-    private static func content(_ draft: Draft) -> String {
-        ([draft.to, draft.cc, draft.bcc, draft.subject, draft.rich?.html ?? draft.body] + draft.files.map(\.id.uuidString)).joined(separator: "\u{0}")
-    }
+    private var hasChanges: Bool { preparing > 0 || draft.hasChanges(since: original) }
 
     private var closing: Prompt {
         let isSaved = draft.savedID != nil

@@ -34,6 +34,7 @@ Unit tests use Swift Testing in [OpalMailTests/](../OpalMailTests) and run compl
 - `GmailServiceTests`: OAuth sign-in and sign-out flows, retries, rate limits, token refresh, streaming pages, summary caching and photo validation.
 - `MailStoreTests`: optimistic updates, undo, offline queueing, marking as read, moved mail insertion, prefetching, read-when-seen rules and multi-message threads.
 - `ParsingTests`: contact header parsing, RFC 2822 draft encoding, MIME multipart decoding, character sets, `SimpleHTML`, `HTMLBody` CSP and `Mailbox` membership.
+- `SettingsTests`: defaults, saved and unreadable values, what each setting changes, and the signature.
 - `PerformanceTests`: timing and main-thread latency measurements, disabled by default because results depend on the machine.
 
 Run the default suite in Xcode (`Cmd+U`) or from the command line:

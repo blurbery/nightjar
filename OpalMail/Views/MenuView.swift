@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// The profile menu on a closed Duo and iPhone: the account, every view, labels and sign-out.
+/// The profile menu on a closed Duo and iPhone: the account, every view, labels and Settings.
 struct MenuView: View {
     let store: MailStore
-    let session: Session
     let onPick: () -> Void
 
     var body: some View {
@@ -17,6 +16,8 @@ struct MenuView: View {
                 HStack(spacing: 10) {
                     ProfilePhoto(photo: store.photo, address: store.address)
                     Text(store.address).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    SettingsButton { onPick(); store.isShowingSettings = true }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
@@ -27,12 +28,6 @@ struct MenuView: View {
                     heading("Labels")
                     rows(store.labels.map(Mailbox.label))
                 }
-                Divider().padding(8)
-                Button(role: .destructive) { Task { await session.signOut() } } label: {
-                    Label(session.isSample ? "Leave sample mail" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                        .padding(.horizontal, 11).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 18)
@@ -50,6 +45,14 @@ struct MenuView: View {
                 onPick()
             }
         }
+    }
+}
+
+/// Beside the account at the top, because the end of a long list of labels is far away.
+private struct SettingsButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button("Settings", systemImage: "gearshape", action: action).labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3).frame(width: 44, height: 44).contentShape(.rect)
     }
 }
 
@@ -80,7 +83,6 @@ private struct MenuRow: View {
 /// The same menu as a native sidebar, for an open Duo and iPad.
 struct SidebarView: View {
     let store: MailStore
-    let session: Session
 
     var body: some View {
         List(selection: Binding<Mailbox?> { store.mailbox } set: { if let box = $0, box != store.mailbox { store.show(box) } }) {
@@ -88,15 +90,14 @@ struct SidebarView: View {
                 HStack(spacing: 10) {
                     ProfilePhoto(photo: store.photo, address: store.address)
                     Text(store.address).font(.footnote).foregroundStyle(Color.opalGrey).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    SettingsButton { store.isShowingSettings = true }
                 }
                 .selectionDisabled()
                 rows(Mailbox.main)
             }
             Section("Folders") { rows(Mailbox.folders) }
             if !store.labels.isEmpty { Section("Labels") { rows(store.labels.map(Mailbox.label)) } }
-            Section {
-                Button(session.isSample ? "Leave sample mail" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await session.signOut() } }
-            }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)

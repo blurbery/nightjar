@@ -244,6 +244,8 @@ struct BodyField: UIViewRepresentable {
     let editor: BodyEditor
     let start: RichText
     let prompt: String
+    /// Writing starts above what is there already, such as a signature, not after it.
+    var startsAtTop = false
     let changed: (RichText) -> Void
 
     func makeUIView(context: Context) -> BodyView {
@@ -256,6 +258,7 @@ struct BodyField: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.attributedText = start.attributed(scale: editor.scale)
+        if startsAtTop { view.selectedRange = NSRange(location: 0, length: 0) }
         view.typingAttributes = view.attributedText.length > 0 ? view.typingAttributes : BodyEditor.plain
         view.prompt.text = prompt
         view.accessibilityLabel = prompt

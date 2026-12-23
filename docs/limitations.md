@@ -16,7 +16,6 @@ Opal Mail is an early work in progress. This page lists features that are not bu
 - **Removing or managing labels**: **More > Label as** can add an existing Gmail label, but cannot remove a label or create, rename or delete labels.
 - **Multiple accounts**: only one Google account can be signed in at a time.
 - **Multiple iPad windows**: `UIApplicationSupportsMultipleScenes` is disabled, so the app opens in a single window.
-- **Settings screen**: there is no in-app settings screen yet.
 - **Permanent deletion**: there is no "Delete forever" or "Empty Bin" action. By design, Opal Mail uses the `gmail.modify` scope instead of full account access, so Gmail removes items in **Bin** and **Spam** automatically after 30 days.
 
 ## Known limits
