@@ -190,7 +190,7 @@ private struct MenuDrawer: View {
                     (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).padding(.leading, edge).allowsHitTesting(false).transition(.opacity)
                     MenuView(store: store, session: session, place: .cover, close: close, done: close)
                         .padding(.top, hasDock ? 0 : max(screen.safeAreaInsets.top - MenuPanel.gap - 8, 0))
-                        .modifier(MenuPanel())
+                        .modifier(MenuPanel(isBesideHinge: hasDock))
                         .frame(maxWidth: hasDock ? page - MenuPanel.gap : 340, maxHeight: .infinity, alignment: .top)
                         .padding(MenuPanel.gap).padding(.leading, edge)
                         .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
@@ -205,17 +205,19 @@ private struct MenuDrawer: View {
     }
 }
 
-/// Dark glass at night, pale glass by day. Its corners follow the screen's, but are always round, even beside a closed Duo's
-/// hinge where the screen's are nearly square.
+/// Dark glass at night, pale glass by day. Its corners follow the screen's, so beside a closed Duo's hinge, where the
+/// screen's are nearly square, they are too.
 ///
 /// Made from a material and a fill, because Apple's own glass is never as dark as the page at night.
 private struct MenuPanel: ViewModifier {
     /// Between it and the screen, the same on every side.
     static let gap: CGFloat = 7
+    var isBesideHinge = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let shape = ConcentricRectangle(corners: .concentric(minimum: 30), isUniform: false), isDark = scheme == .dark
+        let hinge: Edge.Corner.Style = isBesideHinge ? .fixed(8) : .concentric(minimum: 30), round = Edge.Corner.Style.concentric(minimum: 30)
+        let shape = ConcentricRectangle(topLeadingCorner: hinge, topTrailingCorner: round, bottomLeadingCorner: hinge, bottomTrailingCorner: round), isDark = scheme == .dark
         content
             .clipShape(shape)
             .background {
