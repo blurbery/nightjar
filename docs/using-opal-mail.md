@@ -190,6 +190,10 @@ When replying, the original email appears in a block below your text and is incl
 - If a file can't be downloaded, or doesn't fit in one email, Opal Mail says so. You can try again or leave it out, and it asks before sending or saving without it.
 - A saved forward keeps its design, pictures and files when you open it again from **Drafts**. If another app has changed it since, Opal Mail tells you when the design can't be kept.
 
+### If the app closes while you're writing
+
+iOS can close Opal Mail while you use another app. The email you were writing is kept on this device and opens again when you come back, with its formatting and files. If it was being sent at that moment, Opal Mail asks you to check **Sent** first. A photo or file that was still being added may have to be attached again. Opal Mail tells you, and asks before sending without it.
+
 ### Drafts
 
 If you tap **Close** after writing something, you can choose **Save draft**, **Discard** or **Keep writing**. Tap a draft in **Drafts** to carry on, then send it or save your changes. Swipe left on a draft to delete it. Deleted drafts can't be brought back.

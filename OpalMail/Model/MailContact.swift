@@ -1,6 +1,6 @@
 import Foundation
 
-struct MailContact: Hashable, Sendable {
+struct MailContact: Hashable, Codable, Sendable {
     let name: String
     let address: String
 

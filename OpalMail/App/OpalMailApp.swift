@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct OpalMailApp: App {
-    @State private var session = Session(settings: AppSettings(defaults: .standard))
+    @State private var session = Session(settings: AppSettings(defaults: .standard), unfinished: .shared)
 
     var body: some Scene {
         WindowGroup {
@@ -38,9 +38,12 @@ final class Session {
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private let storage: SignInStorage
     @ObservationIgnored private let network: URLSession
+    /// Nil keeps nothing. Tests rely on that, because they run inside the real app.
+    @ObservationIgnored private let unfinished: UnfinishedEmail?
 
-    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil) {
+    init(config: GoogleConfig? = .bundled, storage: SignInStorage = .keychain, network: URLSession? = nil, settings: AppSettings? = nil, unfinished: UnfinishedEmail? = nil) {
         own = settings ?? AppSettings()
+        self.unfinished = unfinished
         self.storage = storage
         // Never writes what it downloads to disk, because that is your email. Clears what earlier versions left there.
         let network = network ?? URLSession(configuration: .ephemeral)
@@ -60,7 +63,7 @@ final class Session {
     private func open(_ auth: GoogleAuth, address: String) {
         self.auth = auth
         isSample = false
-        store = MailStore(service: GmailService(auth: auth, session: network), address: address, settings: settings)
+        store = MailStore(service: GmailService(auth: auth, session: network), address: address, settings: settings, unfinished: unfinished)
     }
 
     /// Asks Google to allow sender rules as well, for this account only. Says whether it did. Saying no changes nothing.

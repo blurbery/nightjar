@@ -8,13 +8,14 @@ struct ComposeView: View {
     let session: Session
     @State var draft: Draft
     @State private var isSending = false
+    /// Only going to Drafts, which can be tried again.
+    @State private var isSaving = false
     @State private var asksToDiscard = false
     @State private var failure: Prompt?
-    /// The last try got no answer, so sending again could send two.
-    @State private var mayHaveSent = false
     @State private var original: Draft
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @State private var showsCc: Bool
@@ -27,6 +28,8 @@ struct ComposeView: View {
     @State private var picked: [PhotosPickerItem] = []
     /// Files still being fetched or made ready.
     @State private var preparing = 0
+    /// Files that failed while the app was off screen. The message about them is lost too if iOS closes it now.
+    @State private var failedUnseen = 0
     /// The files of an email being forwarded.
     @State private var incoming: IncomingFiles
     @State private var editor = BodyEditor()
@@ -50,6 +53,10 @@ struct ComposeView: View {
                     if dockEdge != nil { Text(title).font(.title2.bold()).padding(.leading, 14).padding(.bottom, 12).accessibilityAddTraits(.isHeader) }
                     if let warning = draft.warning {
                         Label(warning, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.opalOrangeText).padding(.horizontal, 14).padding(.bottom, 10)
+                    }
+                    if let lost = draft.lostFiles {
+                        Label(lost == 1 ? "A file wasn't ready when Opal Mail closed. Attach it again." : "\(lost) files weren't ready when Opal Mail closed. Attach them again.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(Color.opalOrangeText).padding(.horizontal, 14).padding(.bottom, 10)
                     }
                     card
                     BodyField(editor: editor, start: draft.rich ?? RichText(draft.body), prompt: bodyPrompt, startsAtTop: draft.isSigned) { text in
@@ -131,8 +138,25 @@ struct ComposeView: View {
         .interactiveDismissDisabled(hasChanges || isSending)
         .presentationBackground(Color.opalSheet)
         .onAppear(perform: fetchFiles)
+        // The first sign that iOS may close the app.
+        .onChange(of: phase) { if phase == .active { failedUnseen = 0 } else { keep() } }
         .onDisappear { incoming.stop() }
         .onAppear { if draft.savedID != nil || draft.isReply && !draft.to.isEmpty { Task { editor.focus() } } else { focus = draft.to.isEmpty ? .to : .subject } }
+    }
+
+    private func keep() {
+        var copy = draft
+        copy.incoming = incoming.remaining
+        if preparing + failedUnseen > 0 { copy.lostFiles = (draft.lostFiles ?? 0) + preparing + failedUnseen }
+        // If the app is closed in the middle of sending, no one can say whether it went.
+        if isSending, !isSaving { copy.mayHaveSent = true }
+        let kept = hasChanges || isSending || failedUnseen > 0 ? copy : nil
+        let saving = store.keepUnfinished(kept)
+        ExtraTime.finish {
+            await saving?.value
+            // Each file is kept too as soon as it is ready, if there is time.
+            while preparing > 0, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        }
     }
 
     /// Adds files in the order they were chosen, once each is ready.
@@ -142,11 +166,19 @@ struct ComposeView: View {
         Task {
             var failed = 0, tooBig = false
             for item in items {
+                let had = draft.files.count
                 do {
                     let file = try await Self.prepare(item)
-                    if draft.size + file.data.count > DraftFile.limit { tooBig = true } else { draft.files.append(file) }
+                    if draft.size + file.data.count > DraftFile.limit { tooBig = true } else {
+                        draft.files.append(file)
+                        if let lost = draft.lostFiles { draft.lostFiles = lost > 1 ? lost - 1 : nil }
+                    }
                 } catch DraftFile.Problem.tooBig { tooBig = true } catch { failed += 1 }
                 preparing -= 1
+                if !store.isInFront {
+                    if draft.files.count == had { failedUnseen += 1 }
+                    keep()
+                }
             }
             if tooBig { fail("Too much for one email", "Gmail takes emails up to 25 MB, so not everything was added.") }
             else if failed > 0 { fail(failed == 1 ? "Couldn't add a file" : "Couldn't add \(failed) files", "If they're kept in iCloud, check that you're online, then try again.") }
@@ -186,6 +218,12 @@ struct ComposeView: View {
 
     /// Asks before going on without files that couldn't be fetched. Returns false if there is something to ask.
     private func isComplete(_ action: String, _ carryOn: @escaping () -> Void) -> Bool {
+        if let lost = draft.lostFiles {
+            failure = Prompt(title: "\(action) without \(lost == 1 ? "a file" : "\(lost) files")?", text: "\(lost == 1 ? "It wasn't" : "They weren't") ready when Opal Mail closed. To include \(lost == 1 ? "it" : "them"), attach \(lost == 1 ? "it" : "them") again.", choices: [
+                .init(title: "\(action) without", role: .destructive) { draft.lostFiles = nil; carryOn() }, .init(title: "Not now", role: .cancel),
+            ])
+            return false
+        }
         guard !incoming.failed.isEmpty else { return true }
         failure = Prompt(title: "\(action) without \(missing)?", text: incoming.failed.first?.problem?.text, choices: [
             .init(title: "\(action) without", role: .destructive) { incoming.removeFailed(); carryOn() }, .init(title: "Not now", role: .cancel), .init(title: "Try again") { tryAgain() },
@@ -301,9 +339,9 @@ struct ComposeView: View {
             ])
             return
         }
-        isSending = true
+        (isSending, isSaving) = (true, true)
         Task {
-            defer { isSending = false }
+            defer { (isSending, isSaving) = (false, false) }
             do {
                 try await store.save(isAgreed ? draft.withoutUnfinished : draft)
                 dismiss()
@@ -409,9 +447,9 @@ struct ComposeView: View {
     private func send() {
         // Set before anything else happens, so a second tap can't start a second send.
         guard !isSending, fits(), isComplete("Send", send) else { return }
-        if mayHaveSent {
+        if draft.mayHaveSent {
             failure = Prompt(title: "Send it again?", text: "The last try may have gone through. Look in Sent first, in Gmail or on another device, so it doesn't go twice.", choices: [
-                .init(title: "Not now", role: .cancel), .init(title: "Send again") { mayHaveSent = false; send() },
+                .init(title: "Not now", role: .cancel), .init(title: "Send again") { draft.mayHaveSent = false; send() },
             ])
             return
         }
@@ -424,7 +462,7 @@ struct ComposeView: View {
             } catch {
                 let error = error as? MailError
                 if error == .draftChanged { return changedElsewhere("Send this one") { send() } }
-                mayHaveSent = error == .maybeSent
+                draft.mayHaveSent = error == .maybeSent
                 fail(error == .maybeSent ? "Check Sent" : "Not sent", error?.localizedDescription, needsSignIn: error?.needsSignIn == true)
             }
         }

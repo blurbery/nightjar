@@ -3,7 +3,7 @@ import Observation
 import UniformTypeIdentifiers
 
 /// An email being forwarded that has its own design. It is sent on as it was, below your own words.
-struct ForwardedHTML: Hashable, Sendable {
+struct ForwardedHTML: Hashable, Codable, Sendable {
     /// Who it was from and so on, one per line.
     var header: String
     var html: String
@@ -94,7 +94,7 @@ struct ForwardedHTML: Hashable, Sendable {
 
 extension Draft {
     /// Files on the email being forwarded, which still have to be fetched.
-    struct Incoming: Hashable, Sendable {
+    struct Incoming: Hashable, Codable, Sendable {
         let messageID: String
         var files: [MailAttachment]
         /// The positions of those that are part of the design, rather than beside it.
@@ -170,6 +170,8 @@ final class IncomingFiles {
         items = (incoming?.files ?? []).map { Item(file: $0, isPicture: incoming?.pictures.contains($0.position) == true) }
     }
 
+    /// Those still to fetch, for carrying on another time.
+    var remaining: Draft.Incoming? { items.isEmpty ? nil : .init(messageID: messageID, files: items.map(\.file), pictures: Set(items.filter(\.isPicture).map(\.id))) }
     var isLoading: Bool { items.contains { $0.problem == nil } }
     var failed: [Item] { items.filter { $0.problem != nil } }
 

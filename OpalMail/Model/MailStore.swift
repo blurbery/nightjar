@@ -129,11 +129,17 @@ final class MailStore {
     var draft: Draft? {
         // The open conversation comes back into view, with anything that arrived while you were writing.
         didSet {
-            if oldValue != nil, draft == nil { markShownAsRead() }
+            if oldValue != nil, draft == nil {
+                unfinished?.clear()
+                markShownAsRead()
+            }
             // Nothing should open over what you are writing.
             if draft != nil { received.cancel() }
         }
     }
+    /// The last email that was sent or saved. It can stay on screen for a moment, but mustn't be kept again.
+    @ObservationIgnored private var finishedDraft: UUID?
+    @ObservationIgnored private let unfinished: UnfinishedEmail?
     /// Files from the open email that are being fetched or shown.
     let received: ReceivedFiles
     /// Emails on screen now, whose contents are worth having ready.
@@ -273,8 +279,9 @@ final class MailStore {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var sendingDrafts: Set<UUID> = []
 
-    init(service: any MailService, address: String = "", settings: AppSettings? = nil, retryDelay: Duration = .seconds(15), received: ReceivedFiles = ReceivedFiles(), searchDelay: Duration = .seconds(120)) {
+    init(service: any MailService, address: String = "", settings: AppSettings? = nil, retryDelay: Duration = .seconds(15), received: ReceivedFiles = ReceivedFiles(), searchDelay: Duration = .seconds(120), unfinished: UnfinishedEmail? = nil) {
         self.service = service
+        self.unfinished = unfinished
         self.searchDelay = searchDelay
         self.settings = settings ?? AppSettings()
         self.address = address
@@ -305,7 +312,38 @@ final class MailStore {
 
     // MARK: Loading
 
-    func start() async { await refresh() }
+    func start() async {
+        // The email comes back before any mail has loaded, and even without a connection.
+        if let unfinished, !address.isEmpty, var found = await unfinished.find(for: address), draft == nil, !isStopped {
+            found.isRestored = true
+            draft = found
+        }
+        await refresh()
+    }
+
+    /// Keeps what is being written, in case iOS closes the app. Nil when there is nothing worth keeping. Its place among
+    /// other saves is settled at once, and the saving itself is the task.
+    @discardableResult func keepUnfinished(_ draft: Draft?) -> Task<Void, Never>? {
+        guard let unfinished, !address.isEmpty, !isStopped, let id = self.draft?.id, id != finishedDraft else { return nil }
+        guard let draft else {
+            unfinished.clear()
+            return nil
+        }
+        let turn = unfinished.nextTurn()
+        return Task { [address] in await unfinished.keep(draft, of: address, turn: turn) }
+    }
+
+    /// Sent or saved, so there is nothing to bring back, even if iOS closes the app before the page has gone.
+    private func finished(_ draft: Draft) {
+        finishedDraft = draft.id
+        unfinished?.clear()
+    }
+
+    /// Waits for anything on its way to Gmail. For when the app has left the screen.
+    func finishSending() async {
+        await runner?.value
+        while !Task.isCancelled, !sendingDrafts.isEmpty || directChanges > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+    }
 
     /// Finds the account's address and labels alongside the mail, not before it.
     private func loadAccount() {
@@ -345,6 +383,7 @@ final class MailStore {
     /// Stops everything, when signing out or changing account.
     func stop() {
         isStopped = true
+        unfinished?.clear()
         isShowingSettings = false
         sender = nil
         naming = nil
@@ -1380,10 +1419,13 @@ final class MailStore {
 
     func save(_ draft: Draft) async throws {
         guard !isStopped else { throw MailError.signInExpired }
+        directChanges += 1
+        defer { directChanges -= 1 }
         do { try await service.save(draft) } catch {
             if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
             throw error
         }
+        finished(draft)
         show(Toast(text: "Draft saved"))
         Task { await refresh() }
     }
@@ -1411,6 +1453,7 @@ final class MailStore {
             if (error as? MailError)?.needsSignIn == true { needsSignIn = true }
             throw error
         }
+        finished(draft)
         show(Toast(text: "Email sent"))
         if draft.threadID != nil, draft.threadID == reading?.threadID { loadMessages() }
         Task { await refresh() }
