@@ -1,11 +1,12 @@
 name: Checks
 
-# Runs on every pull request. No job is given a secret or can write to the repository.
-# "Security" is quick and runs on Linux. "Build and test" needs a Mac, which uses the monthly allowance about ten
-# times faster, so it waits for Security, skips drafts and skips changes that only touch documents or designs.
+# Runs on every pull request, and again when its description is edited, because the documentation check reads it.
+# It is given no secret and can't write to the repository. Everything is one job, because each job is charged as at
+# least a whole minute. The app's own tests need a Mac, which costs about ten times as much, so they run on yours:
+# scripts/test-app.sh.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -16,11 +17,9 @@ concurrency:
 
 jobs:
   security:
-    name: Security
+    name: Security and docs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    outputs:
-      app: ${{ steps.changes.outputs.app }}
     env:
       BASE: ${{ github.event.pull_request.base.sha }}
       HEAD: ${{ github.event.pull_request.head.sha }}
@@ -49,31 +48,8 @@ jobs:
         working-directory: relay
       - name: Check the workflows themselves
         run: zizmor --offline .github
-      - name: See whether the app changed
-        id: changes
-        run: |
-          files=$(git diff --name-only "$BASE...$HEAD")
-          if grep -qvE '^design/|\.md$' <<< "$files"; then echo "app=true"; else echo "app=false"; fi >> "$GITHUB_OUTPUT"
-
-  test:
-    name: Build and test
-    needs: security
-    if: needs.security.outputs.app == 'true' && !github.event.pull_request.draft
-    runs-on: xcode-27
-    timeout-minutes: 25
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Generate the Xcode project
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-      - name: Build and test on iPhone Duo
-        run: |
-          xcodebuild test -scheme OpalMail -destination "platform=iOS Simulator,name=iPhone Duo,OS=27.2" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -quiet
+      - name: Check the documentation
+        if: ${{ !cancelled() }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: scripts/check-docs.sh "$BASE" "$HEAD"
