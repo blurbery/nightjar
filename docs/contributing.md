@@ -45,6 +45,14 @@ Run the default suite in Xcode (`Cmd+U`) or from the command line:
 xcodebuild test -scheme OpalMail -destination 'platform=iOS Simulator,name=<simulator name>'
 ```
 
+Before a pull request is merged, push its last commit and run the whole suite on a Mac:
+
+```sh
+scripts/test-app.sh
+```
+
+It builds the app, runs every test on the iPhone Duo simulator, and shows the result on the pull request as **Build and test**. It needs Xcode, XcodeGen and the [GitHub CLI](https://cli.github.com), and posting the result needs write access to the repository. With `--no-post` it only prints the result. GitHub does not run these tests, because its Macs cost about ten times as much as its Linux machines.
+
 To run the performance benchmarks, set `TEST_RUNNER_OPAL_MEASURE=1`:
 
 ```sh

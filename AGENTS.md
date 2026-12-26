@@ -40,8 +40,11 @@ so it gets the same checks as a feature. Before calling any change done:
    long lists. Fix what you find and check again.
 3. Every bug fix has a test that fails without the fix. Run it against the old
    code to be sure. If a test isn't possible, say why in the pull request.
-4. Run the whole test suite on the final commit, not only the new tests. Never
-   delete, skip or loosen a test to make it pass.
+4. Run the whole test suite on the final commit, not only the new tests: push
+   it, then run `scripts/test-app.sh`, which shows the result on the pull
+   request as "Build and test". GitHub doesn't run these tests. Don't merge
+   an app change without that result. Never delete, skip or loosen a test to
+   make it pass.
 5. Try the change in the app, along with the features next to it. Check the
    closed and open Duo, light and dark, if people can see it.
 6. After a review, check the fixes as carefully as the first version, and run
