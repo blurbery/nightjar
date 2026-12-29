@@ -47,10 +47,7 @@ struct SettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 // A signature can have several lines, so Return starts a new one and can't put the keyboard away.
                 if isWritingSignature {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Done", systemImage: "checkmark") { isWritingSignature = false }
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Done", systemImage: "checkmark") { isWritingSignature = false } }
                 }
             }
             .navigationDestination(for: Page.self) { page in
