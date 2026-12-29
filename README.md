@@ -20,7 +20,7 @@
   <a href="docs/using-nightjar.md">User guide</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="docs/privacy-and-security.md">Privacy</a> ·
-  <a href="docs/contributing.md">Contributing</a> ·
+  <a href="#get-involved">Get involved</a> ·
   <a href="https://github.com/sponsors/blurbery">Sponsor</a>
 </p>
 
@@ -28,10 +28,10 @@
 
 Nightjar is a Gmail app written in native SwiftUI. It works with the inbox you already have, including your categories, labels and stars, and it is designed around the iPhone Duo as well as iPhone and iPad.
 
-Your email moves only between your device and Google. There are no ads, analytics, paid features or AI tools.
+Your email moves only between your device and Google. The app has no ads, analytics, paid features or AI features.
 
 > [!NOTE]
-> Nightjar is an early work in progress and isn't on the App Store. To use it, you build it yourself with Xcode. See [Limitations](docs/limitations.md) for what isn't built yet.
+> Nightjar is an early work in progress and isn't on the App Store. To use it, you build it yourself with Xcode, and connect it to Gmail with your own free Google Cloud project. You can try it with sample mail first. See [Limitations](docs/limitations.md) for what isn't built yet.
 
 ## What it does
 
@@ -82,6 +82,18 @@ To connect your own Gmail account, follow [Set up Google sign-in](docs/set-up-go
 - [Contributing](docs/contributing.md): building, testing and adding features.
 
 The [documentation map](docs/README.md) shows which guide covers which files.
+
+## Get involved
+
+- **Found a bug or have an idea?** [Open an issue](https://github.com/blurbery/nightjar/issues/new). Issues are public, so leave out email addresses, screenshots of your real inbox and anything else private.
+- **Want to send a fix?** The [contributing guide](docs/contributing.md) covers building, testing and what a pull request needs.
+
+> [!IMPORTANT]
+> **Yes, Nightjar is built with AI.**
+> AI coding tools, mainly Claude Code, write most of the code.
+> I decide what goes into the app, design every screen and test it on an iPhone Duo.
+> I read over some of the code but not every line, so the checks matter.
+> Every change to the app has to pass the full test suite before it's merged, and each pull request says which AI tools were used.
 
 ## Support Nightjar
 

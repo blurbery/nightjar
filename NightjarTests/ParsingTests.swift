@@ -155,7 +155,7 @@ struct GmailParsingTests {
 
     @Test func threadsLeaveOutDraftsAndNameEveryRecipient() throws {
         func json(_ id: String, _ label: String, _ to: String) -> String {
-            "{\"id\":\"\(id)\",\"labelIds\":[\"\(label)\"],\"payload\":{\"headers\":[{\"name\":\"To\",\"value\":\"\(to)\"},{\"name\":\"Date\",\"value\":\"Tue, 22 Dec 2026 10:00:00 +1100\"}]}}"
+            "{\"id\":\"\(id)\",\"labelIds\":[\"\(label)\"],\"payload\":{\"headers\":[{\"name\":\"To\",\"value\":\"\(to)\"},{\"name\":\"Date\",\"value\":\"Mon, 21 Dec 2026 18:00:00 -0500\"}]}}"
         }
         let data = Data("{\"id\":\"t\",\"messages\":[\(json("a", "SENT", "Alice <a@example.com>, Bob <b@example.com>")),\(json("b", "DRAFT", "c@example.com"))]}".utf8)
         let thread = try #require(MailThread(try JSONDecoder().decode(GmailThread.self, from: data)))
@@ -233,7 +233,7 @@ struct DraftFileTests {
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let data = NSMutableData(), type = clear ? UTType.png : .jpeg
         let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 33.8, kCGImagePropertyGPSLatitudeRef: "S"]] as CFDictionary)
+        CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 10.0, kCGImagePropertyGPSLatitudeRef: "N"]] as CFDictionary)
         #expect(CGImageDestinationFinalize(destination))
         return data as Data
     }

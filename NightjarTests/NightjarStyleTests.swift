@@ -26,9 +26,9 @@ struct NightjarStyleTests {
 
     @Test func dateGroupsUseLocalDaysWithoutReorderingOrDroppingMail() throws {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Australia/Sydney"))
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/London"))
         // The clocks went forward yesterday. Subtracting 24 hours would miss midnight.
-        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 5, hour: 12)))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 12)))
         let start = calendar.startOfDay(for: now)
         let days = try [0, 0, -1, -2, -6, -7].enumerated().map { index, offset in
             let date = try #require(calendar.date(byAdding: .day, value: offset, to: start))
