@@ -67,6 +67,37 @@ struct NightjarStyleTests {
         #expect(ProfilePhoto.barPhoto(nil) == nil)
     }
 
+    /// Settings, writing and a sender's profile are sheets, which don't take this from the page under them.
+    @Test func noPageShowsAScrollBar() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        session.openSample()
+        let store = try #require(session.store)
+        await store.start()
+        defer { store.stop() }
+        let window = UIWindow(windowScene: scene), root = UIHostingController(rootView: MailboxView(store: store, session: session).scrollIndicators(.visible))
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func scrolling(_ view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolling) }
+        func isClean(_ view: UIView?) -> Bool { view.map(scrolling)?.allSatisfy { !$0.isScrollEnabled || (!$0.showsVerticalScrollIndicator && !$0.showsHorizontalScrollIndicator) } == true }
+        await eventually { !scrolling(window).isEmpty }
+        #expect(isClean(root.view), "The mailbox")
+        let sender = try #require(store.threads.first?.from)
+        let sheets: [(name: String, open: () -> Void, close: () -> Void)] = [
+            ("Settings", { store.isShowingSettings = true }, { store.isShowingSettings = false }),
+            ("Writing", { store.compose() }, { store.draft = nil }),
+            ("Sender", { store.showSender(sender) }, { store.sender = nil }),
+        ]
+        for sheet in sheets {
+            sheet.open()
+            await eventually { root.presentedViewController.map { scrolling($0.view) }?.contains { $0.bounds.height > 200 } == true }
+            #expect(isClean(root.presentedViewController?.view), "\(sheet.name)")
+            sheet.close()
+            await eventually { root.presentedViewController == nil }
+        }
+    }
+
     @Test func initialsUseFirstAndLastNamesAndSkipTheRecipientPrefix() {
         #expect(Avatar(name: "Maya Chen").initials == "MC")
         #expect(Avatar(name: "To: Jo Ellis").initials == "JE")

@@ -51,11 +51,11 @@ private struct PromptLayer: View {
                     if prompt.field == nil {
                         ViewThatFits(in: .vertical) {
                             card
-                            ScrollView { card }
+                            ScrollView { card }.scrollIndicators(.never)
                         }
                     } else {
                         // One layout only: changing to another as the keyboard comes up would lose the cursor.
-                        ScrollView { card.frame(maxWidth: .infinity) }.scrollBounceBehavior(.basedOnSize).scrollClipDisabled().defaultScrollAnchor(.center, for: .alignment)
+                        ScrollView { card.frame(maxWidth: .infinity) }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).scrollClipDisabled().defaultScrollAnchor(.center, for: .alignment)
                     }
                 }
                 .padding(24)

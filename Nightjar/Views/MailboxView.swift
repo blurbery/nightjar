@@ -17,9 +17,11 @@ struct MailboxView: View {
                 PhoneMailbox(store: store, session: session, isWide: width == .regular)
             }
         }
-        .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
-        .sheet(isPresented: Bindable(store).isShowingSettings) { SettingsView(store: store, session: session) }
-        .sheet(item: Bindable(store).sender, onDismiss: store.leftSender) { SenderView(store: store, session: session, profile: $0) }
+        // No scroll bars anywhere. Each sheet needs telling too, because it doesn't take this from the page under it.
+        .scrollIndicators(.never)
+        .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0).scrollIndicators(.never) }
+        .sheet(isPresented: Bindable(store).isShowingSettings) { SettingsView(store: store, session: session).scrollIndicators(.never) }
+        .sheet(item: Bindable(store).sender, onDismiss: store.leftSender) { SenderView(store: store, session: session, profile: $0).scrollIndicators(.never) }
         .background { FilePresenter(shown: store.received.shown) { store.received.close(saved: $0) }.frame(width: 0, height: 0).accessibilityHidden(true) }
         .prompt(store.received.prompt ?? Prompt(title: "", choices: []), isPresented: Binding { store.received.prompt != nil } set: { if !$0 { store.received.prompt = nil } })
         .modifier(SignInPrompt(store: store, session: session))
