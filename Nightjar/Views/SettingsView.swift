@@ -24,6 +24,9 @@ struct SettingsView: View {
                         if session.isSample { signOut() } else { asksToSignOut = true }
                     }
                     if session.offersAlerts, let alerts = session.alerts { AlertSettings(store: store, session: session, alerts: alerts) }
+                    else if let note = AlertSettings.whyNot(isSample: session.isSample, missing: Alerts.missing) {
+                        SettingsSection(title: "Notifications", note: note) { LabeledContent("New email", value: "Not available") }
+                    }
                     ListSettings(settings: store.settings)
                     SettingsSection {
                         pageButton("Labels") { path = [.labels] }
@@ -137,10 +140,16 @@ private struct AccountSettings: View {
     }
 }
 
-private struct AlertSettings: View {
+struct AlertSettings: View {
     let store: MailStore
     let session: Session
     let alerts: Alerts
+
+    /// Why there is no switch, so that nobody has to look for it.
+    static func whyNot(isSample: Bool, missing: [String]) -> String? {
+        if isSample { return "Sample mail has no notifications. Sign in with your own account to turn them on." }
+        return "This copy of \(AppIdentity.name) isn't set up for notifications." + (missing.isEmpty ? "" : " It is missing \(missing.formatted(.list(type: .and))).")
+    }
 
     var body: some View {
         SettingsSection(title: "Notifications", note: "Says who it's from and the subject. Only for Primary, never Social, Promotions or the rest.\(session.accounts.count > 1 ? " This is only for the account shown here." : "")") {

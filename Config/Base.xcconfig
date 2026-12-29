@@ -2,7 +2,7 @@
 NIGHTJAR_BUNDLE_ID = io.github.blurbery.opalmail
 NIGHTJAR_GOOGLE_CLIENT_ID =
 DEVELOPMENT_TEAM =
-// Notifications. Without all three, the app doesn't offer them.
+// Notifications. Without all three, Settings says the build isn't set up for them.
 NIGHTJAR_ALERT_TOPIC =
 NIGHTJAR_RELAY_HOST =
 NIGHTJAR_RELAY_KEY =
