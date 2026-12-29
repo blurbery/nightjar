@@ -35,7 +35,7 @@ struct ReaderLayoutTests {
         let sender = MailContact(name: "Maya Chen", address: "maya@example.com")
         let me = MailContact(name: "Alex", address: "alex@example.com")
         let body = String(repeating: "A day on the water.\n", count: 45) + "Maya"
-        let thread = MailThread(id: "t", sender: sender.name, subject: "Hobart", snippet: body, date: .now,
+        let thread = MailThread(id: "t", sender: sender.name, subject: "Sailing", snippet: body, date: .now,
                                 messages: [MessageRef(id: "m", labels: [GmailLabel.inbox])], from: sender)
         let service = ControlledService([thread]), store = MailStore(service: service, address: me.address)
         await service.setMessages([MailMessage(id: "m", from: sender, to: [me], date: thread.date, text: body)], in: thread.id)
