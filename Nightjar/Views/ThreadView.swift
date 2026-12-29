@@ -27,14 +27,22 @@ struct ThreadView: View {
         let reading = current ? store.reading : lastPage?.reading
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top) {
-                    Text(thread?.subject ?? "").font(.title.bold()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+                // The same size and weight as the sender below. The star lines up with the first line, however many there are.
+                HStack(alignment: .firstTextBaseline) {
+                    Text(thread?.subject ?? "").fontWeight(.semibold).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
                     if let thread {
-                        Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.fill" : "star") { store.toggleStar(thread) }
-                            .labelStyle(.iconOnly).foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.nightjarOrange) : AnyShapeStyle(Color.nightjarGrey)).frame(width: 44, height: 44).padding(.vertical, -6).modifier(slide.undone)
+                        Button { store.toggleStar(thread) } label: {
+                            Image(systemName: thread.isStarred ? "star.fill" : "star").foregroundStyle(thread.isStarred ? AnyShapeStyle(Color.nightjarOrange) : AnyShapeStyle(Color.nightjarGrey))
+                                // Any larger and it wouldn't fit, and its edge would be cut off.
+                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                                .frame(width: 44, height: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(thread.isStarred ? "Remove star" : "Add star").padding(.vertical, -11).modifier(slide.undone)
                     }
                 }
                 .modifier(ClearOfWindowButtons())
+                // The star's tap area reaches over the row of labels, which would otherwise take those taps.
+                .zIndex(1)
                 if let thread, case let labels = store.labelNames(on: thread), thread.isImportant || !labels.isEmpty {
                     // Scrolls sideways if there are more labels than fit, rather than squashing them all.
                     ScrollView(.horizontal) {
@@ -52,6 +60,7 @@ struct ThreadView: View {
                     .font(.footnote)
                     .padding(.top, -12)
                 }
+                if thread != nil { Divider().modifier(slide.stretched) }
                 // If a newer reply fails to load, keep the tip above the message that's still on screen.
                 if reading?.messages != nil || reading?.errorText == nil,
                    store.settings.doneTips.contains(.select), let from = thread?.from, MailContact.isAddress(from.address) {

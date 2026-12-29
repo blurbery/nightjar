@@ -34,7 +34,7 @@ Tap a conversation to open it. On iPhone and a closed Duo, the email slides in a
 For a single email, Nightjar shows the first words while it loads and leaves room for the addresses and image controls. For an HTML email, the preview stays visible while Nightjar measures the page. In a longer conversation, it waits for the messages so it can show them in order.
 
 - Nightjar expands the newest email and any unread emails automatically.
-- Under the subject you see **Important** and your labels, if it has any. Each email shows a short date, such as "Today, 10:47 PM". Emails from earlier years also show the year.
+- The subject is at the top, the same size as the sender’s name, with a line between them. **Important** and your labels, if it has any, sit just under the subject. Each email shows a short date, such as "Today, 10:47 PM". Emails from earlier years also show the year.
 - If a conversation starts with three or more older read emails, they collapse behind a **`<N> earlier emails`** button. Tap it to show them. The newest email keeps its own header even when you collapse it.
 - Under the sender is who the email went to, such as "To you and 2 others". Tap it to see the full **From**, **To** and **Cc** addresses. If Nightjar can't read one of them, it says so instead of giving a number.
 - Tap the line with the sender's name to expand or collapse that message. Tap the sender's circle to open [their profile](#a-senders-profile).
