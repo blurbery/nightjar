@@ -200,6 +200,8 @@ A build from Xcode and one from TestFlight use different Apple servers. The rela
 
 On iPhone the heading and unread count are measured together so the toolbar can fit both. On a closed Duo the header uses the dock position and top inset from outside the navigation stack. This keeps the inbox in place when a back swipe temporarily reserves space for a top bar above the side dock.
 
+No page shows a scroll bar. `MailboxView` turns them off for the pages, and again for each sheet, because a sheet doesn't take that from the page under it.
+
 [MailboxView.swift](../Nightjar/Views/MailboxView.swift) branches on `horizontalSizeClass`:
 
 - **`AccountRail`** holds the accounts, **Add account** and **Settings**. Profile photos keep their own colours, and initials are neutral. The conversation list shows names and adds checkmarks during selection.

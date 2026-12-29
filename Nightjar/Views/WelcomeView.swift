@@ -9,7 +9,7 @@ struct WelcomeView: View {
         ViewThatFits(in: .vertical) {
             // Centred on the whole screen: this page has no dock to stay clear of.
             content.frame(maxHeight: .infinity).ignoresSafeArea()
-            ScrollView { content }
+            ScrollView { content }.scrollIndicators(.never)
         }
         .background(Color.nightjarBase)
         .prompt(Prompt(title: "Couldn't sign in", text: session.errorText, choices: [.init(title: "OK")]),
