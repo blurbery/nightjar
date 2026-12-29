@@ -299,7 +299,7 @@ Sample mail has two made-up accounts, so you can try switching. **Add account** 
 
 ## Your profile photo and signing out
 
-If you allowed the optional profile permission when signing in, Nightjar shows your Google profile photo in greyscale in the menu, the closed iPhone Duo's dock and the iPhone's top bar. Without it, you see your initial or a person icon. After the app starts, each of your other accounts shows its initial until you open it.
+If you allowed the optional profile permission when signing in, Nightjar shows your Google profile photo in the menu, the closed iPhone Duo's dock and the iPhone's top bar. Without it, you see your initial or a person icon. After the app starts, each of your other accounts shows its initial until you open it.
 
 If Google asks you to sign in again, use the same account, so changes still waiting are sent. To sign out, open the menu, tap **Settings**, then **Sign out**, and confirm. That signs out only the account that is open. Another of your accounts opens in its place, or the welcome page if there are no others. The question says if Gmail hasn't confirmed some of your changes yet, because signing out could lose them. When trying sample mail, tap **Leave sample mail** there instead.
 

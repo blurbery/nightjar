@@ -47,16 +47,23 @@ struct NightjarStyleTests {
         #expect(sections(drafts, drafts: true).flatMap(\.rows) == drafts)
     }
 
-    @Test func theProfilePhotoInTheDockHasNoColour() throws {
-        let bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
-        let red = UIGraphicsImageRenderer(bounds: bounds).pngData { context in UIColor.systemRed.setFill(); context.fill(bounds) }
-        let icon = try #require(ProfilePhoto.barPhoto(red)?.cgImage)
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let middle = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        middle.draw(icon, in: CGRect(x: -16, y: -16, width: 32, height: 32))
-        #expect(pixel[3] == 255 && pixel[0] > 40, "\(pixel)")
-        #expect(abs(Int(pixel[0]) - Int(pixel[1])) <= 3 && abs(Int(pixel[1]) - Int(pixel[2])) <= 3, "\(pixel)")
+    /// In the menu and Settings, and in the dock or top bar, which draw it differently.
+    @Test func profilePhotosKeepTheirColours() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 38, height: 38)
+        let photo = UIGraphicsImageRenderer(bounds: bounds).pngData { context in UIColor(red: 0.8, green: 0.2, blue: 0.4, alpha: 1).setFill(); context.fill(bounds) }
+        func middle(_ image: CGImage?) throws -> [Int] {
+            let image = try #require(image), space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                                 space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+            return pixel.map(Int.init)
+        }
+        let menu = try middle(ImageRenderer(content: ProfilePhoto(photo: photo, address: "me@example.com")).cgImage)
+        let bar = try middle(ProfilePhoto.barPhoto(photo)?.cgImage)
+        for pixel in [menu, bar] {
+            #expect(zip(pixel, [204, 51, 102, 255]).allSatisfy { abs($0 - $1) <= 4 }, "\(pixel)")
+        }
         #expect(ProfilePhoto.barPhoto(nil) == nil)
     }
 
