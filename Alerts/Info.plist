@@ -27,13 +27,13 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).AlertService</string>
 	</dict>
-	<key>OpalAlertGroup</key>
-	<string>$(OPAL_BUNDLE_ID).alerts</string>
-	<key>OpalAlertTopic</key>
-	<string>$(OPAL_ALERT_TOPIC)</string>
-	<key>OpalGoogleClientID</key>
-	<string>$(OPAL_GOOGLE_CLIENT_ID)</string>
-	<key>OpalKeychainPrefix</key>
+	<key>NightjarAlertGroup</key>
+	<string>$(NIGHTJAR_BUNDLE_ID).alerts</string>
+	<key>NightjarAlertTopic</key>
+	<string>$(NIGHTJAR_ALERT_TOPIC)</string>
+	<key>NightjarGoogleClientID</key>
+	<string>$(NIGHTJAR_GOOGLE_CLIENT_ID)</string>
+	<key>NightjarKeychainPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
 </dict>
 </plist>

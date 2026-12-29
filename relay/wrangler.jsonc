@@ -1,4 +1,6 @@
 {
+  // Nightjar's old name, kept on purpose. A new one would deploy a second, empty relay at another address, and the
+  // devices signed up to this one would hear nothing more.
   "name": "opal-mail-relay",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",

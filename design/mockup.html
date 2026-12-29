@@ -98,7 +98,7 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .cmp{padding:22px 20px;display:flex;flex-direction:column;flex:1}.cmp h2{margin:0 0 8px;font-size:26px}
 .cmp label{display:flex;gap:10px;border-bottom:1px solid var(--line);color:var(--dim)}.cmp input{flex:1;height:46px;outline:0;color:var(--ink);font-size:16px}.cmp textarea{flex:1;resize:none;outline:0;padding:14px 0;font-size:16.5px}
 </style></head><body>
-<div class="top"><img class="lg" alt="" src="opal-mail-mark.svg">Nightjar</div>
+<div class="top"><img class="lg" alt="" src="nightjar-mark.svg">Nightjar</div>
 <div class="ctl" role="group" aria-label="Device"><button data-d="closed">Duo closed</button><button data-d="open">Duo open</button><button data-d="iphone">iPhone</button><button data-d="ipad">iPad</button><button id="dk">Dark</button></div>
 <div id="stage"><div id="hw"><div id="hx"></div><div id="dev"></div></div></div>
 <p class="hint" id="hint"></p>
@@ -179,7 +179,7 @@ function pop(){if(!S.menu)return'';const it=menus[S.menu].map(([a,i,l])=>`<butto
  return `<div class="shade" data-a="close" style="background:none"></div><div class="pop" style="${pos}">${S.menu!='more'?`<p>${{move:'Move to',label:'Label as',snooze:'Snooze until',report:'What is wrong?'}[S.menu]}</p>`:''}${it}</div>`}
 let slid=false;
 function render(){
- const mark=S.dark?'../OpalMail/Assets.xcassets/Logo.imageset/mark-dark.svg':'opal-mail-mark.svg';
+ const mark=S.dark?'../Nightjar/Assets.xcassets/Logo.imageset/mark-dark.svg':'nightjar-mark.svg';
  const brand='<div class="brand"><img class="lg" alt="" src="'+mark+'">Nightjar</div>';
  const keep={};['ls','ms','ch'].forEach(i=>{const e=document.getElementById(i);if(e)keep[i]=[e.scrollTop,e.scrollLeft]});
  const m=cur(),tst=S.toast?`<div class="toast" role="status">${esc(S.toast.t)}${S.toast.u?'<button data-a="undo">Undo</button>':''}</div>`:'';

@@ -1,9 +1,9 @@
 // Copy to Local.xcconfig and fill in. Never commit Local.xcconfig.
-OPAL_GOOGLE_CLIENT_ID = 000000000000-example.apps.googleusercontent.com
+NIGHTJAR_GOOGLE_CLIENT_ID = 000000000000-example.apps.googleusercontent.com
 DEVELOPMENT_TEAM = XXXXXXXXXX
 // Only if you want your own.
-// OPAL_BUNDLE_ID = com.example.mail
+// NIGHTJAR_BUNDLE_ID = com.example.mail
 // Only for notifications. See docs/set-up-notifications.md. The host has no https:// in front.
-// OPAL_ALERT_TOPIC = projects/your-project/topics/opal-mail
-// OPAL_RELAY_HOST = opal-mail-relay.example.workers.dev
-// OPAL_RELAY_KEY = a-long-random-key
+// NIGHTJAR_ALERT_TOPIC = projects/your-project/topics/nightjar
+// NIGHTJAR_RELAY_HOST = opal-mail-relay.example.workers.dev
+// NIGHTJAR_RELAY_KEY = a-long-random-key

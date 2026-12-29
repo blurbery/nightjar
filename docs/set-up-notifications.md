@@ -14,7 +14,7 @@ In [Certificates, Identifiers & Profiles > Keys](https://developer.apple.com/acc
 
 In `relay/`, with [Wrangler](https://developers.cloudflare.com/workers/wrangler/):
 
-1. If you set your own `OPAL_BUNDLE_ID`, change `BUNDLE_ID` in `wrangler.jsonc` as well.
+1. If you set your own `NIGHTJAR_BUNDLE_ID`, change `BUNDLE_ID` in `wrangler.jsonc` as well.
 2. Run `npx wrangler deploy` and note the address it gives you.
 3. Add each of these with `npx wrangler secret put NAME`:
 
@@ -32,8 +32,8 @@ In `relay/`, with [Wrangler](https://developers.cloudflare.com/workers/wrangler/
 In the same Google Cloud project as your sign-in:
 
 1. Enable the **Cloud Pub/Sub API**.
-2. Create a service account with no roles, such as `opal-mail-relay`. It only identifies Google's messages to the relay.
-3. Create a topic, such as `opal-mail`, without a default subscription. Give Gmail's own service account the role **Pub/Sub Publisher** on it, from **Show info panel > Add principal**. Google's [push notification guide](https://developers.google.com/workspace/gmail/api/guides/push#grant_publish_rights_on_your_topic) has its address.
+2. Create a service account with no roles, such as `nightjar-relay`. It only identifies Google's messages to the relay.
+3. Create a topic, such as `nightjar`, without a default subscription. Give Gmail's own service account the role **Pub/Sub Publisher** on it, from **Show info panel > Add principal**. Google's [push notification guide](https://developers.google.com/workspace/gmail/api/guides/push#grant_publish_rights_on_your_topic) has its address.
 4. Create a subscription to it. Choose **Push**, enter the relay's address followed by `/gmail`, turn on **Enable authentication**, choose the service account, and set the audience to the same address. Set **Expiry period** to **Never expire**, or Google deletes it after a month without use.
 
 ## 4. The app
@@ -41,15 +41,15 @@ In the same Google Cloud project as your sign-in:
 Add these to `Config/Local.xcconfig`, then run `xcodegen generate` and build:
 
 ```xcconfig
-OPAL_ALERT_TOPIC = projects/<your-project-id>/topics/opal-mail
-OPAL_RELAY_HOST = <your relay's address, without https://>
-OPAL_RELAY_KEY = <the same as RELAY_KEY>
+NIGHTJAR_ALERT_TOPIC = projects/<your-project-id>/topics/nightjar
+NIGHTJAR_RELAY_HOST = <your relay's address, without https://>
+NIGHTJAR_RELAY_KEY = <the same as RELAY_KEY>
 ```
 
 Then turn on **Settings > Notifications > New email**. The setting isn't there if any of the three is missing.
 
 ## If they don't arrive
 
-- **"Couldn't turn on notifications"**: Google or the relay refused. Check the topic's name and its Publisher role, and that `OPAL_RELAY_KEY` matches.
+- **"Couldn't turn on notifications"**: Google or the relay refused. Check the topic's name and its Publisher role, and that `NIGHTJAR_RELAY_KEY` matches.
 - **Turned on, but nothing comes**: look at the subscription's **Metrics** in Google Cloud. Reports that aren't acknowledged mean `PUBSUB_AUDIENCE` or `PUBSUB_ACCOUNT` doesn't match. If they are, look at `npx wrangler tail` for Apple's reason.
 - **They stop after 7 days**: a Google project in **Testing** ends sign-ins after 7 days, and notifications use the same one. Sign in again and they carry on.

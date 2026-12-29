@@ -86,7 +86,7 @@ PDFs and other allowed kinds are drawn by Apple's Quick Look, outside Nightjar's
 
 ## Apple's privacy manifest
 
-[PrivacyInfo.xcprivacy](../OpalMail/PrivacyInfo.xcprivacy) tells Apple that Nightjar doesn't track you, that its developer collects no data, and that it uses `UserDefaults` only for its own settings. Update it if any of that changes.
+[PrivacyInfo.xcprivacy](../Nightjar/PrivacyInfo.xcprivacy) tells Apple that Nightjar doesn't track you, that its developer collects no data, and that it uses `UserDefaults` only for its own settings. Update it if any of that changes.
 
 ## What Nightjar never does
 
