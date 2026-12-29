@@ -39,13 +39,19 @@ struct AlertSystem {
     /// Where Apple reaches this device, or nil if it can't be found out now.
     var token: () async -> String?
 
-    /// Asks for whatever this version uses and an earlier one didn't. iOS shows nothing for that.
+    /// Asks for whatever this version uses and an earlier one didn't. iOS shows nothing for that. It also asks someone who
+    /// has notifications on in the app but was never asked on this device.
     var catchUp: () async -> Void = {}
+
+    /// Not after someone has said no. iOS wouldn't show the question again.
+    nonisolated static func shouldAsk(_ status: UNAuthorizationStatus, badge: UNNotificationSetting) -> Bool {
+        status == .notDetermined || status == .authorized && badge == .notSupported
+    }
 
     private static let options: UNAuthorizationOptions = [.alert, .sound, .badge]
     static let live = AlertSystem(isAllowed: { (try? await UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false }, token: { await DeviceToken.shared.get() }, catchUp: {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        guard settings.authorizationStatus == .authorized, settings.badgeSetting == .notSupported else { return }
+        guard shouldAsk(settings.authorizationStatus, badge: settings.badgeSetting) else { return }
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: options)
     })
 }
@@ -107,7 +113,12 @@ final class Alerts {
         on = Set((storage.accounts() ?? []).map(\.id))
     }
 
-    /// Nil if this build isn't set up for them, and then Settings doesn't offer them.
+    /// What this build lacks for notifications, to say in Settings. Never the values themselves.
+    static var missing: [String] {
+        [("the notification server", Relay.bundled == nil), ("the Gmail topic", NewMail.bundled == nil), ("shared storage", AlertStorage.keychain == nil)].filter(\.1).map(\.0)
+    }
+
+    /// Nil if this build isn't set up for them, and then Settings says so.
     static func bundled() -> Alerts? {
         guard let mail = NewMail.bundled, let relay = Relay.bundled, let storage = AlertStorage.keychain else { return nil }
         return Alerts(mail: mail, relay: relay, storage: storage, system: .live)

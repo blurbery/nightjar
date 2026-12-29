@@ -279,6 +279,21 @@ extension GmailServiceTests {
         }
     }
 
+    /// The switch is kept in the Keychain and iOS keeps its own answer, so one can be there without the other.
+    @Test func permissionIsAskedForAgainOnlyIfItNeverWas() {
+        #expect(AlertSystem.shouldAsk(.notDetermined, badge: .notSupported))
+        #expect(AlertSystem.shouldAsk(.authorized, badge: .notSupported))
+        #expect(!AlertSystem.shouldAsk(.authorized, badge: .enabled) && !AlertSystem.shouldAsk(.authorized, badge: .disabled))
+        #expect(!AlertSystem.shouldAsk(.denied, badge: .notSupported))
+    }
+
+    @MainActor @Test func settingsSayWhyThereIsNoSwitch() {
+        #expect(AlertSettings.whyNot(isSample: true, missing: [])?.contains("Sign in with your own account") == true)
+        let note = AlertSettings.whyNot(isSample: false, missing: ["the notification server"])
+        #expect(note?.contains("isn't set up for notifications") == true && note?.contains("missing the notification server") == true)
+        #expect(AlertSettings.whyNot(isSample: false, missing: [])?.contains("missing") == false)
+    }
+
     /// Signing in again finishes just after the app has come to the front, which had already started this with the old one.
     @MainActor @Test func aSignInDuringASyncIsntMissed() async {
         let storage = ready(account), alerts = alerts(storage), saved = Mutex("r1")

@@ -46,7 +46,7 @@ NIGHTJAR_RELAY_HOST = <your relay's address, without https://>
 NIGHTJAR_RELAY_KEY = <the same as RELAY_KEY>
 ```
 
-Then turn on **Settings > Notifications > New email**. The setting isn't there if any of the three is missing.
+Then turn on **Settings > Notifications > New email**. If any of the three is missing, it says **Not available** and names what is missing.
 
 ## If they don't arrive
 

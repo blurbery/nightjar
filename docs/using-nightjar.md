@@ -242,7 +242,7 @@ If you lose your connection while organising mail, your changes stay on screen a
 
 ## Notifications
 
-Turn on **New email** in **Settings > Notifications**. iOS asks for permission the first time. Each account has its own switch.
+Tap your photo, then the gear at the bottom of the menu. Under **Notifications**, turn on **New email**. iOS asks for permission the first time, and again if the switch is on but you were never asked on this device. Each account has its own switch. Sample mail has no notifications, so there it says **Not available**.
 
 - A notification says who the email is from and its subject. With more than one account on, it also says which account it came to.
 - You hear only about new email in **Primary**, the same as the list shows. **Social**, **Promotions** and the rest never notify you.
