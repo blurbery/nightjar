@@ -19,12 +19,12 @@ struct WelcomeView: View {
     private var content: some View {
         VStack(spacing: 14) {
             Image(.logo).resizable().scaledToFit().frame(width: 132, height: 132).accessibilityHidden(true)
-            Text("Opal Mail").font(.largeTitle.bold())
+            Text(AppIdentity.name).font(.largeTitle.bold())
             Text("Your Gmail, made for the way you hold your phone.").foregroundStyle(Color.opalGrey).padding(.bottom, 26)
             Button { Task { await session.signIn(using: browser) } } label: {
-                Group { if session.isSigningIn || session.isWaitingForSignIns { ProgressView() } else { Text("Sign in with Google") } }.frame(maxWidth: 300, minHeight: 34)
+                Group { if session.isSigningIn || session.isWaitingForSignIns { ProgressView().tint(.opalBase) } else { Text("Sign in with Google") } }.frame(maxWidth: 300, minHeight: 34)
             }
-            .buttonStyle(.glassProminent).tint(.opalButton)
+            .buttonStyle(.glassProminent).tint(.opalButton).foregroundStyle(Color.opalBase)
             .disabled(session.isSigningIn || session.isSigningOut || session.isWaitingForSignIns)
             Button("Try sample mail") { session.openSample() }.frame(minHeight: 44)
             Text("Email goes only between this device and Google.").font(.footnote).foregroundStyle(Color.opalGrey)

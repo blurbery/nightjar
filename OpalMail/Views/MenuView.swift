@@ -2,15 +2,16 @@ import SwiftUI
 
 /// The menu: a rail with the account and Settings, and every view and label beside it.
 struct MenuView: View {
-    /// Over the page of a closed Duo or an iPhone, or on a wider screen. `isTight` is beside a list on an open Duo, where
-    /// every point counts.
+    /// Behind the page on phones, or next to or over the list on iPad.
     enum Place: Equatable { case cover, wide(isTight: Bool) }
     let store: MailStore
     let session: Session
     let place: Place
-    let close: () -> Void
+    /// A compact page leaves little of the inbox visible beside the menu.
+    let close: (() -> Void)?
     /// After something was chosen.
     let done: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var isTight: Bool { place == .wide(isTight: true) }
 
@@ -25,11 +26,14 @@ struct MenuView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text("Opal Mail").font(place == .cover ? .largeTitle.bold() : .title2.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+            HStack(spacing: isTight ? 4 : 8) {
+                if !textSize.isAccessibilitySize {
+                    let size: CGFloat = isTight ? 30 : 42
+                    Image(.logo).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+                }
+                Text(AppIdentity.name).font(place == .cover ? .title.bold() : .title2.bold()).lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                // Beside the list, the button next to the list's title does this.
-                if !isTight {
+                if let close {
                     Button("Close menu", systemImage: "xmark", action: close)
                         .labelStyle(.iconOnly).font(.body).foregroundStyle(Color.opalMenuQuiet).buttonStyle(.plain).frame(width: 44, height: 44).contentShape(.rect)
                 }

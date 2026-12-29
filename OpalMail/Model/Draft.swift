@@ -189,7 +189,7 @@ struct Draft: Identifiable, Codable, Sendable {
         var draft = Draft(to: to.joined(separator: ", "), cc: all ? others.joined(separator: ", ") : "")
         if !fromSelf, let unreadable = message.unreadableReplyTo {
             draft.to = ""
-            draft.warning = "This sender wants replies at an address Opal Mail can't read: \(oneLine(unreadable)). Fill in To yourself."
+            draft.warning = "This sender wants replies at an address \(AppIdentity.name) can't read: \(oneLine(unreadable)). Fill in To yourself."
         } else if all, message.hasUnreadableRecipients {
             draft.warning = "Some people on this email couldn't be read. Check To and Cc before sending."
         }
@@ -264,7 +264,7 @@ extension Draft {
         if !to.isComplete || !cc.isComplete || !bcc.isComplete { warnings.append("Some people on this draft couldn't be read. Check who it is going to.") }
         if let formatted {
             if !formatted.isPlain { rich = formatted; body = formatted.plain }
-        } else if content.html != nil { warnings.append("This draft has formatting that Opal Mail can't keep. Sending or saving it here makes it plain text, with any pictures attached.") }
+        } else if content.html != nil { warnings.append("This draft has formatting that \(AppIdentity.name) can't keep. Sending or saving it here makes it plain text, with any pictures attached.") }
         warning = warnings.isEmpty ? nil : warnings.joined(separator: " ")
     }
 

@@ -6,7 +6,7 @@ import VisionKit
 /// Apple's camera, for one photo or video.
 struct PhotoCamera: UIViewControllerRepresentable {
     static var isAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
-    /// Turned off for Opal Mail in Settings, so the camera would only show black.
+    /// Turned off for the app in Settings, so the camera would only show black.
     static var isRefused: Bool { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) }
     enum Shot { case photo(UIImage), video(URL) }
     let done: (Shot?) -> Void

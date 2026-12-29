@@ -1,6 +1,6 @@
 import Foundation
 
-/// The parts of Gmail's replies that Opal Mail uses.
+/// The parts of Gmail's replies that the app uses.
 struct GmailThread: Decodable {
     let id: String
     let messages: [GmailMessage]?

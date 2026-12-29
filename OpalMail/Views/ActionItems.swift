@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Archive, delete, read or unread, and the three dots, for whatever is selected or open.
+/// Mail actions for the selection or open email, with Reply last in the reader.
 /// In Bin and Spam the first button puts mail back instead.
 struct ActionItems: ToolbarContent {
     let store: MailStore
@@ -11,12 +11,16 @@ struct ActionItems: ToolbarContent {
     let placement: ToolbarItemPlacement
     /// Whether these were selected in the list, rather than being the open email.
     var isSelection = false
+    /// While a phone's menu is out. See `DockHidden`.
+    var isHidden = false
     /// Set for an open email that went to more than one person.
     var replyAll: (() -> Void)?
     /// Nil while the open email is still loading.
     var forward: (() -> Void)?
 
-    var body: some ToolbarContent { ToolbarItemGroup(placement: placement) { buttons } }
+    var body: some ToolbarContent {
+        if !targets.isEmpty { ToolbarItemGroup(placement: placement) { buttons.modifier(DockHidden(isHidden: isHidden)) }.sharedBackgroundVisibility(isHidden ? .hidden : .automatic) }
+    }
 
     @ViewBuilder var buttons: some View {
         switch box {
@@ -25,7 +29,7 @@ struct ActionItems: ToolbarContent {
         default: Button("Archive", systemImage: "archivebox") { withAnimation(.snappy) { store.archive(targets) } }
         }
         if box != .bin { Button("Delete", systemImage: "trash") { withAnimation(.snappy) { store.bin(targets) } } }
-        // The same as the button above the list, in name and in what it does.
+        // Select all also covers matching unread mail beyond the loaded rows.
         if isSelection, let title = store.markReadTitle { Button(title, systemImage: "envelope.open") { withAnimation(.snappy) { store.markSelectedRead() } } } else { readButton }
         Menu("More", systemImage: "ellipsis") {
             if let replyAll { Button("Reply all", systemImage: "arrowshape.turn.up.left.2", action: replyAll) }
@@ -52,6 +56,9 @@ struct ActionItems: ToolbarContent {
             }
             if sorting.contains(.spam) { Button("Report spam", systemImage: "exclamationmark.triangle", role: .destructive) { withAnimation(.snappy) { store.reportSpam(targets) } } }
         }
+        if !isSelection, let last = store.replyTarget {
+            Button("Reply", systemImage: "arrowshape.turn.up.left") { store.reply(to: last, all: false) }
+        }
     }
 
     private func move(to label: UserLabel) { withAnimation(.snappy) { store.move(targets, to: label, from: box) } }
@@ -65,15 +72,28 @@ struct ActionItems: ToolbarContent {
 
 extension ActionItems {
     /// For the open email.
-    static func forOpenEmail(in store: MailStore, placement: ToolbarItemPlacement) -> ActionItems {
+    static func forOpenEmail(in store: MailStore, placement: ToolbarItemPlacement, isHidden: Bool = false) -> ActionItems {
         let newest = store.replyTarget
-        return ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: placement,
+        return ActionItems(store: store, targets: store.openThread.map { [$0] } ?? [], box: store.openScope, placement: placement, isHidden: isHidden,
                            replyAll: newest.flatMap { last in store.canReplyAll(to: last) ? { store.reply(to: last, all: true) } : nil },
                            forward: newest.flatMap { last in last.unfinished == nil ? { store.forward(last) } : nil })
     }
     /// For the emails selected in the list.
-    static func forSelection(in store: MailStore, placement: ToolbarItemPlacement) -> ActionItems {
-        ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: placement, isSelection: true)
+    static func forSelection(in store: MailStore, placement: ToolbarItemPlacement, isHidden: Bool = false) -> ActionItems {
+        ActionItems(store: store, targets: store.selectedThreads, box: store.scope, placement: placement, isSelection: true, isHidden: isHidden)
+    }
+}
+
+/// Keep the same control in the dock when the list slides out of view.
+struct ExpandEmail: View {
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(isExpanded ? "Show list" : "Expand email",
+               systemImage: isExpanded ? "arrow.up.right.and.arrow.down.left" : "arrow.down.left.and.arrow.up.right",
+               action: toggle)
+            .contentTransition(.symbolEffect(.replace))
     }
 }
 
@@ -84,6 +104,8 @@ struct SideDock: View {
     let store: MailStore
     /// From the top of the page to the first button.
     let top: CGFloat
+    let isExpanded: Bool
+    let toggleExpanded: () -> Void
 
     var body: some View {
         // Scrolls in a window too short for all of it.
@@ -99,22 +121,27 @@ struct SideDock: View {
 
     private var stack: some View {
         VStack(spacing: 14) {
-            if store.isSelecting { group(.forSelection(in: store, placement: .automatic)) } else if store.openThread != nil {
-                group(.forOpenEmail(in: store, placement: .automatic))
-                if let last = store.replyTarget { main("Reply", "arrowshape.turn.up.left") { store.reply(to: last, all: false) } }
+            if !store.isSelecting && store.openThread != nil {
+                ExpandEmail(isExpanded: isExpanded, toggle: toggleExpanded)
+                    .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
             }
             Spacer(minLength: 0)
-            main("Write an email", "square.and.pencil") { store.compose() }
+            if store.isSelecting {
+                group(.forSelection(in: store, placement: .automatic))
+            } else if store.openThread != nil {
+                group(.forOpenEmail(in: store, placement: .automatic))
+            }
+            Button("Write an email", systemImage: "square.and.pencil") { store.compose() }
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
         }
         .labelStyle(DockLabel())
         .padding(.top, top).padding(.bottom, 12)
     }
 
-    private func group(_ items: ActionItems) -> some View {
-        VStack(spacing: 2) { items.buttons }.buttonStyle(.plain).padding(.vertical, 2).glassEffect(.regular.interactive(), in: .capsule)
-    }
-    private func main(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: symbol, action: action).buttonStyle(.plain).foregroundStyle(.white).glassEffect(.regular.tint(.opalButton).interactive(), in: .circle)
+    @ViewBuilder private func group(_ items: ActionItems) -> some View {
+        if !items.targets.isEmpty {
+            VStack(spacing: 2) { items.buttons }.buttonStyle(.plain).padding(.vertical, 2).glassEffect(.regular.interactive(), in: .capsule)
+        }
     }
 
     private struct DockLabel: LabelStyle {
@@ -129,11 +156,25 @@ struct SideDock: View {
 struct ComposeItem: ToolbarContent {
     let store: MailStore
     let placement: ToolbarItemPlacement
+    var isHidden = false
 
     var body: some ToolbarContent {
         ToolbarSpacer(.fixed, placement: placement)
         ToolbarItem(placement: placement) {
-            Button("Write an email", systemImage: "square.and.pencil") { store.compose() }.buttonStyle(.glassProminent).tint(.opalButton)
+            Button("Write an email", systemImage: "square.and.pencil") { store.compose() }.modifier(DockHidden(isHidden: isHidden))
         }
+        .sharedBackgroundVisibility(isHidden ? .hidden : .automatic)
+    }
+}
+
+/// Blanks a phone's bar buttons while its menu is out, but keeps their places. Taking the items away changes the room iOS
+/// reserves for the bar, and the email behind the menu moves up or down. A bar ignores the opacity of its buttons, and puts
+/// anything that isn't a button behind a "…", so each one becomes a button with an empty picture.
+struct DockHidden: ViewModifier {
+    let isHidden: Bool
+    private static let blank = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in }.withRenderingMode(.alwaysOriginal)
+
+    func body(content: Content) -> some View {
+        if isHidden { Button {} label: { Image(uiImage: Self.blank) }.disabled(true).accessibilityHidden(true) } else { content }
     }
 }

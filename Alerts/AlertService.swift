@@ -11,6 +11,7 @@ final class AlertService: UNNotificationServiceExtension, @unchecked Sendable {
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler finish: @escaping (UNNotificationContent) -> Void) {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return finish(request.content) }
+        AlertContent.useInstalledName(content)
         let new = Pending(content: content, finish: finish)
         let id = content.userInfo[AlertContent.account] as? String, hint = content.userInfo[AlertContent.history] as? String
         DispatchQueue.main.async { [self] in
@@ -19,7 +20,7 @@ final class AlertService: UNNotificationServiceExtension, @unchecked Sendable {
         }
     }
 
-    /// iOS allows about half a minute. After that the relay's own words are shown.
+    /// iOS allows about half a minute. If the lookup times out, deliver the fallback with the installed app name.
     override func serviceExtensionTimeWillExpire() {
         let end = { [self] in
             work?.cancel()

@@ -55,7 +55,7 @@ struct ComposeView: View {
                         Label(warning, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.opalOrangeText).padding(.horizontal, 14).padding(.bottom, 10)
                     }
                     if let lost = draft.lostFiles {
-                        Label(lost == 1 ? "A file wasn't ready when Opal Mail closed. Attach it again." : "\(lost) files weren't ready when Opal Mail closed. Attach them again.", systemImage: "exclamationmark.triangle.fill")
+                        Label(lost == 1 ? "A file wasn't ready when \(AppIdentity.name) closed. Attach it again." : "\(lost) files weren't ready when \(AppIdentity.name) closed. Attach them again.", systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline).foregroundStyle(Color.opalOrangeText).padding(.horizontal, 14).padding(.bottom, 10)
                     }
                     card
@@ -82,7 +82,8 @@ struct ComposeView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { if hasChanges { asksToDiscard = true } else { dismiss() } }.disabled(isSending) }
                 ToolbarItem(placement: .topBarPinnedTrailing) {
                     Button("Send", systemImage: isSending ? "ellipsis" : "paperplane.fill") { send() }
-                        .buttonStyle(.glassProminent).tint(.opalButton).disabled(!draft.isValid || isSending || preparing > 0 || incoming.isLoading)
+                        .buttonStyle(.glassProminent).tint(.opalButton).foregroundStyle(Color.opalBase)
+                        .disabled(!draft.isValid || isSending || preparing > 0 || incoming.isLoading)
                 }
             }
         }
@@ -220,7 +221,7 @@ struct ComposeView: View {
     /// Asks before going on without files that couldn't be fetched. Returns false if there is something to ask.
     private func isComplete(_ action: String, _ carryOn: @escaping () -> Void) -> Bool {
         if let lost = draft.lostFiles {
-            failure = Prompt(title: "\(action) without \(lost == 1 ? "a file" : "\(lost) files")?", text: "\(lost == 1 ? "It wasn't" : "They weren't") ready when Opal Mail closed. To include \(lost == 1 ? "it" : "them"), attach \(lost == 1 ? "it" : "them") again.", choices: [
+            failure = Prompt(title: "\(action) without \(lost == 1 ? "a file" : "\(lost) files")?", text: "\(lost == 1 ? "It wasn't" : "They weren't") ready when \(AppIdentity.name) closed. To include \(lost == 1 ? "it" : "them"), attach \(lost == 1 ? "it" : "them") again.", choices: [
                 .init(title: "\(action) without", role: .destructive) { draft.lostFiles = nil; carryOn() }, .init(title: "Not now", role: .cancel),
             ])
             return false
@@ -236,8 +237,8 @@ struct ComposeView: View {
     @concurrent private static func prepare(_ make: @Sendable () async throws -> DraftFile) async throws -> DraftFile { try await make() }
 
     private func withCamera(_ isAvailable: Bool, _ action: () -> Void) {
-        if !isAvailable { fail("No camera", "This needs a camera, and this device doesn't have one Opal Mail can use.") }
-        else if PhotoCamera.isRefused { fail("Camera is off", "To use it here, allow the camera for Opal Mail in the Settings app.") }
+        if !isAvailable { fail("No camera", "This needs a camera, and this device doesn't have one \(AppIdentity.name) can use.") }
+        else if PhotoCamera.isRefused { fail("Camera is off", "To use it here, allow the camera for \(AppIdentity.name) in the Settings app.") }
         else { action() }
     }
 

@@ -632,13 +632,200 @@ struct MailStoreTests {
 
     // MARK: Everyday use, on the sample mailbox
 
+    @Test func startingSelectionDoesNotSelectOrChangeMailOnRefresh() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
+        let store = await opened(service)
+        store.beginSelecting()
+        await store.refresh()
+        await store.settle()
+        #expect(store.isSelecting && store.selection.isEmpty && store.markReadTitle == nil)
+        #expect(await service.changes == 0)
+        store.toggleSelectAll()
+        #expect(store.allSelected && store.markReadTitle == "Mark all as read")
+        store.endSelecting()
+        #expect(!store.isSelecting && store.selection.isEmpty)
+        store.show(.drafts)
+        await store.settle()
+        store.beginSelecting()
+        #expect(!store.isSelecting)
+    }
+
+    @Test func untickingTheLastRowKeepsAnExplicitSelectionOpen() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
+        let store = await opened(service)
+        let a = try find("a", store), b = try find("b", store)
+        store.beginSelecting()
+        store.toggleSelection(a)
+        store.toggleSelection(a)
+        #expect(store.isSelecting && store.selection.isEmpty && store.markReadTitle == nil)
+        await store.refresh()
+        await store.settle()
+        // The next tap should select B, not open it and mark it read.
+        if store.isSelecting { store.toggleSelection(b) } else { store.open(b) }
+        await store.settle()
+        #expect(store.openThread == nil && store.selection == ["b"])
+        #expect(await service.changes == 0)
+        store.endSelecting()
+        // Holding a row to select it still lets you leave by unticking it.
+        store.toggleSelection(a)
+        store.toggleSelection(a)
+        #expect(!store.isSelecting)
+    }
+
+    /// The email you ticked can be archived or deleted on another device while you choose more.
+    @Test func losingTheOnlyTickedEmailKeepsAnExplicitSelectionOpen() async throws {
+        let service = ControlledService([thread("a", unread), thread("b", unread)])
+        let store = await opened(service)
+        store.beginSelecting()
+        store.toggleSelection(try find("a", store))
+        await service.setThreads([thread("b", unread)])
+        await store.refresh()
+        await store.settle()
+        try #require(store.threads.map(\.id) == ["b"])
+        #expect(store.isSelecting && store.selection.isEmpty)
+        // As a tap on the row does.
+        let b = try find("b", store)
+        if store.isSelecting { store.toggleSelection(b) } else { store.open(b) }
+        await store.settle()
+        #expect(store.openThread == nil && store.selection == ["b"])
+        #expect(await service.changes == 0)
+        // With nothing left to choose from, it ends.
+        await service.setThreads([])
+        await store.refresh()
+        await store.settle()
+        #expect(!store.isSelecting)
+    }
+
+    @Test func aNewSelectionDoesNotReuseAnEarlierSelectAll() async {
+        let service = ControlledService([thread("old", unread)])
+        let store = await opened(service)
+        store.beginSelecting()
+        store.toggleSelectAll()
+        await service.setThreads([thread("new", unread)])
+        await store.refresh()
+        await store.settle()
+        #expect(!store.isSelecting && store.threads.map(\.id) == ["new"])
+        store.beginSelecting()
+        #expect(store.selection.isEmpty && store.markReadTitle == nil)
+        store.markSelectedRead()
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["new0"])
+    }
+
+    @Test func bulkReadChangesLeaveTheInboxClear() async throws {
+        let service = ControlledService(["a", "b", "c"].map { thread($0, unread) })
+        let store = await opened(service)
+        store.toggleSelection(try find("a", store))
+        store.toggleSelection(try find("b", store))
+        store.markSelectedRead()
+        #expect(!store.isSelecting && store.toast == nil)
+        await store.settle()
+        #expect(await service.unread(in: .primary) == ["c0"])
+        store.setRead(false, store.threads)
+        await store.settle()
+        #expect(store.toast == nil && store.threads.allSatisfy(\.isUnread))
+        store.markAllRead()
+        await store.settle()
+        #expect(store.toast == nil && !store.threads.contains(where: \.isUnread))
+    }
+
+    @Test func bulkReadDoesNotReplaceAnArchiveUndo() async throws {
+        let store = await opened(ControlledService(["a", "b", "c"].map { thread($0, unread) }))
+        store.archive([try find("a", store)])
+        let archive = try #require(store.toast)
+        store.setRead(true, store.threads)
+        await store.settle()
+        #expect(store.toast?.id == archive.id)
+        store.toast?.undo?()
+        await store.settle()
+        #expect(store.threads.filter(\.isUnread).map(\.id) == ["a"])
+    }
+
+    @Test(arguments: [true, false])
+    func offlineReadNeverBorrowsAnArchiveUndo(reconnectFirst: Bool) async throws {
+        let service = ControlledService(["a", "b", "c"].map { thread($0, unread) })
+        let store = await opened(service)
+        store.archive([try find("a", store)])
+        await store.settle()
+        let archive = try #require(store.toast)
+        await service.setOffline(true)
+        store.setRead(true, store.threads)
+        await store.settle()
+        #expect(store.waitingChanges == 1 && !store.threads.contains(where: \.isUnread))
+        let visible = try #require(store.toast)
+        #expect(visible.id == archive.id && visible.began == archive.began)
+        #expect(visible.text == "Email archived" && !visible.isObvious && visible.undo != nil)
+        if !reconnectFirst {
+            store.dismissToast(visible.id)
+            let warning = try #require(store.toast)
+            #expect(warning.text.contains("Gmail") && warning.undo == nil)
+        }
+        await service.setOffline(false)
+        await store.refresh()
+        await store.settle()
+        if reconnectFirst {
+            store.dismissToast(visible.id)
+            visible.undo?()
+            await store.settle()
+            #expect(await service.labels(of: "a0") == unread)
+        } else {
+            #expect(await !service.labels(of: "a0").contains("INBOX"))
+        }
+        #expect(store.waitingChanges == 0 && store.toast == nil)
+        #expect(await service.labels(of: "b0") == inbox)
+        #expect(await service.labels(of: "c0") == inbox)
+    }
+
+    @Test(arguments: [true, false])
+    func consecutiveReadFailuresKeepTheirOwnMessages(behindUndo: Bool) async throws {
+        let service = ControlledService([thread("a", inbox), thread("b", unread), thread("c", unread), thread("d", inbox)])
+        let store = await opened(service)
+        if behindUndo {
+            store.archive([try find("a", store)])
+            await store.settle()
+        }
+        let first = behindUndo ? 2 : 1
+        await service.failChange(first, with: .server(400))
+        await service.failChange(first + 1, with: .server(404))
+        store.setRead(true, [try find("b", store), try find("c", store)])
+        store.setRead(false, [try find("d", store)])
+        await store.settle()
+        #expect(store.threads.filter(\.isUnread).map(\.id) == ["b", "c"])
+        if behindUndo {
+            let archive = try #require(store.toast)
+            #expect(archive.text == "Email archived" && !archive.isObvious && archive.undo != nil)
+            store.dismissToast(archive.id)
+        }
+        let read = try #require(store.toast)
+        #expect(read.text.contains("as read") && read.text.contains("400") && read.undo == nil)
+        store.dismissToast(read.id)
+        let unreadFailure = try #require(store.toast)
+        #expect(unreadFailure.text.contains("as unread") && unreadFailure.text.contains("404") && unreadFailure.undo == nil)
+        store.dismissToast(unreadFailure.id)
+        #expect(store.toast == nil)
+    }
+
+    @Test func markingADraftOnlySearchResultUnreadExplainsWhyItCannotChange() async throws {
+        var draft = thread("draft")
+        draft.drafts = ["draft0"]
+        let service = ControlledService([draft])
+        let store = await opened(service)
+        store.search("draft")
+        await store.settle()
+        store.setRead(false, [try find("draft", store)])
+        await store.settle()
+        #expect(store.toast?.text == "Drafts can't be changed here yet" && store.toast?.undo == nil)
+        #expect(await service.changes == 0)
+    }
+
     @Test func markAllReadClearsTheViewAndUndoes() async {
         let store = await opened(SampleMailService())
         #expect(store.unread?.value == 3)
-        store.markAllRead()
+        let undo = store.markAllRead()
         await store.settle()
         #expect(store.unread?.value == 0 && !store.threads.contains(where: \.isUnread))
-        store.toast?.undo?()
+        #expect(undo != nil && store.toast == nil)
+        undo?()
         await store.settle()
         #expect(store.unread?.value == 3)
     }
@@ -744,9 +931,10 @@ struct MailStoreTests {
         let service = ControlledService([thread("a", unread), thread("b", unread)])
         let store = await opened(service)
         await service.changing.close()
-        store.setRead(true, store.threads)
+        let undo = try #require(store.setRead(true, store.threads))
         await service.changing.waitForArrival()
-        store.toast?.undo?()
+        #expect(store.toast == nil)
+        undo()
         #expect(store.threads[0].isUnread)
         store.setRead(true, store.threads)
         await service.changing.open()
@@ -807,8 +995,8 @@ struct MailStoreTests {
         let service = ControlledService([thread("a", unread), thread("b", unread)])
         let store = await opened(service)
         await service.loseAnswer(to: 1)
-        store.setRead(true, store.threads)
-        let undo = store.toast?.undo
+        let undo = store.setRead(true, store.threads)
+        #expect(undo != nil && store.toast == nil)
         await store.settle()
         store.show(.inbox)
         await store.settle()
@@ -993,7 +1181,7 @@ struct MailStoreTests {
         #expect(await service.labels(of: "s0") == now ?? [])
     }
 
-    /// Opening an email, or marking one, is easily done again. Several at once are not.
+    /// Both opening and explicitly marking mail update the rows without covering the list.
     @Test func readingOneEmailOffersNoUndo() async throws {
         let service = ControlledService([thread("a", unread), thread("b", unread), thread("c", unread)]), store = await opened(service)
         store.open(try find("a", store))
@@ -1015,8 +1203,8 @@ struct MailStoreTests {
         #expect(store.toast == nil)
         #expect(await service.labels(of: "a0").contains("UNREAD"))
         #expect(await !service.labels(of: "b0").contains("UNREAD"))
-        store.setRead(true, [try find("a", store), try find("c", store)])
-        #expect(store.toast?.text == "2 emails marked as read" && store.toast?.undo != nil)
+        let undo = store.setRead(true, [try find("a", store), try find("c", store)])
+        #expect(store.toast == nil && undo != nil && !store.threads.contains(where: \.isUnread))
         await store.settle()
     }
 
@@ -1635,20 +1823,24 @@ struct MailStoreTests {
         #expect(store.threads.filter(\.isUnread).isEmpty)
         await store.settle()
         #expect(store.waitingChanges == 1 && !store.threads.contains(where: \.isUnread))
+        let failure = try #require(store.toast)
+        #expect(failure.text.contains("Gmail"))
+        store.dismissToast(failure.id)
         await service.setOffline(false)
         await store.refresh()
         await store.settle()
         #expect(await service.unread(in: .primary).isEmpty)
-        #expect(store.toast?.text == "3 marked as read")
+        #expect(store.toast == nil && store.unread?.value == 0)
     }
 
     /// Gmail's search can miss an email that has only just come, though it is there to see.
     @Test func markingAllReadIncludesEmailsThatSearchMissed() async throws {
         let service = ControlledService([thread("a", unread), thread("b", unread, at: .now.addingTimeInterval(60))]), store = await opened(service)
-        store.markAllRead()
+        let undo = store.markAllRead()
         await store.settle()
         #expect(await service.unread(in: .primary).isEmpty)
-        store.toast?.undo?()
+        #expect(undo != nil && store.toast == nil)
+        undo?()
         await store.settle()
         #expect(await service.unread(in: .primary) == ["a0", "b0"])
     }
@@ -1657,11 +1849,12 @@ struct MailStoreTests {
     @Test func markingAllReadLeavesWhatChangedElsewhere() async throws {
         let service = ControlledService(["a", "b", "c"].map { thread($0, unread) }), store = await opened(service)
         await service.setThreads([thread("a", inbox), thread("b", ["TRASH", "UNREAD"]), thread("c", unread)])
-        store.markAllRead()
+        let undo = store.markAllRead()
         await store.settle()
-        #expect(store.toast?.text == "1 marked as read")
+        #expect(await service.labels(of: "c0") == inbox)
         #expect(await service.labels(of: "b0") == ["TRASH", "UNREAD"])
-        store.toast?.undo?()
+        #expect(undo != nil && store.toast == nil)
+        undo?()
         await store.settle()
         #expect(await service.labels(of: "a0") == inbox)
         #expect(await service.labels(of: "c0") == unread)
@@ -1712,10 +1905,12 @@ struct MailStoreTests {
     @Test func markingAllReadCatchesUpWithManyReadElsewhere() async throws {
         let all = (0..<40).map { "t\($0)-" }, service = ControlledService(all.map { thread($0, unread) }), store = await opened(service)
         await service.setThreads(all.map { thread($0, inbox) } + [thread("z", unread)])
-        store.markAllRead()
+        let undo = store.markAllRead()
         await store.settle()
-        #expect(store.toast?.text == "1 marked as read" && store.threads.filter(\.isUnread).isEmpty)
-        store.toast?.undo?()
+        #expect(await service.unread(in: .primary).isEmpty)
+        #expect(store.threads.filter(\.isUnread).isEmpty)
+        #expect(undo != nil && store.toast == nil)
+        undo?()
         await store.settle()
         #expect(await service.unread(in: .primary) == ["z0"])
     }
@@ -1729,15 +1924,16 @@ struct MailStoreTests {
         await store.settle()
     }
 
-    /// Away from the list it was for, a lone Undo wouldn't say what it undoes.
-    @Test func markingAllReadSaysSoInAnotherView() async throws {
+    /// Delayed success should not cover another view either.
+    @Test func markingAllReadStaysQuietInAnotherView() async throws {
         let service = ControlledService([thread("a", unread)]), store = await opened(service)
         await service.changing.close()
         store.markAllRead()
         store.show(.social)
         await service.changing.open()
         await store.settle()
-        #expect(store.toast?.text == "1 marked as read" && store.toast?.isObvious == false)
+        #expect(store.toast == nil && store.mailbox == .social)
+        #expect(await service.labels(of: "a0") == inbox)
     }
 
     /// A change can have to wait for a while, and new mail shouldn't have to wait with it.
@@ -1928,6 +2124,20 @@ struct MailStoreTests {
         await store.settle()
         #expect(await service.labels(of: "a0") == ["CATEGORY_PERSONAL"])
         #expect(await service.labels(of: "a1") == ["CATEGORY_PERSONAL"])
+    }
+
+    /// The email is still on screen while it slides away. Taking its images back then would load it again.
+    @Test func goingBackLeavesTheImagesInTheDepartingEmail() async throws {
+        let store = await opened(ControlledService([thread("a", inbox)]))
+        store.open(try find("a", store))
+        await store.settle()
+        let departing = try #require(store.reading)
+        departing.imagesAllowed = ["a0"]
+        store.closeThread()
+        #expect(store.reading == nil && departing.imagesAllowed == ["a0"])
+        store.open(try find("a", store))
+        #expect(store.reading === departing && departing.imagesAllowed.isEmpty)
+        await store.settle()
     }
 
     @Test func imagesAreAllowedForOneVisit() async throws {

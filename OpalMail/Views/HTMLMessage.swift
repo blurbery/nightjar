@@ -8,29 +8,54 @@ struct HTMLMessage: View {
     let loadsImages: Bool
     var isDarkened = false
     let reading: Reading?
+    var snippet = ""
+    var revealFiles: (() -> Void)?
     @State private var height: CGFloat?
     @State private var width: CGFloat = 0
 
     var body: some View {
-        WebContent(page: page) { new in
-            reading?.heights[key] = new
-            if height == nil || abs(new - shownHeight) > 1 { height = new }
+        // The preview sets the initial height. WebKit measures in the same space, so it
+        // doesn't replace the first words with a spinner or leave a gap above them.
+        VStack(alignment: .leading, spacing: 0) {
+            if let shownHeightIfKnown {
+                Color.clear.frame(height: shownHeightIfKnown)
+            } else if !snippet.isEmpty {
+                Text(snippet).foregroundStyle(Color.opalGrey).lineSpacing(4)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 80)
+            }
         }
-        .frame(height: shownHeight)
-        .clipShape(.rect(cornerRadius: 12))
-        .overlay { if height == nil, reading?.heights[key] == nil { ProgressView() } }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay {
+            WebContent(page: page) { new in
+                reading?.heights[key] = new
+                if height == nil || abs(new - (height ?? 0)) > 1 { height = new }
+            }
+            .clipShape(.rect(cornerRadius: 12))
+            .opacity(shownHeightIfKnown == nil ? 0 : 1)
+            .allowsHitTesting(shownHeightIfKnown != nil)
+            .accessibilityHidden(shownHeightIfKnown == nil)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
             // Until it has been measured at this width it stays as tall as it was, so the page doesn't shrink and lose your place.
             height = shownHeightIfKnown
             width = new
             if let known = reading?.heights[key(at: new)] { height = known }
         }
+        .task(id: shownHeightIfKnown != nil) {
+            guard let revealFiles else { return }
+            // Put the files below the measured email, not immediately below its short
+            // preview. Keep the files accessible even if WebKit never responds.
+            if shownHeightIfKnown == nil {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+            revealFiles()
+        }
     }
 
     private var key: String { key(at: width) }
     private func key(at width: CGFloat) -> String { "\(messageID) \(Int(width)) \(loadsImages)" }
     private var shownHeightIfKnown: CGFloat? { height ?? reading?.heights[key] }
-    private var shownHeight: CGFloat { shownHeightIfKnown ?? 120 }
     private var page: WebContent.Page { WebContent.Page(messageID: messageID, loadsImages: loadsImages, isDarkened: isDarkened, html: html) }
 }
 
@@ -169,7 +194,8 @@ final class MeasuringWebView: WKWebView {
     func measure() {
         measuring?.cancel()
         measuring = Task {
-            let value = try? await evaluateJavaScript("Math.ceil(document.documentElement.getBoundingClientRect().height)")
+            // The warm-up document has no viewport. Its height can't tell us when the email is ready.
+            let value = try? await evaluateJavaScript("document.querySelector('meta[name=viewport]') && Math.ceil(document.documentElement.getBoundingClientRect().height)")
             if !Task.isCancelled, let height = value as? Double, height > 0 { onHeight?(height) }
         }
     }

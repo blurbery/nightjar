@@ -66,6 +66,7 @@ test("a change wakes the account's devices and nobody else's", async () => {
   const [{ body, headers, host }] = sent;
   assert.equal(host, "api.push.apple.com");
   assert.deepEqual([body.account, body.history, body.aps["mutable-content"]], [await accountID("me@example.com"), "42", 1]);
+  assert.deepEqual(body.aps.alert, { title: "Mail", body: "You may have new email." });
   assert.equal(headers["apns-topic"], env.BUNDLE_ID);
   // Apple can see what is sent, so no address may be in it.
   assert.ok(!JSON.stringify(body).toLowerCase().includes("example.com"));

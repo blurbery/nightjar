@@ -1,4 +1,4 @@
-# Opal Mail
+# Nightjar
 
 A free, open source Gmail client for iPhone Duo, iPhone and iPad.
 

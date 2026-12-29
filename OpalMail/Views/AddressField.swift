@@ -110,12 +110,12 @@ struct AddressField: View {
         let isChosen = chosen == index, isGood = MailContact.isAddress(address)
         return Button { if isChosen { remove(index) } else { chosen = index; isFocused = true } } label: {
             HStack(spacing: 5) {
-                if !isGood { Image(systemName: "exclamationmark").fontWeight(.black).foregroundStyle(isChosen ? .white : Color.opalOrange) }
+                if !isGood { Image(systemName: "exclamationmark").fontWeight(.black).foregroundStyle(isChosen ? .opalBase : Color.opalOrange) }
                 Text(address).lineLimit(1).truncationMode(.middle)
                 if isChosen { Image(systemName: "xmark").font(.caption.weight(.bold)) }
             }
             .font(.subheadline)
-            .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(isChosen ? AnyShapeStyle(Color.opalBase) : AnyShapeStyle(.primary))
             .padding(.horizontal, 11).padding(.vertical, 5).frame(minHeight: 32)
             .background(isChosen ? Color.opalButton : isGood ? .opalPill : .clear, in: .capsule)
             .overlay { if !isGood { Capsule().strokeBorder(Color.opalOrange, lineWidth: 1.5) } }
