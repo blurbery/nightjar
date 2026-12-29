@@ -307,7 +307,7 @@ If Google asks you to sign in again, use the same account, so changes still wait
 
 Nightjar adapts to each device and screen width:
 
-On a closed iPhone Duo, tap your photo (**Profile and menu**) at the top of the dock. On an open one, tap **Show menu** beside the inbox title. The inbox and any open reading pane slide together to reveal your accounts, folders and labels. Tap anywhere on the dimmed page or swipe left to close it. With **Reduce Motion** on, the menu opens and closes immediately.
+On a closed iPhone Duo, tap your photo (**Profile and menu**) at the top of the dock. On an open one, tap **Show menu** beside the inbox title. The inbox and any open reading pane slide together to reveal your accounts, folders and labels. Tap anywhere on the dimmed page or swipe left to close it. A swipe that starts on a menu row doesn't choose that row. With **Reduce Motion** on, the menu opens and closes immediately.
 
 - A **closed iPhone Duo** shows one list. You can also tap the X (**Close menu**) beside Nightjar to close the menu. The dock also holds **Profile and menu**, **Search**, **Write an email** and the actions for selected mail. The app stays upright.
 - An **open iPhone Duo** shows the list beside the reading area. The menu starts closed. Folding keeps your open email and scroll position. If you were selecting emails, folding keeps the selection and closes the open email.
