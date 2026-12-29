@@ -38,7 +38,7 @@ actor NewMail {
     /// Nil if this build isn't set up for notifications.
     static let bundled: NewMail? = {
         func setting(_ name: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: name) as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        guard let clientID = setting("OpalGoogleClientID"), let topic = setting("OpalAlertTopic"), let storage = AlertStorage.keychain else { return nil }
+        guard let clientID = setting("NightjarGoogleClientID"), let topic = setting("NightjarAlertTopic"), let storage = AlertStorage.keychain else { return nil }
         return NewMail(clientID: clientID, topic: topic, storage: storage)
     }()
 

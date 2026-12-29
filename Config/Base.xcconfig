@@ -1,9 +1,9 @@
 // Shared defaults. Your own values go in Local.xcconfig, which Git ignores.
-OPAL_BUNDLE_ID = io.github.blurbery.opalmail
-OPAL_GOOGLE_CLIENT_ID =
+NIGHTJAR_BUNDLE_ID = io.github.blurbery.opalmail
+NIGHTJAR_GOOGLE_CLIENT_ID =
 DEVELOPMENT_TEAM =
 // Notifications. Without all three, the app doesn't offer them.
-OPAL_ALERT_TOPIC =
-OPAL_RELAY_HOST =
-OPAL_RELAY_KEY =
+NIGHTJAR_ALERT_TOPIC =
+NIGHTJAR_RELAY_HOST =
+NIGHTJAR_RELAY_KEY =
 #include? "Local.xcconfig"

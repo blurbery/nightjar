@@ -38,7 +38,7 @@ struct AlertStorage: Sendable {
     /// Nil in a build that isn't signed for it.
     static let keychain: AlertStorage? = {
         func setting(_ name: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: name) as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        guard let prefix = setting("OpalKeychainPrefix"), let group = setting("OpalAlertGroup") else { return nil }
+        guard let prefix = setting("NightjarKeychainPrefix"), let group = setting("NightjarAlertGroup") else { return nil }
         return AlertStorage(items: .keychain("io.github.blurbery.opalmail.alerts", group: prefix + group))
     }()
 

@@ -10,7 +10,7 @@ git diff --name-only -z "$1...$2" > "$work/changed"
 while IFS= read -r -d '' file; do
   case "$file" in
     docs/*) docs=1 ;;
-    OpalMail/*|Config/*|project.yml) app=1 ;;
+    Nightjar/*|Config/*|project.yml) app=1 ;;
   esac
 done < "$work/changed"
 

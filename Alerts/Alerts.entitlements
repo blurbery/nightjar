@@ -4,7 +4,7 @@
 <dict>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)$(OPAL_BUNDLE_ID).alerts</string>
+		<string>$(AppIdentifierPrefix)$(NIGHTJAR_BUNDLE_ID).alerts</string>
 	</array>
 </dict>
 </plist>

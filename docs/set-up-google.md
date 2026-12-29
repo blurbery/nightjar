@@ -30,7 +30,7 @@ If you only want to try the interface, choose **Try sample mail** on the welcome
 
 1. Go to **Clients** (or **APIs & Services > Credentials > Create Credentials > OAuth client ID**).
 2. Set **Application type** to **iOS**.
-3. Set **Bundle ID** to `io.github.blurbery.opalmail` (or your own bundle ID if you set `OPAL_BUNDLE_ID` in `Config/Local.xcconfig`).
+3. Set **Bundle ID** to `io.github.blurbery.opalmail` (or your own bundle ID if you set `NIGHTJAR_BUNDLE_ID` in `Config/Local.xcconfig`).
 4. Create the client and copy its **Client ID** (it ends with `.apps.googleusercontent.com`).
 
 ## 4. Add your client ID to the build
@@ -41,12 +41,12 @@ Never commit your client ID or signing team. `Config/Local.xcconfig` is ignored 
 2. Replace the placeholder values in `Config/Local.xcconfig`:
 
 ```xcconfig
-OPAL_GOOGLE_CLIENT_ID = <your-ios-client-id>.apps.googleusercontent.com
+NIGHTJAR_GOOGLE_CLIENT_ID = <your-ios-client-id>.apps.googleusercontent.com
 DEVELOPMENT_TEAM = <your-apple-team-id>
 ```
 
 3. Run `xcodegen generate` in the repository root.
-4. Open `OpalMail.xcodeproj`, build and run on a simulator or device.
+4. Open `Nightjar.xcodeproj`, build and run on a simulator or device.
 5. Tap **Sign in with Google** and tick the Gmail permission box when Google asks.
 
 For notifications, carry on with [Set up notifications](set-up-notifications.md). Without them, everything else works.

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="OpalMail/Assets.xcassets/Logo.imageset/mark-dark.svg">
-    <img src="design/opal-mail-mark.svg" width="180" height="180" alt="Nightjar logo, a bird folded from a letter">
+    <source media="(prefers-color-scheme: dark)" srcset="Nightjar/Assets.xcassets/Logo.imageset/mark-dark.svg">
+    <img src="design/nightjar-mark.svg" width="180" height="180" alt="Nightjar logo, a bird folded from a letter">
   </picture>
 </p>
 
@@ -9,7 +9,7 @@
 <p align="center"><strong>Your Gmail, and nothing else.</strong></p>
 <p align="center">A free, open source Gmail app for iPhone Duo, iPhone and iPad.</p>
 <p align="center">
-  <a href="https://github.com/blurbery/opal-mail/actions/workflows/checks.yml"><img src="https://github.com/blurbery/opal-mail/actions/workflows/checks.yml/badge.svg?event=pull_request" alt="Result of the latest checks"></a>
+  <a href="https://github.com/blurbery/nightjar/actions/workflows/checks.yml"><img src="https://github.com/blurbery/nightjar/actions/workflows/checks.yml/badge.svg?event=pull_request" alt="Result of the latest checks"></a>
   <img src="https://img.shields.io/badge/iOS%20%C2%B7%20iPadOS-27.1%2B-2F6690?style=flat&amp;logo=apple&amp;logoColor=white" alt="Requires iOS or iPadOS 27.1 or later">
   <img src="https://img.shields.io/badge/Swift-SwiftUI-F05138?style=flat&amp;logo=swift&amp;logoColor=white" alt="Built with Swift and SwiftUI">
   <a href="#licence"><img src="https://img.shields.io/badge/licence-GPLv3-287FF5?style=flat" alt="Licence: GPLv3 with Apple distribution permission"></a>
@@ -17,7 +17,7 @@
 </p>
 <p align="center">
   <a href="#try-it">Try it</a> ·
-  <a href="docs/using-opal-mail.md">User guide</a> ·
+  <a href="docs/using-nightjar.md">User guide</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="docs/privacy-and-security.md">Privacy</a> ·
   <a href="docs/contributing.md">Contributing</a> ·
@@ -65,15 +65,15 @@ Folding or unfolding an iPhone Duo keeps your open email and your place in the l
 
 You need Xcode 27.1 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
-1. Run `xcodegen generate` in the repository root and open `OpalMail.xcodeproj`.
-2. Build and run the `OpalMail` scheme on a simulator or device.
+1. Run `xcodegen generate` in the repository root and open `Nightjar.xcodeproj`.
+2. Build and run the `Nightjar` scheme on a simulator or device.
 3. Choose **Try sample mail** on the welcome screen. No Google account is needed.
 
 To connect your own Gmail account, follow [Set up Google sign-in](docs/set-up-google.md).
 
 ## Documentation
 
-- [Using Nightjar](docs/using-opal-mail.md): every feature and setting.
+- [Using Nightjar](docs/using-nightjar.md): every feature and setting.
 - [Set up Google sign-in](docs/set-up-google.md): your own Google Cloud project, and fixing sign-in errors.
 - [Set up notifications](docs/set-up-notifications.md): running your own relay.
 - [Privacy and security](docs/privacy-and-security.md): permissions, what is stored and how emails are displayed safely.

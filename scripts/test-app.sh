@@ -26,7 +26,7 @@ trap 'xcrun simctl shutdown "$id" 2>/dev/null || true' EXIT
 xcodegen generate --quiet
 started=$SECONDS state=success
 # Without this setting Xcode may copy the simulator to run tests side by side.
-xcodebuild test -scheme OpalMail -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO \
+xcodebuild test -scheme Nightjar -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -quiet || state=failure
 took="$(((SECONDS - started) / 60))m $(((SECONDS - started) % 60))s"
 echo "Build and test on $device: $state in $took."
