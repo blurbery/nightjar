@@ -163,7 +163,7 @@ private struct AlertPrompt: ViewModifier {
         guard alerts?.problem == .notAllowed else {
             return Prompt(title: "Couldn't turn on notifications", text: "Check your connection and try again. Everything else still works.", choices: [.init(title: "OK")])
         }
-        return Prompt(title: "Notifications are off", text: "Your device is set not to show notifications from Opal Mail. You can change that in its settings.", choices: [
+        return Prompt(title: "Notifications are off", text: "Your device is set not to show notifications from \(AppIdentity.name). You can change that in its settings.", choices: [
             .init(title: "Open settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }, .init(title: "Not now", role: .cancel),
         ])
     }
@@ -232,13 +232,12 @@ private struct WritingSettings: View {
 }
 
 private struct AboutSettings: View {
-    private let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
 
     var body: some View {
         SettingsSection(title: "Privacy") {
-            Text("Your email goes only between this device and Google. \(name) has no ads and no analytics. It connects anywhere else only to load images in an email, when you open a link, or for notifications. Those use a small server that wakes this device and never sees your email or your sign-in.")
+            Text("Your email goes only between this device and Google. \(AppIdentity.name) has no ads and no analytics. It connects anywhere else only to load images in an email, when you open a link, or for notifications. Those use a small server that wakes this device and never sees your email or your sign-in.")
                 .font(.subheadline).foregroundStyle(Color.opalGrey).padding(.vertical, 4)
         }
         SettingsSection(title: "About") { LabeledContent("Version", value: "\(version) (\(build))") }

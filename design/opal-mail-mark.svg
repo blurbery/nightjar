@@ -1,1 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Opal Mail logo: an orange opal in an open envelope" viewBox="0 0 1024 1024"><defs><linearGradient id="astra-pocketm" gradientUnits="userSpaceOnUse" x1="120" y1="387" x2="904" y2="837"><stop offset="0" stop-color="#287FF5"/><stop offset=".55" stop-color="#6B45E8"/><stop offset="1" stop-color="#994EF2"/></linearGradient></defs><path fill="#FF7A4D" d="M470 155Q512 131 554 155L762 277Q804 302 762 327L554 449Q512 473 470 449L262 327Q220 302 262 277Z"/><path fill="none" stroke="url(#astra-pocketm)" stroke-width="88" stroke-linejoin="round" d="M120 428Q120 366 174 397L464 568Q512 596 560 568L850 397Q904 366 904 428V713C904 781.5 848.5 837 780 837H244C175.5 837 120 781.5 120 713Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Nightjar, a bird folded from a letter" viewBox="0 0 256 256">
+<defs>
+ <linearGradient id="tail" x1="0" y1=".5" x2=".9" y2=".4">
+  <stop stop-color="#6999b9"/><stop offset=".53" stop-color="#477a9d"/><stop offset="1" stop-color="#123854"/>
+ </linearGradient>
+ <linearGradient id="wing" x1=".68" y1="0" x2=".4" y2="1">
+  <stop stop-color="#82b4cf"/><stop offset=".45" stop-color="#487f9f"/><stop offset="1" stop-color="#1c4764"/>
+ </linearGradient>
+ <linearGradient id="paper" x1=".24" y1=".1" x2=".68" y2="1">
+  <stop stop-color="#679aba"/><stop offset=".48" stop-color="#306087"/><stop offset="1" stop-color="#18364a"/>
+ </linearGradient>
+ <linearGradient id="fold" x1=".95" y1=".1" x2=".25" y2="1">
+  <stop stop-color="#558ba9"/><stop offset=".47" stop-color="#487491"/><stop offset="1" stop-color="#143d56"/>
+ </linearGradient>
+</defs>
+<g id="bird" transform="translate(0 6)">
+ <path d="M58 203l63-84 64-82-29 92-32 34z" fill="url(#wing)"/>
+ <path d="M185 37l-29 92-32 34z" fill="url(#tail)"/>
+ <path d="M29 165l82-24 46-15-30 34-69 43 32-41z" fill="url(#tail)"/>
+ <path d="M29 165l96-35-19 31z" fill="url(#wing)"/>
+ <path d="M109 160L27 51l95 43 34 35z" fill="url(#paper)"/>
+ <path d="M27 51l95 43 34 35z" fill="#112f45"/>
+ <path d="M58 203l51-43 65-52q13-11 26-5l32 14-34 6-43 34q-10 8-31 14z" fill="url(#fold)"/>
+ <path d="M58 203l51-43 65-52q13-11 26-5l32 14-43-2z" fill="#112f45"/>
+</g>
+</svg>

@@ -1,21 +1,21 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Opal Mail mockup</title><meta name="claude:search" content="Clickable mockup of an email app for a foldable phone, phone and tablet, with sample emails. Switch between the closed Duo, open Duo, iPhone and iPad layouts, hold an email to select it, and try the side dock, categories, search and compose.">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nightjar mockup</title><meta name="claude:search" content="Clickable mockup of an email app for a foldable phone, phone and tablet, with sample emails. Switch between the closed Duo, open Duo, iPhone and iPad layouts, hold an email to select it, and try the side dock, categories, search and compose.">
 <style>
 *{box-sizing:border-box;min-width:0}
 body{margin:0;padding:12px 0;background:var(--background,#eef0f5);color:var(--foreground,#111);font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
 button,input,textarea{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:inherit}
 button{cursor:pointer;-webkit-tap-highlight-color:transparent}
-:focus-visible{outline:2px solid #8a5cf6;outline-offset:2px}
+:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:14px}
 .ctl button{padding:9px 16px;border-radius:99px;border:1px solid var(--border,#ccc)}
 .ctl button[aria-pressed=true]{background:var(--foreground,#111);color:var(--background,#fff)}
 .hint{text-align:center;margin:12px auto 0;max-width:60ch;font-size:14px;color:var(--muted-foreground,#666)}
 #stage{position:relative;margin:auto}
 #hw{position:absolute;left:0;top:0;transform-origin:0 0;background:linear-gradient(100deg,#2a3350,#7f8bb0 3%,#333d5e 9%,#27304c 50%,#333d5e 92%,#8f9abd 98%,#2a3350);box-shadow:0 22px 50px #0003,0 4px 12px #0003}#hw::before{content:"";position:absolute;inset:4px;border-radius:inherit;background:#050506}#hw .hb{position:absolute;background:linear-gradient(90deg,#5c6890,#2c3553);border-radius:3px;z-index:-1}#hw .hb.h{background:linear-gradient(#5c6890,#2c3553)}#hw{isolation:isolate}#hw .spine{position:absolute;left:-7px;top:9px;bottom:9px;width:15px;border-radius:7px 0 0 7px;background:linear-gradient(90deg,#1b2238,#6f7ba3 38%,#39446a 65%,#1d2440);z-index:-1}
-#dev{--bg:#fff;--ink:#101116;--dim:#686b76;--line:#e6e7ec;--fill:#f1f2f6;--glass:#f4f5f9;--tint:#6a45e8;--on:#fff;--pick:#eee9ff;--acc:#ff7a4d;--pop:#fff;
+#dev{--bg:#fff;--ink:#101116;--dim:#686b76;--line:#e6e7ec;--fill:#f1f2f6;--glass:#f4f5f9;--tint:#141416;--on:#fff;--pick:#e2e6eb;--list:#f5f6f8;--acc:#ff7a4d;--pop:#fff;
 position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-select:none;-webkit-user-select:none}
-#dev.dark{color-scheme:dark;--bg:#0c0d10;--ink:#f3f4f8;--dim:#9a9daa;--line:#25272e;--fill:#1c1e25;--glass:#1d1f27;--tint:#a78bff;--on:#fff;--pick:#2b2350;--pop:#23252e}
+#dev.dark{color-scheme:dark;--bg:#000;--ink:#f3f4f8;--dim:#9a9daa;--line:#25272e;--fill:#1c1e25;--glass:#1d1f27;--tint:#fff;--on:#000;--pick:#292b30;--list:#151619;--pop:#23252e}
 #dev svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
-.app{display:flex;height:100%}
+.app{display:flex;height:100%;background:var(--bg)}
 .col{display:flex;flex-direction:column;height:100%;position:relative}
 .main{flex:1}
 .scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
@@ -26,17 +26,17 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .cam{width:27px;height:64px;border-radius:14px;background:#000;margin:0 auto 8px;position:relative}.cam::after{content:"";position:absolute;left:8px;top:8px;width:11px;height:11px;border-radius:50%;background:radial-gradient(#2b3a6b,#0b0e1a 70%)}.dark .cam{box-shadow:0 0 0 1px #24262e}
 .crease{position:absolute;left:50%;top:0;bottom:0;width:44px;margin-left:-22px;background:linear-gradient(90deg,transparent,#00000009 45%,#ffffff14 55%,transparent);pointer-events:none;z-index:9}
 .ips{height:54px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 32px 0;font-weight:600;font-size:16px;position:relative}.ips .isl{position:absolute;left:50%;top:12px;width:112px;height:33px;margin-left:-56px;border-radius:20px;background:#000}.ips .batt{margin:0}
-.tr{position:absolute;right:14px;top:58px;display:flex;gap:8px;z-index:2}.phone .head{padding-top:4px}.phone .head h1{line-height:52px}.phone .head .link[data-a=all]{min-height:52px}
-.bot{position:absolute;left:0;right:0;bottom:0;padding:14px 18px 26px;display:flex;gap:10px;align-items:center;z-index:3;background:linear-gradient(transparent,var(--bg) 45%)}.bot .grp{flex-direction:row}.bot .wide{flex:1;height:52px}.bot .wide button{display:flex;width:100%;gap:10px;padding:0 16px;align-items:center;color:var(--dim);border-radius:28px}.phone .scroll{padding-bottom:96px}.phone .toast{bottom:98px}.phone .drawer .scroll{padding-bottom:0}.phone .drawer{top:50px}
+.tr{position:absolute;right:14px;top:58px;display:flex;gap:8px;z-index:2}.phone .head{padding-top:4px}.phone .head [data-a=select]{margin-right:58px}.phone .head h1{line-height:52px}.phone .head .link[data-a=all]{min-height:52px;margin-right:104px}
+.bot{position:absolute;left:0;right:0;bottom:0;padding:14px 18px 26px;display:flex;gap:10px;align-items:center;z-index:3;background:linear-gradient(transparent,var(--bg) 45%)}.bot .grp{flex-direction:row}.bot .wide{flex:1;height:52px}.bot .wide button{display:flex;width:100%;gap:10px;padding:0 16px;align-items:center;color:var(--dim);border-radius:28px}.phone .scroll{padding-bottom:96px}.phone .toast{bottom:98px}
 .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;padding:0 8px 12px;letter-spacing:-.01em}#dev .lg,.lg{width:28px;height:28px;fill:initial;stroke:none;flex:none}
 .top{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:14px;font-size:26px;font-weight:700;letter-spacing:-.02em}.top .lg{width:48px;height:48px}
 .batt{width:24px;height:11px;border:1.5px solid;border-radius:4px;margin:4px auto 0;padding:1.5px}.batt i{display:block;height:100%;width:75%;background:currentColor;border-radius:1px}
 .grp{background:var(--glass);border-radius:28px;box-shadow:0 0 0 1px var(--line),0 4px 14px #0000000f;display:flex;flex-direction:column;padding:3px}
-.grp button,.ib{width:46px;height:46px;display:grid;place-items:center;border-radius:50%}
+.grp:empty{display:none}.grp button,.ib{width:46px;height:46px;display:grid;place-items:center;border-radius:50%}
 .grp button:active,.ib:active{background:var(--fill)}
-.grp.go,.nav .on{background:linear-gradient(135deg,#4377f5,#9b46ee)!important;color:#fff!important}.grp.go{box-shadow:0 5px 16px #7a4fd055}.grp.go button:active{background:#fff3}
+.grp.go{background:var(--ink)!important;color:var(--bg)!important}.grp.go{box-shadow:0 5px 16px #0002}.grp.go button:active{background:#fff3}
 .sp{flex:1}
-.me{width:34px;height:34px;border-radius:50%;background:#d9532a;color:#fff;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
+.me{width:34px;height:34px;border-radius:50%;background:#646568;color:white;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
 /* list */
 .head{padding:22px 18px 8px}
 .head h1{font-size:30px;line-height:1.1;margin:0;letter-spacing:-.02em}
@@ -46,12 +46,17 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .link svg{width:19px!important;height:19px!important}
 .chips{display:flex;gap:7px;overflow-x:auto;padding:4px 18px 10px;scrollbar-width:none;flex:none}
 .chips button{flex:none;background:var(--fill);border-radius:99px;padding:7px 13px;font-size:14px;font-weight:500;white-space:nowrap}
-.chips button b{color:var(--tint);margin-left:4px}.chips .on{background:var(--ink);color:var(--bg)}
-.m{display:grid;grid-template-columns:38px 1fr auto;gap:0 11px;width:100%;padding:10px 16px 10px 14px;position:relative;touch-action:pan-y}
-.m+.m::before{content:"";position:absolute;left:63px;right:0;top:0;border-top:1px solid var(--line)}
+.chips button b{color:var(--dim);margin-left:4px}.chips .on{background:var(--ink);color:var(--bg)}
+.day{color:var(--dim);font-weight:650;font-size:13px;padding:8px 16px;letter-spacing:.08em;text-transform:uppercase}
+.group{margin:0 7px 8px;border-radius:20px;overflow:hidden;background:var(--list)}
+.m.cur{box-shadow:inset 3px 0 var(--ink)}
+.m{display:grid;grid-template-columns:1fr auto;gap:0 11px;width:100%;padding:12px 16px 12px 18px;position:relative;touch-action:pan-y}
+.m+.m::before{content:"";position:absolute;left:14px;right:14px;top:0;border-top:1px solid var(--line)}
 .m.cur,.m.pk{background:var(--pick)}
-.av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;margin-top:2px}
-.pk .av{background:linear-gradient(135deg,#4377f5,#9b46ee)!important;color:#fff}
+.m.un::after{content:"";position:absolute;left:6px;top:19px;width:6px;height:6px;border-radius:50%;background:#1677d5}.dark .m.un::after{background:#5db1ff}
+.m.picking{grid-template-columns:24px 1fr auto}.m .av{width:24px;height:24px;border:1px solid var(--dim);background:none}
+.av{background:#58595b;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;margin-top:2px}
+.pk .av{background:var(--ink)!important;color:var(--bg)}
 .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fr{font-size:16px}.un .fr,.un .su{font-weight:700}.su{font-size:15px}.pv{font-size:14px;color:var(--dim)}
 .rt{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:13px;color:var(--dim)}.un .when{color:var(--tint);font-weight:700}
@@ -59,19 +64,24 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .star svg{width:19px!important;height:19px!important}
 .imp{display:inline-block;width:0;height:0;border:5px solid transparent;border-left:7px solid var(--acc);border-right:0;margin-right:6px}
 .none{padding:90px 30px;text-align:center;color:var(--dim)}.none b{display:block;color:var(--ink);font-size:19px;margin-bottom:4px}
+.folder{background:var(--glass);box-shadow:0 0 0 1px var(--line);margin-right:10px;flex:none}
 /* sidebar */
 .side{width:206px;flex:none;padding:10px 0 10px 10px}
 .side>div{height:100%;background:var(--glass);border-radius:34px;box-shadow:0 0 0 1px var(--line);padding:14px 9px;display:flex;flex-direction:column}
 .nav button{display:flex;align-items:center;gap:11px;width:100%;padding:0 11px;height:40px;border-radius:13px;font-size:15px}
 .nav svg{color:var(--tint);width:20px!important;height:20px!important}.nav .n{margin-left:auto;color:var(--dim);font-size:14px}
-.nav .on{background:var(--tint);color:var(--on);font-weight:600}.nav .on *{color:inherit}
+.nav .on{background:var(--pick);color:var(--ink);font-weight:600}.nav .on *{color:inherit}
 .nav hr{border:0;border-top:1px solid var(--line);margin:8px 11px}
 .dot{width:12px;height:12px;border-radius:4px;margin:0 4px}
 .acct{display:flex;gap:10px;align-items:center;padding:4px 8px 12px}
 .shade{position:absolute;inset:0;background:#0006;z-index:5}
-.drawer{position:absolute;right:8px;top:8px;bottom:8px;width:318px;background:var(--pop);border-radius:36px;z-index:6;padding:18px 12px 10px;display:flex;flex-direction:column;box-shadow:0 10px 50px #0005}
-.drawer.in{animation:in .28s cubic-bezier(.2,.9,.3,1)}@keyframes in{from{transform:translateX(110%)}}
-@media(prefers-reduced-motion:reduce){.drawer.in{animation:none}}
+.drawer{position:absolute;inset:0 auto 0 0;width:320px;padding:22px 16px;display:flex;flex-direction:column;background:var(--bg);touch-action:pan-y}
+.drawer .brand{font-size:24px}.drawer .brand button{margin-left:auto}
+.surface{position:absolute;inset:0;transform:translateX(0);background:var(--bg)}
+.surface.duo{padding-right:84px}.surface.revealed{transform:translateX(320px)}
+.surface .shade{touch-action:pan-y}
+#dev>.dock{position:absolute;inset:0 0 0 auto;pointer-events:none}
+#dev>.dock button{pointer-events:auto}
 .pop{position:absolute;z-index:6;width:246px;background:var(--pop);border-radius:24px;padding:8px;box-shadow:0 0 0 1px var(--line),0 14px 44px #0004}
 .pop button{display:flex;gap:12px;align-items:center;width:100%;height:44px;padding:0 12px;border-radius:14px}.pop button:hover{background:var(--fill)}
 .pop p{margin:4px 12px 6px;font-size:14px;color:var(--dim)}
@@ -88,16 +98,14 @@ position:absolute;background:var(--bg);color:var(--ink);overflow:hidden;user-sel
 .cmp{padding:22px 20px;display:flex;flex-direction:column;flex:1}.cmp h2{margin:0 0 8px;font-size:26px}
 .cmp label{display:flex;gap:10px;border-bottom:1px solid var(--line);color:var(--dim)}.cmp input{flex:1;height:46px;outline:0;color:var(--ink);font-size:16px}.cmp textarea{flex:1;resize:none;outline:0;padding:14px 0;font-size:16.5px}
 </style></head><body>
-<svg width="0" height="0" style="position:absolute"><symbol id="logo" viewBox="0 0 1024 1024"><defs><linearGradient id="astra-pocketm" gradientUnits="userSpaceOnUse" x1="120" y1="387" x2="904" y2="837"><stop offset="0" stop-color="#529AFF"/><stop offset=".55" stop-color="#805BFA"/><stop offset="1" stop-color="#B467FF"/></linearGradient></defs><path fill="#FF7A4D" d="M470 155Q512 131 554 155L762 277Q804 302 762 327L554 449Q512 473 470 449L262 327Q220 302 262 277Z"/><path fill="none" stroke="url(#astra-pocketm)" stroke-width="88" stroke-linejoin="round" d="M120 428Q120 366 174 397L464 568Q512 596 560 568L850 397Q904 366 904 428V713C904 781.5 848.5 837 780 837H244C175.5 837 120 781.5 120 713Z"/></symbol></svg>
-<div class="top"><svg class="lg" aria-hidden="true"><use href="#logo"/></svg>Opal Mail</div>
+<div class="top"><img class="lg" alt="" src="opal-mail-mark.svg">Nightjar</div>
 <div class="ctl" role="group" aria-label="Device"><button data-d="closed">Duo closed</button><button data-d="open">Duo open</button><button data-d="iphone">iPhone</button><button data-d="ipad">iPad</button><button id="dk">Dark</button></div>
 <div id="stage"><div id="hw"><div id="hx"></div><div id="dev"></div></div></div>
 <p class="hint" id="hint"></p>
 <script>{
-const P={archive:'M3 5h18v4H3zM5 9v10h14V9M10 13h4',bin:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',read:'M3 10l9-6 9 6v10H3zM3 10l9 6 9-6',unread:'M3 6h18v13H3zM3 7l9 7 9-7',more:'M4.5 12a1 1 0 102 0 1 1 0 10-2 0M11 12a1 1 0 102 0 1 1 0 10-2 0M17.500 12a1 1 0 102 0 1 1 0 10-2 0',x:'M6 6l12 12M18 6L6 18',search:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',pen:'M12 5H5v14h14v-7M10 14l1-4 8-8 3 3-8 8z',back:'M15 5l-7 7 7 7',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z',inbox:'M3 13l3-8h12l3 8v6H3zM3 13h5l1.500 3h5L16 13h5',people:'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 010 6.500M18 14.500c2 .8 3.500 2.600 3.500 5.500',tag:'M3 4h8l10 10-7 7L3 11zM7.500 8.500h.01',info:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 8h.01',flag:'M4 6h11l5 6-5 6H4l4-6z',clock:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',send:'M21 3L3 10l7 3 3 7zM21 3L10 13',folder:'M3 6h6l2 2h10v11H3z',mute:'M5 9v6h4l5 4V5L9 9zM18 9l4 6M22 9l-4 6',warn:'M12 4l9 16H3zM12 10v4M12 17h.01',check:'M5 12l5 5 9-10',all:'M2 12l4 5 8-10M11 16l1 1 9-10',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',side:'M3 5h18v14H3zM9 5v14',reply:'M9 6l-6 6 6 6M3 12h11c4 0 7 2 7 6',fwd:'M15 6l6 6-6 6M21 12H10c-4 0-7 2-7 6',clip:'M20 11l-8 8a5 5 0 01-7-7l9-9a3.300 3.300 0 015 5l-9 9a1.500 1.500 0 01-2-2l7-7'};
+const P={expand:'M14 4h6v6M4 14v6h6M20 4l-7 7M4 20l7-7',collapse:'M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7',archive:'M3 5h18v4H3zM5 9v10h14V9M10 13h4',bin:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',read:'M3 10l9-6 9 6v10H3zM3 10l9 6 9-6',unread:'M3 6h18v13H3zM3 7l9 7 9-7',more:'M4.5 12a1 1 0 102 0 1 1 0 10-2 0M11 12a1 1 0 102 0 1 1 0 10-2 0M17.500 12a1 1 0 102 0 1 1 0 10-2 0',x:'M6 6l12 12M18 6L6 18',search:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',pen:'M12 5H5v14h14v-7M10 14l1-4 8-8 3 3-8 8z',back:'M15 5l-7 7 7 7',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z',inbox:'M3 13l3-8h12l3 8v6H3zM3 13h5l1.500 3h5L16 13h5',people:'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 010 6.500M18 14.500c2 .8 3.500 2.600 3.500 5.500',tag:'M3 4h8l10 10-7 7L3 11zM7.500 8.500h.01',info:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 8h.01',flag:'M4 6h11l5 6-5 6H4l4-6z',clock:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',send:'M21 3L3 10l7 3 3 7zM21 3L10 13',folder:'M3 6h6l2 2h10v11H3z',mute:'M5 9v6h4l5 4V5L9 9zM18 9l4 6M22 9l-4 6',warn:'M12 4l9 16H3zM12 10v4M12 17h.01',check:'M5 12l5 5 9-10',all:'M2 12l4 5 8-10M11 16l1 1 9-10',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',side:'M3 5h18v14H3zM9 5v14',reply:'M9 6l-6 6 6 6M3 12h11c4 0 7 2 7 6',fwd:'M15 6l6 6-6 6M21 12H10c-4 0-7 2-7 6',clip:'M20 11l-8 8a5 5 0 01-7-7l9-9a3.300 3.300 0 015 5l-9 9a1.500 1.500 0 01-2-2l7-7'};
 const I=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const C=['#7a4fd0','#0d8a7b','#c9423f','#2b6cc4','#b0681a','#a53d86','#4b5563'];
 const raw=[
 ['Maya Fernandes','Saturday dinner?','primary','9:32','We finally got a table at the little place by the harbour. Seven thirty for six of us.|Can you let me know tonight if you and Sam are in? They hold it until tomorrow lunchtime.','u i s'],
 ['Oakfield Dental','Your check-up is on 6 January','primary','8:50','This is a reminder of your appointment on Wednesday 6 January at 10:20.|Reply to this email if you need another time.','u i'],
@@ -123,12 +131,12 @@ let mails=raw.map((r,i)=>({id:i,from:r[0],subj:r[1],cat:r[2],when:r[3],body:r[4]
 const V=[['primary','Primary','inbox'],['social','Social','people'],['promotions','Promotions','tag'],['updates','Updates','info'],['starred','Starred','star'],['important','Important','flag']];
 const V2=[['snoozed','Snoozed','clock'],['sent','Sent','send'],['all','All mail','archive'],['spam','Spam','warn'],['bin','Bin','bin']];
 const L=[['Home','#0d8a7b'],['Travel','#c9423f'],['Work','#7a4fd0']];
-const S={dev:'closed',dark:false,view:'primary',open:null,sel:new Set(),picking:false,drawer:false,menu:null,side:true,mode:'list',q:'',draft:{to:'',subj:'',body:''},toast:null};
+const S={dev:'closed',dark:true,view:'primary',open:null,sel:new Set(),picking:false,explicit:false,drawer:false,menu:null,side:false,expanded:false,mode:'list',q:'',draft:{to:'',subj:'',body:''},toast:null};
 const size={closed:[466,678],open:[951,669],ipad:[1210,834],iphone:[402,874]};
 // Duo body sizes follow Apple's millimetres; corner radii are approximate
 const hw={closed:[21,17,"30px 58px 58px 30px","14px 44px 44px 14px"],open:[21,20,"58px","42px"],iphone:[13,13,"66px","54px"],ipad:[30,30,"52px","24px"]};
 const btn={closed:'<i class="spine"></i><i class="hb h" style="top:-4px;right:150px;width:58px;height:8px"></i><i class="hb h" style="top:-4px;right:82px;width:58px;height:8px"></i><i class="hb" style="right:-4px;top:190px;width:8px;height:86px"></i><i class="hb" style="right:-3px;top:430px;width:6px;height:64px"></i>',open:'<i class="hb h" style="top:-4px;right:150px;width:58px;height:8px"></i><i class="hb h" style="top:-4px;right:82px;width:58px;height:8px"></i><i class="hb" style="right:-4px;top:190px;width:8px;height:86px"></i><i class="hb" style="right:-3px;top:430px;width:6px;height:64px"></i>',iphone:'<i class="hb" style="left:-4px;top:180px;width:8px;height:34px"></i><i class="hb" style="left:-4px;top:240px;width:8px;height:62px"></i><i class="hb" style="left:-4px;top:316px;width:8px;height:62px"></i><i class="hb" style="right:-4px;top:262px;width:8px;height:98px"></i>',ipad:""};
-const hints={closed:'Press and hold an email to select it. Tap the round profile button for the menu. Sample emails throughout.',open:'The fold falls between the list and the message. Hide the sidebar with the button above the list to give the list more room.',iphone:'The dock becomes the usual bars: profile stays top right, search and compose sit at the bottom.',ipad:'Same layout as the open Duo, with the buttons along the top. Shown at 11-inch size.'};
+const hints={closed:'Press and hold an email to select it. Tap your photo in the dock to show the menu. Sample emails throughout.',open:'Open the menu beside the title. Tap the page or swipe left to go back. Tap Expand email in the right dock to fill the screen.',iphone:'The dock becomes the usual bars: profile stays top right, search and compose sit at the bottom.',ipad:'Same layout as the open Duo, with actions along the right edge. Shown at 11-inch size.'};
 const $=s=>document.querySelector(s),dev=$('#dev');
 const wide=()=>S.dev=='open'||S.dev=='ipad';
 const inV=(m,v)=>['primary','social','promotions','updates'].includes(v)?m.cat==v&&m.box=='inbox':v=='starred'?m.star&&!['bin','spam'].includes(m.box):v=='important'?m.imp&&m.box=='inbox':v=='all'?['inbox','archive'].includes(m.box):v.startsWith('l:')?m.labels.includes(v.slice(2))&&!['bin','spam'].includes(m.box):m.box==v;
@@ -137,26 +145,32 @@ const name=()=>S.view.startsWith('l:')?S.view.slice(2):[...V,...V2].find(v=>v[0]
 const cur=()=>mails.find(m=>m.id===S.open);
 const tg=()=>S.picking?mails.filter(m=>S.sel.has(m.id)):cur()?[cur()]:[];
 const b=(a,ic,l,c='')=>`<button data-a="${a}" class="${c}" aria-label="${l}" title="${l}">${I(ic)}</button>`;
-const me='<span class="me">B</span>';
-const prof=`<div class="grp"><button data-a="drawer" aria-label="Profile, menu and settings" title="Menu and settings">${me}</button></div>`;
-const acts=()=>{const u=tg().some(m=>m.un);return b('archive','archive','Archive')+b('bin','bin','Delete')+b('toggle',u?'read':'unread',u?'Mark as read':'Mark as unread')+b('menu:more','more','More')};
+const me='<span class="me">Y</span>';
+const folders=()=>!wide()?'':b(S.dev=='ipad'?'side':'drawer','side',S.side?'Hide menu':'Show menu','ib folder');
+const prof=`<div class="grp"><button data-a="drawer" aria-label="Profile and menu" title="Menu and settings">${me}</button></div>`;
+const acts=()=>{if(!tg().length)return '';const u=tg().some(m=>m.un);return b('archive','archive','Archive')+b('bin','bin','Delete')+b('toggle',u?'read':'unread',u?(tg().length>1?'Mark all as read':'Mark as read'):'Mark as unread')+b('menu:more','more','More')+(S.picking?'':b('reply:Re','reply','Reply'))};
 const stat=()=>'<div class="stat">'+(S.dev=='closed'?'<div class="cam"></div>':'')+'9:41<div class="batt"><i></i></div></div>';
-const row=m=>`<div role="button" tabindex="0" class="m ${m.un?'un':''} ${S.sel.has(m.id)?'pk':''} ${wide()&&S.open===m.id&&!S.picking?'cur':''}" data-m="${m.id}"><span class="av" style="background:${C[m.id%7]}">${S.sel.has(m.id)?I('check'):esc(m.from[0]||'?')}</span><span><div class="t fr">${m.imp?'<i class="imp" title="Important"></i>':''}${esc(m.from)}</div><div class="t su">${esc(m.subj)}</div><div class="t pv">${esc(m.body.replaceAll('|',' '))}</div></span><span class="rt"><span class="when">${m.when}</span><button class="star ${m.star?'on':''}" data-a="star:${m.id}" aria-label="${m.star?'Remove star':'Add star'}">${I('star')}</button></span></div>`;
-const rows=a=>a.length?a.map(row).join(''):`<div class="none"><b>Nothing here</b>${S.mode=='search'?'No emails match your search.':'You are all caught up in '+esc(name())+'.'}</div>`;
+const initials=name=>{const words=name.replace(/^To: /,'').trim().split(/\s+/);return (words[0][0]||'?')+(words.length>1?words.at(-1)[0]:'')};
+const row=m=>`<div role="button" tabindex="0" class="m ${S.picking?'picking':''} ${m.un?'un':''} ${S.sel.has(m.id)?'pk':''} ${wide()&&S.open===m.id&&!S.picking?'cur':''}" data-m="${m.id}">${S.picking?`<span class="av">${S.sel.has(m.id)?I('check'):''}</span>`:''}<span><div class="t fr">${m.imp?'<i class="imp" title="Important"></i>':''}${esc(m.from)}</div><div class="t su">${esc(m.subj)}</div><div class="t pv">${esc(m.body.replaceAll('|',' '))}</div></span><span class="rt"><span class="when">${m.when}</span><button class="star ${m.star?'on':''}" data-a="star:${m.id}" aria-label="${m.star?'Remove star':'Add star'}">${I('star')}</button></span></div>`;
+function byDay(a){
+ const days = [['Today',m=>m.when.includes(':')||m.when==='Now'],['Yesterday',m=>m.when==='Mon'],['Past week',m=>m.when==='Sun']];
+ return days.map(([name,match])=>{const group=a.filter(match);return group.length?`<div class="day">${name}</div><div class="group">${group.map(row).join('')}</div>`:''}).join('')
+}
+const rows=a=>a.length?byDay(a):`<div class="none"><b>Nothing here</b>${S.mode=='search'?'No emails match your search.':'You are all caught up in '+esc(name())+'.'}</div>`;
 const found=()=>{const q=S.q.toLowerCase();return q?mails.filter(m=>(m.from+m.subj+m.body).toLowerCase().includes(q)):mails.filter(m=>m.un)};
 const nav=()=>{const r=([k,n,i])=>`<button data-a="view:${k}" class="${S.view==k?'on':''}">${I(i)}${n}<span class="n">${cnt(k)||''}</span></button>`;return `<div class="nav scroll">${V.map(r).join('')}<hr>${V2.map(r).join('')}<hr>${L.map(([n,c])=>`<button data-a="view:l:${n}" class="${S.view=='l:'+n?'on':''}"><span class="dot" style="background:${c}"></span>${n}</button>`).join('')}</div>`};
-const brand='<div class="brand"><svg class="lg" aria-hidden="true"><use href="#logo"/></svg>Opal Mail</div>';
-const acct=`<div class="acct">${me}<span><b>Blur</b><div class="t sub">you@example.com</div></span></div>`;
+const acct=`<div class="acct">${me}<span><b>You</b><div class="t sub">you@example.com</div></span></div>`;
 const foot='<div class="nav"><hr><button data-a="settings">'+I('gear')+'Settings</button></div>';
 function listCol(){
  const a=list(),n=a.filter(m=>m.un).length,all=a.length&&S.sel.size==a.length;
- const top=wide()?`<div class="bar" style="padding:14px 12px 0">${b('side','side','Show or hide sidebar','ib')}<label class="fld" style="flex:1">${I('search')}<input id="q" placeholder="Search" aria-label="Search mail"></label></div>`:'';
- if(S.mode=='search')return (wide()?top:`<div class="head"><h1 style="margin-bottom:12px">Search</h1><label class="fld">${I('search')}<input id="q" placeholder="Search all mail" aria-label="Search all mail"></label></div>`)+`<div class="sub" style="padding:10px 18px 4px" id="ql"></div><div class="scroll" id="ls">${rows(found())}</div>`;
- const h=S.picking?`<div class="head" ${wide()?'style="padding-top:10px"':''}><div class="row" style="justify-content:space-between"><button class="link" data-a="all">${I('all')}${all?'Deselect all':'Select all'}</button>${wide()?b('x','x','Stop selecting','ib'):''}</div><h1 ${wide()?'style="font-size:24px"':''}>${S.sel.size} selected</h1></div>`
- :`<div class="head" ${wide()?'style="padding-top:10px"':''}><h1 ${wide()?'style="font-size:26px"':''}>${esc(name())}</h1><div class="row" style="justify-content:space-between"><span class="sub">${n?n+' unread':'All read'}</span>${n?`<button class="link" data-a="readall">${I('read')}Mark all read</button>`:'<span class="link"></span>'}</div></div>`;
- const ch=!wide()&&!S.picking?`<div class="chips" id="ch">${V.map(v=>`<button data-a="view:${v[0]}" class="${S.view==v[0]?'on':''}">${v[1]}${S.view!=v[0]&&cnt(v[0])?`<b>${cnt(v[0])}</b>`:''}</button>`).join('')}</div>`:'';
+ const top=wide()?`<div class="bar" style="padding:14px 12px 0">${S.mode=='search'?folders():''}<label class="fld" style="flex:1">${I('search')}<input id="q" placeholder="Search" aria-label="Search mail"></label></div>`:'';
+ if(S.mode=='search')return (wide()?top:`<div class="head"><div class="row">${folders()}<h1>Search</h1></div><label class="fld">${I('search')}<input id="q" placeholder="Search all mail" aria-label="Search all mail"></label></div>`)+`<div class="sub" style="padding:10px 18px 4px" id="ql"></div><div class="scroll" id="ls">${rows(found())}</div>`;
+ const toggleAll=`<button class="link" data-a="all">${all?'Deselect all':'Select all'}${I('all')}</button>`;
+ const h=S.picking?`<div class="head" ${wide()?'style="padding-top:10px"':''}><div class="row" style="justify-content:space-between">${folders()}<h1 style="font-size:24px;flex:1">${S.sel.size} selected</h1>${wide()?b('x','x','Stop selecting','ib'):toggleAll}</div><div class="row" style="justify-content:space-between;min-height:44px"><span class="sub">${esc(name())}</span>${wide()?toggleAll:''}</div></div>`
+ :`<div class="head" ${wide()?'style="padding-top:10px"':''}><div class="row">${folders()}<h1 ${wide()?'style="font-size:26px"':''}>${(!wide()||!S.side)&&V.slice(0,4).some(([key])=>key===S.view)?'Inbox':esc(name())}</h1><div class="sp"></div><span class="sub">${n?n+' unread':'All read'}</span>${a.length?b('select','all','Select messages','ib'):''}</div></div>`;
+ const ch=(!wide()||!S.side)&&!S.picking?`<div class="chips" id="ch">${V.map(v=>`<button data-a="view:${v[0]}" class="${S.view==v[0]?'on':''}">${v[1]}${S.view!=v[0]&&cnt(v[0])?`<b>${cnt(v[0])}</b>`:''}</button>`).join('')}</div>`:'';
  return top+h+ch+`<div class="scroll" id="ls">${rows(a)}</div>`}
-const msg=m=>`<div class="scroll" id="ms"><div class="msg"><h2>${esc(m.subj)}</h2><div class="row" style="margin-bottom:20px;gap:11px"><span class="av" style="background:${C[m.id%7]};margin:0">${esc(m.from[0]||'?')}</span><span style="flex:1"><b>${esc(m.from)}</b><div class="sub">to me, ${m.when}</div></span><button class="star ${m.star?'on':''}" data-a="star:${m.id}" aria-label="Star">${I('star')}</button></div>${m.body.split('|').map(p=>`<p>${esc(p)}</p>`).join('')}<div class="rep"><button data-a="reply:Re">${I('reply')}Reply</button><button data-a="reply:Fwd">${I('fwd')}Forward</button></div></div></div>`;
+const msg=m=>`<div class="scroll" id="ms"><div class="msg"><h2>${esc(m.subj)}</h2><div class="row" style="margin-bottom:20px;gap:11px"><span class="av" style="margin:0">${esc(initials(m.from))}</span><span style="flex:1"><b>${esc(m.from)}</b><div class="sub">to me, ${m.when}</div></span><button class="star ${m.star?'on':''}" data-a="star:${m.id}" aria-label="Star">${I('star')}</button></div>${m.body.split('|').map(p=>`<p>${esc(p)}</p>`).join('')}</div></div>`;
 const cmp=()=>`<div class="cmp"><h2>New email</h2><label><input data-f="to" placeholder="To" aria-label="To"></label><label><input data-f="subj" placeholder="Subject" aria-label="Subject"></label><textarea data-f="body" placeholder="Write your email" aria-label="Message"></textarea></div>`;
 const menus={more:[['menu:move','folder','Move to'],['menu:label','tag','Label as'],['imp','flag',''],['menu:snooze','clock','Snooze'],['mute','mute','Mute'],['menu:report','warn','Report a problem']],
  move:V.slice(0,4).map(v=>['move:'+v[0],v[2],v[1]]),label:L.map(l=>['label:'+l[0],'tag',l[0]]),snooze:['This evening','Tomorrow morning','This weekend','Next week'].map(t=>['snooze:'+t,'clock',t]),report:[['spam:spam','warn','It is spam'],['spam:phishing','warn','It is phishing']]};
@@ -165,35 +179,62 @@ function pop(){if(!S.menu)return'';const it=menus[S.menu].map(([a,i,l])=>`<butto
  return `<div class="shade" data-a="close" style="background:none"></div><div class="pop" style="${pos}">${S.menu!='more'?`<p>${{move:'Move to',label:'Label as',snooze:'Snooze until',report:'What is wrong?'}[S.menu]}</p>`:''}${it}</div>`}
 let slid=false;
 function render(){
+ const mark=S.dark?'../OpalMail/Assets.xcassets/Logo.imageset/mark-dark.svg':'opal-mail-mark.svg';
+ const brand='<div class="brand"><img class="lg" alt="" src="'+mark+'">Nightjar</div>';
  const keep={};['ls','ms','ch'].forEach(i=>{const e=document.getElementById(i);if(e)keep[i]=[e.scrollTop,e.scrollLeft]});
  const m=cur(),tst=S.toast?`<div class="toast" role="status">${esc(S.toast.t)}${S.toast.u?'<button data-a="undo">Undo</button>':''}</div>`:'';
- let h;
+ let h,dock='';
  if(!wide()){
   let main,d;
   if(S.mode=='compose'){main=cmp();d=`<div class="grp">${b('x','x','Discard')}</div><div class="grp go">${b('send','send','Send')}</div><div class="sp"></div><div class="grp">${b('attach','clip','Attach')}</div>`}
-  else if(S.picking){main=listCol();d=`<div class="grp">${b('x','x','Stop selecting')}</div>${prof}<div class="grp">${acts()}</div><div class="sp"></div>`}
-  else if(m){main=msg(m);d=`<div class="grp">${b('back','back','Back')}</div><div class="grp">${acts()}</div><div class="sp"></div><div class="grp go">${b('reply:Re','reply','Reply')}</div>`}
-  else if(S.mode=='search'){main=listCol();d=`<div class="grp">${b('x','x','Close search')}</div>${prof}<div class="sp"></div><div class="grp go">${b('compose','pen','Compose')}</div>`}
-  else{main=listCol();d=`${prof}<div class="sp"></div><div class="grp">${b('search','search','Search')}</div><div class="grp go">${b('compose','pen','Compose')}</div>`}
+  else if(S.picking){main=listCol();d=`<div class="grp">${b('x','x','Stop selecting')}</div>${prof}<div class="sp"></div><div class="grp">${acts()}</div>`}
+  else if(m){main=msg(m);d=`<div class="grp">${b('back','back','Back')}</div><div class="sp"></div><div class="grp">${acts()}</div><div class="grp">${b('compose','pen','Write an email')}</div>`}
+  else if(S.mode=='search'){main=listCol();d=`<div class="grp">${b('x','x','Close search')}</div>${prof}<div class="sp"></div><div class="grp">${b('compose','pen','Write an email')}</div>`}
+  else{main=listCol();d=`${prof}<div class="sp"></div><div class="grp">${b('search','search','Search')}</div><div class="grp">${b('compose','pen','Write an email')}</div>`}
   if(S.dev=='iphone'){
    const ips='<div class="ips"><span>9:41</span><i class="isl"></i><span class="batt"><i></i></span></div>',find=`<div class="grp wide"><button data-a="search">${I('search')}Search</button></div>`,go=(a,i,l)=>`<div class="grp go">${b(a,i,l)}</div>`,one=(a,i,l)=>`<div class="grp">${b(a,i,l)}</div>`,bar=(l,r)=>`<div class="bar" style="padding:4px 14px 0">${l}<div class="sp"></div>${r}</div>`;
    let up='',tr='',bot='';
    if(S.mode=='compose'){up=bar(one('x','x','Discard'),go('send','send','Send'));bot=one('attach','clip','Attach')}
    else if(S.picking){tr=one('x','x','Stop selecting')+prof;bot=`<div class="sp"></div><div class="grp">${acts()}</div><div class="sp"></div>`}
-   else if(m){up=bar(one('back','back','Back'),'');bot=`<div class="grp">${acts()}</div><div class="sp"></div>${go('reply:Re','reply','Reply')}`}
-   else if(S.mode=='search'){tr=one('x','x','Close search')+prof;bot='<div class="sp"></div>'+go('compose','pen','Compose')}
-   else{tr=prof;bot=find+go('compose','pen','Compose')}
-   h=`<div class="app phone"><div class="col main">${ips}${up}<div class="tr">${tr}</div>${main}${tst}<div class="bot">${bot}</div></div>`+(S.drawer?`<div class="shade" data-a="close"></div><div class="drawer ${slid?'':'in'}">${brand}${acct}${nav()}${foot}</div>`:'')+'</div>';
-  }else{h=`<div class="app"><div class="col main">${main}${tst}</div><nav class="dock">${stat()}${d}</nav></div>`;
-  if(S.drawer)h+=`<div class="shade" data-a="close"></div><div class="drawer ${slid?'':'in'}">${brand}${acct}${nav()}${foot}</div>`;}
+   else if(m){up=bar(one('back','back','Back'),'');bot=`<div class="grp">${acts()}</div>`}
+   else if(S.mode=='search'){tr=one('x','x','Close search')+prof;bot='<div class="sp"></div>'+one('compose','pen','Write an email')}
+   else{tr=prof;bot=find+one('compose','pen','Write an email')}
+   h=`<div class="app phone"><div class="col main">${ips}${up}<div class="tr">${tr}</div>${main}${tst}<div class="bot">${bot}</div></div></div>`;
+  }else{
+   h=`<div class="app"><div class="col main">${main}${tst}</div></div>`;
+   dock=stat()+(S.drawer?'':d);
+  }
  }else{
-  const pad=S.dev=='ipad',half=475,sw=S.side?206:0,lw=pad?(S.side?340:400):half-sw;
+  const pad=S.dev=='ipad',full=S.expanded&&m&&!S.picking&&S.mode!='compose',lw=pad?340:418;
+  if(!m)S.expanded=false;
   const has=tg().length&&S.mode!='compose';
-  const body=S.mode=='compose'?cmp():S.picking?`<div class="none" style="margin:auto"><b>${S.sel.size} selected</b>Use the buttons to act on all of them.</div>`:m?msg(m):'<div class="none" style="margin:auto"><b>No email open</b>Choose one from the list.</div>';
-  const c=S.mode=='compose'?[`<div class="grp">${b('x','x','Discard')}</div>`,`<div class="grp go">${b('send','send','Send')}</div>`]:[has?`<div class="grp">${acts()}</div>`:'',`<div class="grp go">${b('compose','pen','Compose')}</div>`];
-  h=`<div class="app">${S.side?`<div class="side"><div>${brand}${acct}${nav()}${foot}</div></div>`:''}<div class="col" style="width:${lw}px;flex:none">${listCol()}${tst}</div><div class="col main div">${pad?`<div class="bar">${c[0]}<div class="sp"></div>${c[1]}</div>`:''}${body}</div>${pad?'':`<nav class="dock">${stat()}${c[0]}<div class="sp"></div>${c[1]}</nav>`}</div>`;
+  const body=S.mode=='compose'?cmp():S.picking?`<div class="none" style="margin:auto"><b>${S.sel.size} selected</b>${S.sel.size?'Use the buttons to act on all of them.':'Tap emails in the list to select them.'}</div>`:m?msg(m):'<div class="none" style="margin:auto"><b>No email open</b>Choose one from the list.</div>';
+  const c=S.mode=='compose'?[`<div class="grp">${b('x','x','Discard')}</div>`,`<div class="grp go">${b('send','send','Send')}</div>`]:[has?`<div class="grp">${acts()}</div>`:'',`<div class="grp">${b('compose','pen','Write an email')}</div>`];
+  const expand=has&&!S.picking?`<div class="grp">${b('expand',full?'collapse':'expand',full?'Show list':'Expand email')}</div>`:'';
+  const sidebar=S.side?`<div class="side"><div>${brand}${acct}${nav()}${foot}</div></div>`:'';
+  const panes=full?'':`${sidebar}<div class="col" style="width:${lw}px;flex:none">${listCol()}${tst}</div>`;
+  const actions=`${expand}<div class="sp"></div>${c[0]}${c[1]}`;
+  h=`<div class="app">${panes}<div class="col main div">${body}${full?tst:''}</div>${pad?`<nav class="dock">${actions}</nav>`:''}</div>`;
+  if(!pad)dock=stat()+(S.drawer?'':actions);
  }
- dev.innerHTML=h+pop()+(S.dev=='open'?'<div class="crease"></div>':'');slid=S.drawer;dev.className=S.dark?'dark':'';
+ if(S.dev!='ipad'){
+  const heading=wide()?brand:brand.replace('</div>',b('close','x','Close menu','ib')+'</div>');
+  const menu=`<aside class="drawer" ${S.drawer?'':'inert'}>${heading}${acct}${nav()}${foot}</aside>`;
+  h=`${menu}<div class="surface ${dock?'duo':''} ${S.drawer?'revealed':''}"><div style="height:100%" ${S.drawer?'inert':''}>${h}</div>${S.drawer||slid?'<button class="shade" aria-label="Hide menu" data-a="close"></button>':''}</div>${dock?`<nav class="dock">${dock}</nav>`:''}`;
+ }
+ dev.innerHTML=h+pop()+(S.dev=='open'?'<div class="crease"></div>':'');dev.className=S.dark?'dark':'';
+ if(slid!==S.drawer&&S.dev!='ipad'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const frames=[{transform:'translateX(0)'},{transform:'translateX(320px)'}];
+  const motion={duration:400,easing:'cubic-bezier(.34,.04,.32,1)'};
+  $('.surface').animate(S.drawer?frames:frames.reverse(),motion);
+  const shade=$('.surface .shade'),fade=[{opacity:0},{opacity:1}];
+  if(S.drawer)shade.animate(fade,motion);
+  else{
+   shade.animate(fade.reverse(),motion).onfinish=()=>shade.remove();
+   if(dock)$('#dev>.dock').animate([{opacity:0},{opacity:1}],{delay:400,duration:120,fill:'backwards'});
+  }
+ }else if(slid&&!S.drawer&&S.dev!='ipad')$('.surface .shade').remove();
+ slid=S.drawer;
  for(const i in keep){const e=document.getElementById(i);if(e){e.scrollTop=keep[i][0];e.scrollLeft=keep[i][1]}}
  const q=$('#q');if(q)q.value=S.q;ql();
  dev.querySelectorAll('[data-f]').forEach(e=>e.value=S.draft[e.dataset.f]);
@@ -202,28 +243,41 @@ function ql(){const e=$('#ql');if(e)e.textContent=S.q?found().length+' found':'U
 function fit(){const [w,h]=size[S.dev],av=document.body.clientWidth-24,[bx,by,ro,ri]=hw[S.dev],W=w+2*bx,H=h+2*by,k=Math.min(1,av/W),x=$('#hw');Object.assign(dev.style,{width:w+'px',height:h+'px',left:bx+'px',top:by+'px',borderRadius:ri});Object.assign(x.style,{width:W+'px',height:H+'px',borderRadius:ro,transform:`scale(${k})`});if($('#hx').dataset.d!=S.dev){$('#hx').dataset.d=S.dev;$('#hx').innerHTML=btn[S.dev]}const s=$('#stage');s.style.width=W*k+'px';s.style.height=H*k+'px';s.style.marginBlock='16px 22px'}
 let tm;const say=(t,u)=>{S.toast={t,u};clearTimeout(tm);tm=setTimeout(()=>{S.toast=null;render()},6000)};
 function change(t,f){const snap=JSON.stringify(mails),a=tg(),n=a.length;if(!n)return;a.forEach(f);done();say((n>1?n+' emails ':'Email ')+t,snap)}
-function done(){S.picking=false;S.sel.clear();S.menu=null;const m=cur();if(m&&!inV(m,S.view))S.open=wide()?(list()[0]?.id??null):null}
+function done(){S.picking=false;S.explicit=false;S.sel.clear();S.menu=null;const m=cur();if(m&&!inV(m,S.view))S.open=wide()?(list()[0]?.id??null):null}
 const A={
- drawer(){S.drawer=true},close(){S.drawer=false;S.menu=null},
- view(v){S.view=v;S.drawer=false;S.mode='list';S.q='';S.picking=false;S.sel.clear();S.open=wide()?(list()[0]?.id??null):null},
- menu(k){if(tg().length)S.menu=k},side(){S.side=!S.side},back(){S.open=null},
- x(){if(S.mode=='compose')S.draft={to:'',subj:'',body:''};if(S.picking){S.picking=false;S.sel.clear()}else{S.mode='list';S.q=''}},
+ drawer(){S.drawer=!S.drawer},close(){S.drawer=false;S.menu=null},
+ view(v){S.view=v;S.drawer=false;S.mode='list';S.q='';S.picking=false;S.explicit=false;S.sel.clear();S.open=wide()?(list()[0]?.id??null):null},
+ menu(k){if(tg().length)S.menu=k},side(){if(S.dev=='ipad')S.side=!S.side},expand(){S.expanded=!S.expanded},back(){S.open=null},
+ x(){if(S.mode=='compose')S.draft={to:'',subj:'',body:''};if(S.picking){S.picking=false;S.explicit=false;S.sel.clear()}else{S.mode='list';S.q=''}},
  all(){const a=list();S.sel=S.sel.size==a.length?new Set():new Set(a.map(m=>m.id))},
- readall(){const snap=JSON.stringify(mails),a=list().filter(m=>m.un);a.forEach(m=>m.un=false);say(a.length+' marked as read',snap)},
+ select(){S.explicit=true;S.picking=true;S.sel.clear()},
  archive(){change('archived',m=>m.box='archive')},bin(){change('moved to Bin',m=>m.box='bin')},
- toggle(){const u=tg().some(m=>m.un);change(u?'marked as read':'marked as unread',m=>m.un=!u)},
+ toggle(){const a=tg(),u=a.some(m=>m.un);a.forEach(m=>m.un=!u);done()},
  imp(){const i=tg().some(m=>m.imp);change(i?'marked not important':'marked important',m=>m.imp=!i)},
  mute(){change('muted',m=>m.box='archive')},move(c){change('moved to '+V.find(v=>v[0]==c)[1],m=>{m.cat=c;m.box='inbox'})},
  label(l){change('labelled '+l,m=>{if(!m.labels.includes(l))m.labels.push(l)})},snooze(t){change('snoozed: '+t.toLowerCase(),m=>m.box='snoozed')},
  spam(t){change('reported as '+t,m=>m.box='spam')},
  star(i){const m=mails.find(m=>m.id==i);m.star=!m.star},
- undo(){if(S.toast?.u)mails=JSON.parse(S.toast.u);S.toast=null},
+ undo(){
+  if(S.toast?.u){
+   const current=new Map(mails.map(m=>[m.id,m]));
+   mails=JSON.parse(S.toast.u).map(m=>({...m,un:current.get(m.id)?.un??m.un,star:current.get(m.id)?.star??m.star}));
+  }
+  S.toast=null
+ },
  search(){S.mode='search'},compose(){S.mode='compose';S.draft={to:'',subj:'',body:''}},
  reply(k){const m=cur();S.draft={to:k=='Re'?m.from:'',subj:k+': '+m.subj.replace(/^(Re|Fwd): /,''),body:''};S.mode='compose'},
  send(){if(!S.draft.to.trim())return say('Add who it is going to');const snap=JSON.stringify(mails),d=S.draft;mails.unshift({id:Math.max(...mails.map(m=>m.id))+1,from:'To: '+d.to,subj:d.subj||'(No subject)',body:d.body,cat:'',when:'Now',un:false,imp:false,star:false,box:'sent',labels:[]});S.mode='list';say('Sent',snap)},
  attach(){say('Attachments are not in this mockup')},settings(){S.drawer=false;say('Settings are not in this mockup')}};
-let held=false,ht,p0;
-const pick=id=>{S.picking=true;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);if(!S.sel.size)S.picking=false};
+let held=false,ht,p0,dragStart;
+dev.addEventListener('pointerdown',e=>{dragStart=S.drawer?[e.clientX,e.clientY]:null});
+dev.addEventListener('pointerup',e=>{
+ if(!dragStart||!S.drawer)return;
+ const dx=dragStart[0]-e.clientX;
+ if(dx>55&&dx>Math.abs(e.clientY-dragStart[1])){held=true;S.drawer=false;render()}
+ dragStart=null;
+});
+const pick=id=>{S.picking=true;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);if(!S.sel.size&&!S.explicit)S.picking=false};
 dev.addEventListener('pointerdown',e=>{held=false;clearTimeout(ht);const r=e.target.closest('[data-m]');if(!r||e.target.closest('[data-a]')||S.mode=='search')return;p0=[e.clientX,e.clientY];ht=setTimeout(()=>{held=true;pick(+r.dataset.m);render()},430)});
 dev.addEventListener('pointermove',e=>{if(p0&&Math.hypot(e.clientX-p0[0],e.clientY-p0[1])>8)clearTimeout(ht)});
 ['pointerup','pointercancel'].forEach(t=>addEventListener(t,()=>clearTimeout(ht)));
@@ -231,9 +285,17 @@ dev.addEventListener('contextmenu',e=>e.preventDefault());
 dev.addEventListener('click',e=>{if(held){held=false;return}const a=e.target.closest('[data-a]');
  if(a){const [k,...r]=a.dataset.a.split(':');A[k](r.join(':'));return render()}
  const r=e.target.closest('[data-m]');if(!r)return;const id=+r.dataset.m;
- if(S.picking||(e.target.closest('.av')&&S.mode!='search'))pick(id);else{S.open=id;mails.find(m=>m.id==id).un=false;if(S.mode=='compose')S.mode='list'}render()});
+ if(S.picking){pick(id);render();return}
+ S.open=id;mails.find(m=>m.id==id).un=false;if(S.mode=='compose')S.mode='list';
+ if(wide()||matchMedia('(prefers-reduced-motion: reduce)').matches){render();return}
+ const list=$('#ls'),top=list.scrollTop,offset=list.offsetTop,outgoing=list.cloneNode(true);outgoing.removeAttribute('id');
+ render();
+ const reader=$('#ms');reader.before(outgoing);outgoing.inert=true;outgoing.style.cssText='position:absolute;inset:0;pointer-events:none';outgoing.style.top=offset+'px';outgoing.scrollTop=top;
+ const motion={duration:420,easing:'cubic-bezier(.22,.9,.28,1)'};
+ outgoing.animate([{transform:'none',opacity:1},{transform:'translateX(-70px)',opacity:0}],motion).onfinish=()=>outgoing.remove();
+ reader.animate([{transform:'translateX(400px)',opacity:0},{transform:'none',opacity:1}],motion)});
 dev.addEventListener('keydown',e=>{if(e.target.matches('[data-m]')&&e.key=='Enter')e.target.click()});
 dev.addEventListener('input',e=>{const f=e.target.dataset.f;if(f)S.draft[f]=e.target.value;else if(e.target.id=='q'){S.q=e.target.value;if(wide()){const was=S.mode;S.mode=S.q?'search':'list';if(was!=S.mode){render();const q=$('#q');q.focus();q.setSelectionRange(99,99);return}}$('#ls').innerHTML=rows(found());ql()}});
-document.querySelector('.ctl').addEventListener('click',e=>{const d=e.target.dataset.d;if(d){S.dev=d;S.drawer=false;S.menu=null;if(wide()&&S.open===null)S.open=list()[0]?.id??null;else if(!wide()&&S.mode!='compose')S.open=null}else if(e.target.id=='dk')S.dark=!S.dark;else return;render()});
+document.querySelector('.ctl').addEventListener('click',e=>{const d=e.target.dataset.d;if(d){S.dev=d;S.drawer=false;S.side=false;S.expanded=false;S.menu=null;if(wide()&&S.open===null)S.open=list()[0]?.id??null;else if(!wide()&&S.mode!='compose')S.open=null}else if(e.target.id=='dk')S.dark=!S.dark;else return;render()});
 new ResizeObserver(fit).observe(document.body);render();
 }</script></body></html>

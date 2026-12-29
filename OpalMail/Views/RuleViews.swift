@@ -25,7 +25,7 @@ struct RulePrompts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .prompt(Prompt(title: "Allow sender rules?", text: "Gmail keeps these rules, so they work even when Opal Mail is closed. Google will ask you to sign in again and let Opal Mail change your email settings and filters. It uses that only for sender rules.", choices: [
+            .prompt(Prompt(title: "Allow sender rules?", text: "Gmail keeps these rules, so they work even when \(AppIdentity.name) is closed. Google will ask you to sign in again and let \(AppIdentity.name) change your email settings and filters. It uses that only for sender rules.", choices: [
                 .init(title: "Not now", role: .cancel),
                 .init(title: "Continue") { [next = questions.next] in
                     Task {

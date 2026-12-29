@@ -55,6 +55,213 @@ struct MenuTitleTests {
         try await withList(isWide: false, width: 390) { #expect(!bars($0).isEmpty) }
     }
 
+    @Test func choosingUpdatesScrollsItClearOfTheFade() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        session.openSample()
+        let store = try #require(session.store)
+        await store.start()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ThreadListView(store: store, session: session, isWide: false) {}
+            .dynamicTypeSize(.large).frame(width: 344, height: 500))
+        window.isHidden = false
+        defer { window.isHidden = true; store.stop() }
+        func pills() -> UIScrollView? {
+            views(window).compactMap { $0 as? UIScrollView }.first { $0.bounds.height < 80 && $0.contentSize.width > 450 }
+        }
+        await eventually { pills() != nil }
+        store.show(.updates)
+        await eventually { (pills()?.contentOffset.x ?? 0) > 0 }
+        // The first four pills span roughly 370 pt. Merely revealing the last few
+        // points leaves Updates under the trailing gradient of this 312 pt viewport.
+        let bar = try #require(pills())
+        #expect(bar.contentOffset.x + bar.bounds.width > 405)
+    }
+
+    /// Adding a duplicate read button under Select all moved the first email down
+    /// when the selection went from zero to one in the narrow column.
+    @Test func selectingUnreadMailKeepsTheRowsInPlace() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        session.openSample()
+        let store = try #require(session.store)
+        await store.start()
+        defer { store.stop() }
+        store.beginSelecting()
+        func firstRowTop() async throws -> CGFloat {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: ThreadListView(store: store, session: session,
+                isWide: true, isNarrow: true) {}.dynamicTypeSize(.large).frame(width: 231, height: 600))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            func top() -> CGFloat? {
+                views(window).compactMap { $0 as? UICollectionView }.flatMap(\.visibleCells)
+                    .map { $0.convert($0.bounds, to: window).minY }.min()
+            }
+            await eventually { top() != nil }
+            return try #require(top())
+        }
+        let empty = try await firstRowTop()
+        store.toggleSelectAll()
+        try #require(store.markReadTitle == "Mark all as read")
+        let selected = try await firstRowTop()
+        #expect(abs(selected - empty) <= 1)
+    }
+
+    @Test(arguments: [false, true]) func phoneMenuMovesTheListWithoutRewrappingIt(isWide: Bool) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        session.openSample()
+        let store = try #require(session.store)
+        await store.start()
+        defer { store.stop() }
+
+        func firstRow(open: Bool) async throws -> CGRect {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView:
+                PhoneMailbox(store: store, session: session, isWide: isWide, showsMenu: open)
+                    .dynamicTypeSize(.large).frame(width: isWide ? 900 : nil)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            func frame() -> CGRect? {
+                // UICollectionView extends its background through the trailing safe
+                // area. Measure the space available to the text in both positions.
+                views(window).compactMap { $0 as? UICollectionView }.flatMap { list in
+                    list.visibleCells.map { cell in
+                        let padding = list.safeAreaInsets
+                        let origin = cell.convert(CGPoint(x: padding.left, y: 0), to: window)
+                        let width = cell.bounds.width - padding.left - padding.right
+                        return CGRect(origin: origin, size: CGSize(width: width, height: cell.bounds.height))
+                    }
+                }.filter { $0.height > 44 }.min { $0.minY < $1.minY }
+            }
+            await eventually { frame() != nil }
+            return try #require(frame())
+        }
+        let closed = try await firstRow(open: false), revealed = try await firstRow(open: true)
+        #expect(abs(revealed.minX - closed.minX - 320) <= 1)
+        #expect(abs(revealed.minY - closed.minY) <= 1)
+        #expect(revealed.size == closed.size)
+    }
+
+    /// iOS used to lay the page out again as it slid away from the edge of the screen, and swapped the dock for bars at the top
+    /// and bottom partway, which moved every email down and back. Hold the page at places along the slide. It must keep the
+    /// layout it has at rest.
+    @Test(arguments: [false, true], [20, 60, 160, 320] as [CGFloat]) func theMenuSlidesThePageWithoutLayingItOutAgain(isWide: Bool, shift: CGFloat) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        session.openSample()
+        let store = try #require(session.store)
+        await store.start()
+        defer { store.stop() }
+        if isWide {
+            store.open(try #require(store.threads.first))
+            await store.settle()
+        }
+
+        // The size of each page's bar, then how far down its emails start.
+        func layout(shift: CGFloat) async throws -> [CGFloat] {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView:
+                PhoneMailbox(store: store, session: session, isWide: isWide, showsMenu: shift > 0, drag: shift > 0 ? 320 - shift : 0).dynamicTypeSize(.large))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            func pages(_ controller: UIViewController) -> [UINavigationController] {
+                ((controller as? UINavigationController).map { [$0] } ?? []) + controller.children.flatMap(pages)
+            }
+            func measure() -> [CGFloat] {
+                window.layoutIfNeeded()
+                var sizes: [CGFloat] = []
+                for page in window.rootViewController.map(pages) ?? [] {
+                    sizes.append(page.navigationBar.bounds.width)
+                    for case let scroll as UIScrollView in views(page.view) where scroll.bounds.height > 300 {
+                        sizes.append(scroll.convert(scroll.bounds, to: window).minY + scroll.adjustedContentInset.top)
+                    }
+                }
+                return sizes
+            }
+            await eventually { measure().count >= (isWide ? 4 : 2) }
+            // Let the bars settle where they are going to be.
+            try await Task.sleep(for: .milliseconds(300))
+            return measure()
+        }
+        let resting = try await layout(shift: 0), moved = try await layout(shift: shift)
+        try #require(resting.count >= (isWide ? 4 : 2) && resting.count == moved.count, "\(resting) became \(moved)")
+        #expect(zip(resting, moved).allSatisfy { abs($0 - $1) <= 1 }, "\(resting) became \(moved)")
+    }
+
+    @Test func aSwipeThatDriftsStillClosesTheMenu() {
+        let slanted = CGSize(width: -120, height: 150), further = CGSize(width: -160, height: 200)
+        #expect(PhoneMailbox.closes(slanted, heading: further, isDragging: true))
+        // Scrolling the menu isn't a swipe, and neither is dragging the page back to where it was.
+        #expect(!PhoneMailbox.closes(slanted, heading: further, isDragging: false))
+        #expect(!PhoneMailbox.closes(CGSize(width: -20, height: 0), heading: CGSize(width: -10, height: 0), isDragging: true))
+        #expect(PhoneMailbox.closes(CGSize(width: -60, height: 5), heading: CGSize(width: -60, height: 5), isDragging: false))
+    }
+
+    @Test func shortSwipesKeepADismissAreaAndFinishQuickly() {
+        #expect(PhoneMailbox.revealWidth(in: 320) == 256)
+        #expect(PhoneMailbox.revealWidth(in: 466) == PhoneMailbox.revealWidth(in: 951))
+        let long = PhoneMailbox.settleTime(distance: 260, velocity: 0)
+        let flick = PhoneMailbox.settleTime(distance: 260, velocity: 2000)
+        let nearEdge = PhoneMailbox.settleTime(distance: 42, velocity: 0)
+        #expect(nearEdge < flick && flick < long)
+        #expect(nearEdge > 0 && long <= 0.32)
+    }
+
+    @Test func theFolderMenuStartsClosedOnAWideScreen() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        session.openSample()
+        let store = try #require(session.store)
+        await store.start()
+        let window = UIWindow(windowScene: scene)
+        let width: CGFloat = 900 + (UIDevice.current.userInterfaceIdiom == .pad ? SideDock.width : 0)
+        window.rootViewController = UIHostingController(rootView: WideLayout(store: store, session: session)
+            .dynamicTypeSize(.large).frame(width: width, height: 650))
+        window.isHidden = false
+        defer { window.isHidden = true; store.stop() }
+        func widthOfList() -> CGFloat {
+            views(window).compactMap { $0 as? UICollectionView }.flatMap(\.visibleCells).map(\.bounds.width).max() ?? 0
+        }
+        await eventually { widthOfList() > 0 }
+        // A visible menu would squeeze the list into at most 276 points.
+        #expect(widthOfList() >= 340)
+    }
+
+    /// The menu changes the width of the list from less than 300 pt to more. Every row
+    /// must keep its height or the emails below it move when the layout changes.
+    @Test(arguments: [1, 2]) func hidingTheMenuKeepsRowsLevel(previewLines: Int) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = Session(config: nil)
+        // This preview fits on one line only when the menu is hidden.
+        let thread = MailThread(id: "t", sender: "Maya Chen", subject: "Dinner", snippet: "Can you book a table for six on Friday?",
+                                date: .now, messages: [MessageRef(id: "m", labels: [GmailLabel.inbox])])
+        let store = MailStore(service: ControlledService([thread]))
+        store.settings.previewLines = previewLines
+        await store.start()
+        defer { store.stop() }
+
+        func rowSize(showsMenu: Bool) async throws -> CGSize {
+            let window = UIWindow(windowScene: scene)
+            let width: CGFloat = 900 + (UIDevice.current.userInterfaceIdiom == .pad ? SideDock.width : 0)
+            window.rootViewController = UIHostingController(rootView: WideLayout(store: store, session: session, showsMenu: showsMenu)
+                .dynamicTypeSize(.large).frame(width: width, height: 650))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            func row() -> UICollectionViewCell? {
+                views(window).compactMap { $0 as? UICollectionView }.flatMap(\.visibleCells).first
+            }
+            await eventually { (row()?.bounds.height ?? 0) > 0 }
+            return try #require(row()).bounds.size
+        }
+
+        let shown = try await rowSize(showsMenu: true), hidden = try await rowSize(showsMenu: false)
+        #expect(shown.width < 300 && hidden.width > 300)
+        #expect(abs(shown.height - hidden.height) <= 1, "Row changed from \(shown) to \(hidden)")
+    }
+
     @Test func whereTheMenuButtonGoes() {
         // An open Duo on its side and upright, an iPad, and a large iPhone on its side.
         #expect(WideLayout.menuButtonTop(inset: 0, isPad: false, isShort: false) == 27)

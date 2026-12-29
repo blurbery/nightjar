@@ -109,9 +109,9 @@ private struct PromptLayer: View {
             let isMain = choice.role == nil
             Button { choose(choice) } label: {
                 Text(choice.title).fontWeight(.semibold).lineLimit(1).opacity(isMain && submission != nil ? 0 : 1)
-                    .overlay { if isMain && submission != nil { ProgressView().tint(.white) } }
+                    .overlay { if isMain && submission != nil { ProgressView().tint(.opalBase) } }
                     .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 46)
-                    .foregroundStyle(isMain ? AnyShapeStyle(.white) : choice.role == .destructive ? AnyShapeStyle(Color.opalRed) : AnyShapeStyle(.primary))
+                    .foregroundStyle(isMain ? AnyShapeStyle(Color.opalBase) : choice.role == .destructive ? AnyShapeStyle(Color.opalRed) : AnyShapeStyle(.primary))
                     .background(isMain ? Color.opalButton : .opalRaised, in: .capsule)
                     .contentShape(.capsule)
             }

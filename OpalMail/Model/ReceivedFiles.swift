@@ -56,10 +56,10 @@ final class ReceivedFiles {
         let files = asked.filter(\.isAvailable), missing = asked.count - files.count, keys = files.map { Key(messageID: message.id, position: $0.position) }
         // Whatever was being fetched before isn't wanted now, whether or not this can be done.
         if job?.action != action || job?.keys != keys, shown == nil { cancel() }
-        guard !files.isEmpty else { return prompt = Prompt(title: "Can't be opened here", text: "Gmail doesn't give Opal Mail this file. Open the email in Gmail instead.", choices: [.init(title: "OK")]) }
+        guard !files.isEmpty else { return prompt = Prompt(title: "Can't be opened here", text: "Gmail doesn't give \(AppIdentity.name) this file. Open the email in Gmail instead.", choices: [.init(title: "OK")]) }
         guard shown == nil, job == nil else { return }
         if missing > 0, !isAgreed {
-            prompt = Prompt(title: missing == 1 ? "1 file can't be saved" : "\(missing) files can't be saved", text: "Gmail doesn't give \(missing == 1 ? "it" : "them") to Opal Mail. Open the email in Gmail to get \(missing == 1 ? "it" : "them").", choices: [
+            prompt = Prompt(title: missing == 1 ? "1 file can't be saved" : "\(missing) files can't be saved", text: "Gmail doesn't give \(missing == 1 ? "it" : "them") to \(AppIdentity.name). Open the email in Gmail to get \(missing == 1 ? "it" : "them").", choices: [
                 .init(title: "Cancel", role: .cancel), .init(title: files.count == 1 ? "Save the other" : "Save the other \(files.count)") { [weak self] in self?.start(action, asked, of: message, using: service, leavingOut: true) },
             ])
             return
@@ -74,7 +74,7 @@ final class ReceivedFiles {
             switch files[0].opening {
             case .here: break
             case .webContent: return prompt = otherWays("Files like this can load things from the internet or run scripts. You can save it instead.")
-            case .unsupported: return prompt = otherWays("Opal Mail doesn't show this kind of file. You can save it instead.")
+            case .unsupported: return prompt = otherWays("\(AppIdentity.name) doesn't show this kind of file. You can save it instead.")
             }
         }
         let again = Prompt.Choice(title: "Try again") { [weak self] in self?.start(action, files, of: message, using: service) }
@@ -91,7 +91,7 @@ final class ReceivedFiles {
                     let isAllowed = await photos.isAllowed()
                     try Task.checkCancellation()
                     guard isAllowed else {
-                        prompt = Prompt(title: "Photos is off", text: "To save here, allow Opal Mail to add photos in the Settings app. It never sees the ones you have.", choices: [.init(title: "OK")])
+                        prompt = Prompt(title: "Photos is off", text: "To save here, allow \(AppIdentity.name) to add photos in the Settings app. It never sees the ones you have.", choices: [.init(title: "OK")])
                         return
                     }
                 }

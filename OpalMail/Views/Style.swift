@@ -6,28 +6,32 @@ extension Color {
     /// The list and the open email. Pure black at night, and the surfaces on it are plain greys. An email redrawn for dark mode uses the same black.
     static let opalBase = Color(light: 0xFFFFFF, dark: 0x000000)
     /// The sidebar and menu.
-    static let opalSide = Color(light: 0xF5F4FA, dark: 0x141414)
+    static let opalSide = Color(light: 0xF5F5F7, dark: 0x141414)
     /// Fields and buttons that sit on the page.
-    static let opalRaised = Color(light: 0xEEEDF5, dark: 0x212121)
+    static let opalRaised = Color(light: 0xEDEDF1, dark: 0x222226)
     /// The email that is open or ticked, and label tags.
-    static let opalSelected = Color(light: 0xECE7FF, dark: 0x2A2350)
+    static let opalSelected = Color(light: 0xEFEFF3, dark: 0x212124)
     /// The page for writing an email, and the card for its addresses, always one step apart.
     static let opalSheet = Color(light: 0xFFFFFF, dark: 0x141414)
-    static let opalCard = Color(light: 0xF5F4FA, dark: 0x212121)
+    static let opalCard = Color(light: 0xF5F5F7, dark: 0x212124)
     /// An address that has been entered.
-    static let opalPill = Color(light: 0xE4DCFF, dark: 0x352C63)
+    static let opalPill = Color(light: 0xE2E2E7, dark: 0x35353A)
     /// Previews, times and other quieter words.
-    static let opalGrey = Color(light: 0x62606E, dark: 0xA3A1B0)
+    static let opalGrey = Color(light: 0x60616A, dark: 0xAAAEB8)
+    static let opalUnread = Color(light: 0x1677D5, dark: 0x5DB1FF)
+    static let opalEmphasis = Color(light: 0x32313C, dark: 0xDDDDE4)
     /// Orange for words. The brighter one is only for marks, because it is too pale to read on white.
     static let opalOrangeText = Color(light: 0xA83C0C, dark: 0xFF9C78)
     /// Words for something that can't be taken back.
     static let opalRed = Color(light: 0xC4231C, dark: 0xFF8A80)
     static let opalOrange = Color(red: 1, green: 0.48, blue: 0.30)
-    /// Behind white symbols and text, so it stays deep enough to read in dark mode.
-    static let opalButton = Color(red: 0.42, green: 0.27, blue: 0.91)
-
-    /// The menu's own tones. It is black at night. Its only colour is the glow in a corner.
-    static let opalMenu = Color(light: 0xF5F4FA, dark: 0x000000)
+    /// Filled actions reverse with the page. Their foreground is always opalBase.
+    static let opalButton = Color(light: 0x141416, dark: 0xFFFFFF)
+    /// Keep the list distinct from the reading page and the selected message easy to follow.
+    static let inboxSurface = Color(light: 0xF5F6F8, dark: 0x151619)
+    static let inboxSelection = Color(light: 0xE2E6EB, dark: 0x292B30)
+    /// The menu's own tones. It is black at night.
+    static let opalMenu = Color(light: 0xF5F5F7, dark: 0x000000)
     static let opalMenuInk = Color(light: 0x1C1B22, dark: 0xEDEDF0)
     static let opalMenuQuiet = Color(light: 0x62606E, dark: 0x9E9EA6)
 
@@ -37,10 +41,13 @@ extension Color {
     }
 
     private init(light: Int, dark: Int) {
-        self.init(uiColor: UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        })
+        self.init(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
+    }
+}
+
+private extension UIColor {
+    convenience init(hex: Int) {
+        self.init(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
 
@@ -94,7 +101,7 @@ struct TipRow: View {
     }
 }
 
-/// An empty screen, with the app's own envelope.
+/// An empty screen, with the app's folded bird.
 struct EmptyScreen: View {
     let title: String, text: String
 
@@ -105,33 +112,28 @@ struct EmptyScreen: View {
     }
 }
 
-extension ShapeStyle where Self == LinearGradient {
-    static var opal: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.23, green: 0.42, blue: 0.90), Color(red: 0.56, green: 0.25, blue: 0.90)], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-}
-
-/// A sender's initial on a colour that stays the same between launches.
+/// Initials for the sender profile and accounts without a photo.
 struct Avatar: View {
     let name: String
-    var isChecked = false
     var size: CGFloat = 38
-    private static let colors: [Color] = [.purple, .teal, .red, .blue, .brown, .pink, .indigo, .gray]
 
     var body: some View {
-        ZStack {
-            Circle().fill(isChecked ? AnyShapeStyle(.opal) : AnyShapeStyle(color.gradient))
-            if isChecked { Image(systemName: "checkmark").fontWeight(.bold) } else { Text(initial).fontWeight(.semibold) }
-        }
-        .font(size > 38 ? .title.weight(.semibold) : nil)
-        .foregroundStyle(.white)
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        Circle().fill(Color.opalRaised)
+            .overlay {
+                Text(initials).font(size >= 60 ? .title.weight(.semibold) : .subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.4).padding(3).foregroundStyle(Color.opalEmphasis)
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     private var bare: Substring { name.hasPrefix("To: ") ? name.dropFirst(4) : name[...] }
-    private var initial: String { bare.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "?" }
-    private var color: Color { Self.colors[bare.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % Self.colors.count }] }
+    var initials: String {
+        let letters = bare.split(whereSeparator: \.isWhitespace).compactMap { $0.first { $0.isLetter || $0.isNumber } }
+        guard let first = letters.first else { return "?" }
+        if letters.count > 1, let last = letters.last { return String([first, last]).uppercased() }
+        return String(first).uppercased()
+    }
 }
 
 /// The account's Google photo, or its initial until there is one.
@@ -141,18 +143,24 @@ struct ProfilePhoto: View {
 
     var body: some View {
         if let image = photo.flatMap(UIImage.init) {
-            Image(uiImage: image).resizable().scaledToFill().frame(width: 38, height: 38).clipShape(.circle).accessibilityHidden(true)
+            Image(uiImage: image).resizable().scaledToFill().grayscale(1).frame(width: 38, height: 38).clipShape(.circle).accessibilityHidden(true)
         } else { Avatar(name: address) }
     }
 
-    /// Bars take only plain images, so the photo is drawn as a circle first.
     static func barIcon(_ photo: Data?) -> Image {
-        guard let image = photo.flatMap(UIImage.init) else { return Image(systemName: "person.crop.circle") }
+        barPhoto(photo).map { Image(uiImage: $0) } ?? Image(systemName: "person.crop.circle")
+    }
+
+    /// Bars take only plain images and ignore effects, so the photo is drawn first as a circle without its colours.
+    static func barPhoto(_ photo: Data?) -> UIImage? {
+        guard let image = photo.flatMap(UIImage.init) else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
-        let round = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+        return UIGraphicsImageRenderer(bounds: bounds).image { context in
             UIBezierPath(ovalIn: bounds).addClip()
             image.draw(in: bounds)
+            UIColor.gray.setFill()
+            context.fill(bounds, blendMode: .saturation)
         }
-        return Image(uiImage: round.withRenderingMode(.alwaysOriginal))
+        .withRenderingMode(.alwaysOriginal)
     }
 }

@@ -1,16 +1,16 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="OpalMail/Assets.xcassets/Logo.imageset/mark-dark.svg">
-    <img src="design/opal-mail-mark.svg" width="180" height="180" alt="Opal Mail logo: an orange opal in an open envelope">
+    <img src="design/opal-mail-mark.svg" width="180" height="180" alt="Nightjar logo, a bird folded from a letter">
   </picture>
 </p>
 
-<h1 align="center">Opal Mail</h1>
+<h1 align="center">Nightjar</h1>
 <p align="center"><strong>Your Gmail, and nothing else.</strong></p>
 <p align="center">A free, open source Gmail app for iPhone Duo, iPhone and iPad.</p>
 <p align="center">
   <a href="https://github.com/blurbery/opal-mail/actions/workflows/checks.yml"><img src="https://github.com/blurbery/opal-mail/actions/workflows/checks.yml/badge.svg?event=pull_request" alt="Result of the latest checks"></a>
-  <img src="https://img.shields.io/badge/iOS%20%C2%B7%20iPadOS-27.1%2B-6B45E8?style=flat&amp;logo=apple&amp;logoColor=white" alt="Requires iOS or iPadOS 27.1 or later">
+  <img src="https://img.shields.io/badge/iOS%20%C2%B7%20iPadOS-27.1%2B-2F6690?style=flat&amp;logo=apple&amp;logoColor=white" alt="Requires iOS or iPadOS 27.1 or later">
   <img src="https://img.shields.io/badge/Swift-SwiftUI-F05138?style=flat&amp;logo=swift&amp;logoColor=white" alt="Built with Swift and SwiftUI">
   <a href="#licence"><img src="https://img.shields.io/badge/licence-GPLv3-287FF5?style=flat" alt="Licence: GPLv3 with Apple distribution permission"></a>
   <a href="https://github.com/sponsors/blurbery"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-EA4AAA?style=flat&amp;logo=githubsponsors&amp;logoColor=white" alt="Sponsor blurbery on GitHub"></a>
@@ -26,12 +26,12 @@
 
 ---
 
-Opal Mail is a Gmail app written in native SwiftUI. It works with the inbox you already have, including your categories, labels and stars, and it is designed around the iPhone Duo as well as iPhone and iPad.
+Nightjar is a Gmail app written in native SwiftUI. It works with the inbox you already have, including your categories, labels and stars, and it is designed around the iPhone Duo as well as iPhone and iPad.
 
 Your email moves only between your device and Google. There are no ads, analytics, paid features or AI tools.
 
 > [!NOTE]
-> Opal Mail is an early work in progress and isn't on the App Store. To use it, you build it yourself with Xcode. See [Limitations](docs/limitations.md) for what isn't built yet.
+> Nightjar is an early work in progress and isn't on the App Store. To use it, you build it yourself with Xcode. See [Limitations](docs/limitations.md) for what isn't built yet.
 
 ## What it does
 
@@ -46,17 +46,17 @@ Your email moves only between your device and Google. There are no ads, analytic
 
 | Device | Layout |
 | --- | --- |
-| **iPhone Duo, closed** | One list, with the main buttons in a dock at the side |
-| **iPhone Duo, open** | The menu, list and open email side by side, with **Expand email** to fill the screen with the email |
+| **iPhone Duo, closed** | One list, with **Profile and menu** at the top of the right dock and mail actions at the bottom |
+| **iPhone Duo, open** | List and email side by side, with **Show menu** beside the title and **Expand email** in the right dock |
 | **iPhone** | One list, with search and writing at the bottom |
-| **iPad** | The menu, list and open email side by side |
+| **iPad** | List and email side by side, with an optional menu and actions on the right |
 
 Folding or unfolding an iPhone Duo keeps your open email and your place in the list.
 
 ## Private by design
 
-- **Straight to Google**: your email and sign-in never pass through an Opal Mail server. The optional notification relay learns only that something changed in an account.
-- **Limited access**: Opal Mail asks for the least Gmail access that works, and can't empty your Bin or Spam.
+- **Straight to Google**: your email and sign-in never pass through a Nightjar server. The optional notification relay learns only that something changed in an account.
+- **Limited access**: Nightjar asks for the least Gmail access that works, and can't empty your Bin or Spam.
 - **Images wait for you**: remote images are blocked until you choose to load them, so senders can't use them to see that you opened an email. Scripts in emails never run.
 
 [Privacy and security](docs/privacy-and-security.md) has the full details.
@@ -73,7 +73,7 @@ To connect your own Gmail account, follow [Set up Google sign-in](docs/set-up-go
 
 ## Documentation
 
-- [Using Opal Mail](docs/using-opal-mail.md): every feature and setting.
+- [Using Nightjar](docs/using-opal-mail.md): every feature and setting.
 - [Set up Google sign-in](docs/set-up-google.md): your own Google Cloud project, and fixing sign-in errors.
 - [Set up notifications](docs/set-up-notifications.md): running your own relay.
 - [Privacy and security](docs/privacy-and-security.md): permissions, what is stored and how emails are displayed safely.
@@ -83,14 +83,14 @@ To connect your own Gmail account, follow [Set up Google sign-in](docs/set-up-go
 
 The [documentation map](docs/README.md) shows which guide covers which files.
 
-## Support Opal Mail
+## Support Nightjar
 
-Opal Mail is free, with nothing held back for people who pay. If you'd like to help, you can [sponsor me on GitHub](https://github.com/sponsors/blurbery).
+Nightjar is free, with nothing held back for people who pay. If you'd like to help, you can [sponsor me on GitHub](https://github.com/sponsors/blurbery).
 
 ## Licence
 
 Copyright 2026 blurbery and contributors.
 
-Opal Mail is licensed under [GPL-3.0-only](LICENSE) with an [Apple distribution permission](LICENSE-APPLE-EXCEPTION). You can use, change and share it. If you distribute your own version, you must share its source under the same licence. The extra permission lets versions be distributed through the App Store and TestFlight.
+Nightjar is licensed under [GPL-3.0-only](LICENSE) with an [Apple distribution permission](LICENSE-APPLE-EXCEPTION). You can use, change and share it. If you distribute your own version, you must share its source under the same licence. The extra permission lets versions be distributed through the App Store and TestFlight.
 
-The licence doesn't give you rights to Opal Mail's name or logo as trade marks.
+The licence doesn't give you rights to Nightjar's name or logo as trade marks.

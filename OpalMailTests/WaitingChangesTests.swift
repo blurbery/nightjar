@@ -54,7 +54,7 @@ struct WaitingChangesTests {
         await service.loseAnswer(to: 1)
         store.bin([store.threads[0]])
         await store.settle()
-        #expect(store.waitingChanges == 1 && store.toast?.text.hasSuffix("Keep Opal Mail open until then.") == true)
+        #expect(store.waitingChanges == 1 && store.toast?.text.hasSuffix("Keep \(AppIdentity.name) open until then.") == true)
         await service.setOffline(true)
         store.archive([store.threads[0]])
         store.setRead(false, [store.threads[0]])
@@ -73,8 +73,9 @@ struct WaitingChangesTests {
         let service = mailbox("a", "b", "c")
         let store = await opened(service)
         await service.setOffline(true)
-        store.setRead(true, Array(store.threads.prefix(2)))
-        store.toast?.undo?()
+        let undo = try #require(store.setRead(true, Array(store.threads.prefix(2))))
+        #expect(store.toast == nil)
+        undo()
         await store.settle()
         #expect(files().isEmpty)
         // Read, and then one of them unread again.
@@ -170,7 +171,7 @@ struct WaitingChangesTests {
         await service.setOffline(false)
         await service.failChange(1, with: .server(400))
         store = await opened(service)
-        #expect(store.toast?.text.hasPrefix("Some emails from before Opal Mail closed couldn't be marked as read.") == true && store.toast?.undo == nil)
+        #expect(store.toast?.text.hasPrefix("Some emails from before \(AppIdentity.name) closed couldn't be marked as read.") == true && store.toast?.undo == nil)
         #expect(store.unconfirmedChanges == 0 && files().isEmpty)
     }
 }

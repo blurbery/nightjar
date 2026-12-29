@@ -41,7 +41,7 @@ async function post(device, payload, env, isRetry = false) {
  */
 export async function nudge(device, account, history, env) {
   // The device replaces these words, or makes it silent. They show only if it can't.
-  const payload = { aps: { alert: { title: "Opal Mail", body: "You may have new email." }, "mutable-content": 1 }, account, history };
+  const payload = { aps: { alert: { title: "Mail", body: "You may have new email." }, "mutable-content": 1 }, account, history };
   let reply = await post(device, payload, env);
   if (reply.reason === "BadDeviceToken") {
     const other = { ...device, isSandbox: !device.isSandbox };

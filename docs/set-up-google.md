@@ -1,6 +1,6 @@
 # Set up Google sign-in
 
-Opal Mail has no shared Google Cloud project, so each person who builds it connects it to their own free Google Cloud project.
+Nightjar has no shared Google Cloud project, so each person who builds it connects it to their own free Google Cloud project.
 
 If you only want to try the interface, choose **Try sample mail** on the welcome screen instead.
 
@@ -57,6 +57,6 @@ For notifications, carry on with [Set up notifications](set-up-notifications.md)
 - **"Google hasn't verified this app" warning**: this screen is expected because the Google project belongs to you and has not been submitted for public verification. Choose **Advanced** and continue to your project.
 - **"This build has no Google client ID yet"**: `Config/Local.xcconfig` is missing, still contains the word `example`, does not end with `.apps.googleusercontent.com`, or `xcodegen generate` was not run after editing it.
 - **"Google didn't accept this sign-in"**: check that your OAuth client's type is **iOS** and its Bundle ID matches the app's bundle identifier exactly.
-- **"Opal Mail needs permission to read and organise your email"**: the Gmail scope checkbox was left unticked on Google's consent screen. Sign in again and tick it.
-- **"Google hasn't allowed Opal Mail to set rules"**: the box about email settings and filters was left unticked, or the permission was removed in your Google Account. Tap **Always move to…** again and tick it. If Google doesn't offer it, add the `gmail.settings.basic` scope to your project as in step 2.
+- **"Nightjar needs permission to read and organise your email"**: the Gmail scope checkbox was left unticked on Google's consent screen. Sign in again and tick it.
+- **"Google hasn't allowed Nightjar to set rules"**: the box about email settings and filters was left unticked, or the permission was removed in your Google Account. Tap **Always move to…** again and tick it. If Google doesn't offer it, add the `gmail.settings.basic` scope to your project as in step 2.
 - **Asked to sign in again after 7 days**: while an External Google Cloud project stays in **Testing**, Google expires refresh tokens after 7 days. Tap **Sign in** when prompted, or publish the project in Google Cloud Console if you want longer-lived sign-ins.

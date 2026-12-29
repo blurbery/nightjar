@@ -1,7 +1,7 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Chooses the layout: one column with a dock or bars, or three columns side by side.
+/// One column with a dock or bars, or a list and reader with an optional menu.
 struct MailboxView: View {
     let store: MailStore
     let session: Session
@@ -11,7 +11,11 @@ struct MailboxView: View {
 
     var body: some View {
         Group {
-            if width == .regular { WideLayout(store: store, session: session) } else { CompactLayout(store: store, session: session) }
+            if width == .regular && UIDevice.current.userInterfaceIdiom == .pad {
+                WideLayout(store: store, session: session)
+            } else {
+                PhoneMailbox(store: store, session: session, isWide: width == .regular)
+            }
         }
         .sheet(item: Bindable(store).draft) { ComposeView(store: store, session: session, draft: $0) }
         .sheet(isPresented: Bindable(store).isShowingSettings) { SettingsView(store: store, session: session) }
@@ -58,7 +62,7 @@ private struct SignInPrompt: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: store.needsSignIn, initial: true) { isShown = store.needsSignIn && store.draft == nil }
-            .prompt(Prompt(title: "Sign in again", text: "Google needs you to sign in again before Opal Mail can load or change your email.", choices: [
+            .prompt(Prompt(title: "Sign in again", text: "Google needs you to sign in again before \(AppIdentity.name) can load or change your email.", choices: [
                 .init(title: "Not now", role: .cancel),
                 .init(title: "Sign in") { Task { await session.signInAgain(using: browser) } },
             ]), isPresented: $isShown)
@@ -67,40 +71,215 @@ private struct SignInPrompt: ViewModifier {
     }
 }
 
+extension EnvironmentValues {
+    /// iOS keeps a dock's buttons at the edge of the screen when their page moves, so they are blanked while the menu is out.
+    @Entry var hidesMailActions = false
+}
+
+/// Reveal a stationary menu under the phone's entire page. Measure the fold here,
+/// outside that page, so the reader never reflows as the list passes the hinge.
+struct PhoneMailbox: View {
+    let store: MailStore
+    let session: Session
+    let isWide: Bool
+    @State var showsMenu = false
+    @State private var isClosing = false
+    /// Which slide shut this is, so that one cut short by folding can't finish a later one early.
+    @State private var closing = 0
+    @State var drag: CGFloat = 0
+    @GestureState private var tracking = false
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func revealWidth(in width: CGFloat) -> CGFloat { min(320, max(0, width - 64)) }
+
+    private var compactClose: (() -> Void)? {
+        guard !isWide else { return nil }
+        return { close() }
+    }
+
+    var body: some View {
+        GeometryReader { screen in
+            let width = Self.revealWidth(in: screen.size.width + screen.safeAreaInsets.trailing)
+            let shift = showsMenu && !isClosing ? max(0, width - drag) : 0
+            ZStack(alignment: .leading) {
+                MenuView(store: store, session: session, place: .cover, close: compactClose, done: close)
+                    .frame(width: width).frame(maxHeight: .infinity)
+                    .opacity(showsMenu ? 1 : 0)
+                    .accessibilityElement(children: .contain)
+                    .allowsHitTesting(showsMenu && !isClosing).accessibilityHidden(!showsMenu)
+                    .disabled(!showsMenu)
+                    // Not a modal: VoiceOver would then skip "Hide menu" on the page beside it. The page itself is hidden below.
+                    .accessibilityAction(.escape, close)
+                    .accessibilityAction(named: "Hide menu", close)
+                pages(fold: WideLayout.fold(in: screen))
+                    .environment(\.hidesMailActions, showsMenu && dockEdge != nil)
+                    .background(Color.opalBase.ignoresSafeArea())
+                    .allowsHitTesting(!showsMenu).accessibilityHidden(showsMenu)
+                    // Move the list, native bars and reader as one layer, and only as it is drawn. If iOS lays the page
+                    // out away from the edge, it swaps the dock for bars at the top and bottom, and the emails jump.
+                    .geometryGroup()
+                    .modifier(PageSlide(x: shift).ignoredByLayout())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                // Include the dock in the hit area, not just the tint. A tap beside
+                // the dock must dismiss the menu without reaching the translated list.
+                Color.black.opacity(width > 0 ? 0.42 * shift / width : 0)
+                    .contentShape(.rect)
+                    .onTapGesture(perform: close)
+                    .allowsHitTesting(showsMenu)
+                    .accessibilityRepresentation {
+                        if showsMenu { Button("Hide menu", action: close) }
+                    }
+                    .offset(x: shift)
+                    .ignoresSafeArea()
+            }
+            .background(Color.opalMenu.ignoresSafeArea())
+            .simultaneousGesture(swipeToClose(width: width), including: showsMenu ? .all : .subviews)
+        }
+        .onChange(of: tracking) { if !tracking && !isClosing && drag != 0 { withAnimation(motion) { drag = 0 } } }
+        .onChange(of: isWide) { showsMenu = false; isClosing = false; drag = 0; closing += 1 }
+        .onChange(of: store.openThread?.id) { if showsMenu { close() } }
+    }
+
+    @ViewBuilder private func pages(fold: CGFloat?) -> some View {
+        if isWide { WideLayout(store: store, session: session, revealMenu: toggle, phoneFold: fold) }
+        else { CompactLayout(store: store, session: session, openMenu: toggle) }
+    }
+
+    private func swipeToClose(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 10)
+            .updating($tracking) { _, tracking, _ in tracking = true }
+            .onChanged { value in
+                guard showsMenu, !isClosing, !reduceMotion, -value.translation.width > abs(value.translation.height) || drag > 0 else { return }
+                drag = min(width, max(0, -value.translation.width))
+            }
+            .onEnded { value in
+                guard showsMenu, !isClosing else { return }
+                if Self.closes(value.translation, heading: value.predictedEndTranslation, isDragging: drag > 0) {
+                    // A nearly finished swipe needs only a short coast to the edge.
+                    let duration = Self.settleTime(distance: width - drag, velocity: -value.velocity.width)
+                    dismiss(using: reduceMotion ? nil : .easeOut(duration: duration))
+                } else { withAnimation(motion) { drag = 0 } }
+            }
+    }
+
+    /// Whether letting go here closes the menu. Once the page follows a finger, drifting up or down doesn't matter.
+    static func closes(_ moved: CGSize, heading end: CGSize, isDragging: Bool) -> Bool {
+        (isDragging || -moved.width > abs(moved.height)) && (moved.width < -55 || end.width < -130)
+    }
+
+    static func settleTime(distance: CGFloat, velocity: CGFloat) -> TimeInterval {
+        // Ease-out starts at about 1.7 times the average speed.
+        min(0.32, max(0.10, 1.7 * distance / max(850, velocity)))
+    }
+
+    private var motion: Animation? { reduceMotion ? nil : .timingCurve(0.34, 0.04, 0.32, 1, duration: 0.4) }
+    private func toggle() {
+        if showsMenu { close() }
+        else { withAnimation(motion) { showsMenu = true } }
+    }
+
+    private func close() { dismiss(using: motion) }
+
+    private func dismiss(using animation: Animation?) {
+        guard showsMenu, !isClosing else { return }
+        closing += 1
+        let current = closing
+        // Only the offset and dimming should change on the way back. Restoring
+        // the native toolbar during the slide interrupts it with a layout pass.
+        withAnimation(animation, completionCriteria: .removed) {
+            isClosing = true
+        } completion: {
+            guard isClosing, closing == current else { return }
+            showsMenu = false
+            drag = 0
+            isClosing = false
+        }
+    }
+}
+
+/// Where the page is drawn beside the menu.
+private struct PageSlide: GeometryEffect {
+    var x: CGFloat
+    var animatableData: CGFloat { get { x } set { x = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
+}
+
 /// Closed Duo and iPhone.
 private struct CompactLayout: View {
     let store: MailStore
     let session: Session
-    @State private var showsMenu = false
+    let openMenu: () -> Void
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasAppeared = false
+    @State private var opening = false
 
     var body: some View {
+        GeometryReader { screen in
+            stack(topInset: screen.safeAreaInsets.top, listWidth: dockEdge == nil ? nil : screen.size.width)
+        }
+    }
+
+    private func stack(topInset: CGFloat, listWidth: CGFloat?) -> some View {
         NavigationStack(path: path) {
-            ThreadListView(store: store, session: session, isWide: false) { withAnimation(.snappy) { showsMenu = true } }
-                .navigationDestination(for: String.self) { id in ThreadView(store: store, isWide: false).id(id) }
+            // Inside the stack the toolbar can briefly move to the top during an interactive pop.
+            ThreadListView(store: store, session: session, isWide: false, hasDock: dockEdge != nil, topInset: topInset, openMenu: openMenu)
+                // The outer layout already excludes the dock. As the page moves
+                // past it iOS can subtract its width a second time inside the stack.
+                .frame(width: listWidth)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // The native push already moves both pages. Fade the list during the push
+                // and restore it offscreen so even a cancelled back swipe has a full list.
+                .opacity(opening ? 0.2 : 1)
+                .onChange(of: store.openThread != nil) { _, isOpen in
+                    if isOpen, !store.isSelecting, !reduceMotion { withAnimation(.easeOut(duration: 0.3)) { opening = true } }
+                    else { opening = false }
+                }
+                .onDisappear { opening = false }
+                .navigationDestination(for: String.self) { id in
+                    ThreadView(store: store, isWide: false)
+                        .id(id)
+                        .modifier(ReaderEntrance(arrived: !hasAppeared || reduceMotion))
+                }
         }
         // Folding while choosing emails: the choice is what matters now, not the email that was open beside it.
         .onAppear {
+            hasAppeared = true
             store.isBesideList = false
             if store.isSelecting { store.closeThread() }
         }
         .onChange(of: store.isSelecting) { if store.isSelecting { store.closeThread() } }
-        .accessibilityHidden(showsMenu)
-        .overlay { MenuDrawer(store: store, session: session, isOpen: showsMenu, close: close) }
     }
-
-    private func close() { withAnimation(.snappy) { showsMenu = false } }
 
     private var path: Binding<[String]> {
         Binding { store.isSelecting ? [] : store.openThread.map { [$0.id] } ?? [] } set: { if $0.isEmpty { store.closeThread() } }
     }
+
+    /// Leave the page visible when folding into an existing conversation.
+    private struct ReaderEntrance: ViewModifier {
+        @State var arrived: Bool
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(arrived ? 1 : 0)
+                .onAppear { withAnimation(.timingCurve(0.22, 0.9, 0.28, 1, duration: 0.42)) { arrived = true } }
+        }
+    }
 }
 
-/// Open Duo and iPad: the menu, then the list and message side by side. The menu slides in and out in one piece. If there is
-/// room it moves the list along. If there isn't, such as on a Duo held upright, it comes over the list.
+/// The list and message side by side. Phones reveal the menu beneath both pages.
+/// On iPad, the menu can stay alongside the list or float over a narrow window.
 struct WideLayout: View {
     let store: MailStore
     let session: Session
-    @State private var showsMenu = true
+    var revealMenu: (() -> Void)?
+    /// Measured outside the sliding surface. The fold stays put while the page travels.
+    var phoneFold: CGFloat?
+    @Environment(\.hidesMailActions) private var hidesMailActions
+    @State var showsMenu = false
     @State private var showsMenuOver = false
     /// Whether the open email was asked to fill the screen.
     @State private var expands = false
@@ -121,7 +300,7 @@ struct WideLayout: View {
             let canExpand = store.openThread != nil && !store.isSelecting, isExpanded = expands && canExpand
             let shows = !isExpanded && (hasRoom ? showsMenu : showsMenuOver)
             let top = Self.menuButtonTop(inset: screen.safeAreaInsets.top, isPad: isPad, isShort: height == .compact)
-            let fold = Self.fold(in: screen), line = 1 / displayScale
+            let fold = revealMenu == nil ? Self.fold(in: screen) : phoneFold, line = 1 / displayScale
             let places = { (menu: Bool, expanded: Bool) in
                 var places = Self.places(in: room, menu: hasRoom && menu ? width + MenuPanel.gap * 2 : 0, fold: fold, isExpanded: expanded, line: line)
                 places.menuX = !expanded && (hasRoom ? menu : showsMenuOver) ? 0 : -width - 60
@@ -129,17 +308,31 @@ struct WideLayout: View {
             }
             // Where everything rests, and how it is laid out, which is different while it moves.
             let now = places(showsMenu, isExpanded), laid = mover.laid ?? Laid(now)
+            // Use the same row arrangement at both widths. Otherwise the dates move
+            // beside the senders as the menu slides away and every row shrinks at once.
+            let withoutMenu = places(false, false).listWidth
+            let withMenu = revealMenu == nil ? places(true, false).listWidth : withoutMenu
+            let narrow = min(withMenu, withoutMenu) < 300
+            let edge = ListEdge(mover: mover, changesWidth: withMenu != withoutMenu)
             // With a bar along the top, the email's page is moved by laying it out, so that the bar keeps beside the list.
             let carries = !isPad && dockEdge == nil
             let heldWidth = carries && mover.isMoving ? room - laid.emailX : nil
             let slide = carries ? Moved() : Moved(mover: mover, idle: now.emailX, rest: laid.emailX)
             let toggleMenu = {
+                if let revealMenu { revealMenu(); return }
                 if hasRoom { move(from: now, to: places(!shows, false)) { showsMenu = !shows } }
                 else { move(from: now, to: Places(menuX: shows ? -width - 60 : 0, listX: now.listX, listWidth: now.listWidth, emailX: now.emailX)) { showsMenuOver = !shows } }
             }
+            let toggleExpanded = {
+                move(from: now, to: places(showsMenu, !isExpanded && canExpand)) { expands = !isExpanded }
+            }
             let hideMenuOver = { if !hasRoom, shows { toggleMenu() } }
             ZStack(alignment: .topLeading) {
-                NavigationStack { ThreadListView(store: store, session: session, isWide: true, isCovered: isExpanded, edge: ListEdge(mover: mover), showsMenu: hasRoom && shows, menuButtonTop: top, topInset: screen.safeAreaInsets.top, openMenu: toggleMenu) }
+                NavigationStack {
+                    ThreadListView(store: store, session: session, isWide: true, isCovered: isExpanded, isNarrow: narrow, edge: edge, showsMenu: hasRoom && shows, menuButtonTop: top, topInset: screen.safeAreaInsets.top, openMenu: toggleMenu)
+                        .frame(width: revealMenu == nil ? nil : laid.listWidth)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                }
                     .frame(width: laid.listWidth)
                     // Its edge passes over the rows. They are cut to fit once, when it stops.
                     .modifier(ListEdge.Cut(mover: mover))
@@ -152,23 +345,25 @@ struct WideLayout: View {
                 Rectangle().fill(Color(.separator)).frame(width: line).ignoresSafeArea().modifier(Moved(mover: mover, part: \.listEnd, idle: now.listEnd)).opacity(isExpanded ? 0 : 1).zIndex(1).accessibilityHidden(true)
                 HStack(spacing: 0) {
                     NavigationStack {
-                        detail(isExpanded, buttonTop: isPad || dockEdge != nil ? top : nil, topInset: screen.safeAreaInsets.top, hasSideDock: isPad, inset: carries ? 0 : laid.emailX - laid.pageX, slide: slide, heldWidth: heldWidth) {
-                            move(from: now, to: places(showsMenu, !isExpanded && canExpand)) { expands = !isExpanded }
+                        detail(isExpanded, hasSideDock: isPad, inset: carries ? 0 : laid.emailX - laid.pageX, slide: slide, heldWidth: heldWidth, toggleExpanded: toggleExpanded)
+                        .toolbar {
+                            if !isPad && store.openThread == nil && !store.isSelecting {
+                                ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar, isHidden: hidesMailActions)
+                            }
                         }
-                        .toolbar { if !isPad { ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar) } }
                         .toolbarVisibility(isPad ? .hidden : .automatic, for: .navigationBar)
                     }
                     if isPad {
                         // Laid over its place, so that a short window or a keyboard can't make the whole row taller.
-                        Color.clear.frame(width: SideDock.width).overlay { SideDock(store: store, top: max(top - screen.safeAreaInsets.top, 0)) }.ignoresSafeArea(.keyboard)
+                        Color.clear.frame(width: SideDock.width).overlay { SideDock(store: store, top: max(top - screen.safeAreaInsets.top, 0), isExpanded: isExpanded, toggleExpanded: toggleExpanded) }.ignoresSafeArea(.keyboard)
                     }
                 }
                 .modifier(PageEdge(mover: carries ? mover : nil, rest: carries ? now.emailX : laid.pageX))
                 .accessibilityHidden(!hasRoom && shows)
-                Group {
-                    if !hasRoom { MenuShade(mover: mover, idle: now.menuX, hidden: -width - 60).onTapGesture(perform: hideMenuOver).allowsHitTesting(shows) }
+                if revealMenu == nil {
+                    if !hasRoom { MenuShade(mover: mover, idle: now.menuX, hidden: -width - 60).onTapGesture(perform: hideMenuOver).allowsHitTesting(shows).zIndex(1) }
                     // Always there, so it only has to slide. Making it each time is what would make it stutter.
-                    MenuView(store: store, session: session, place: .wide(isTight: hasRoom)) { if shows { toggleMenu() } } done: { hideMenuOver() }
+                    MenuView(store: store, session: session, place: .wide(isTight: hasRoom), close: hasRoom ? nil : hideMenuOver, done: hideMenuOver)
                         .padding(.top, topRoom(screen.safeAreaInsets.top))
                         .modifier(MenuPanel())
                         // On a tall screen it is no longer than it would be on a wide one.
@@ -182,8 +377,8 @@ struct WideLayout: View {
                         .accessibilityAddTraits(!hasRoom && shows ? .isModal : [])
                         .accessibilityAction(.escape) { hideMenuOver() }
                         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60, shows { toggleMenu() } })
+                        .zIndex(2)
                 }
-                .zIndex(2)
             }
             // Turned, so it has a place of its own again.
             .onChange(of: hasRoom) { showsMenuOver = false }
@@ -227,18 +422,25 @@ struct WideLayout: View {
     }
 
     /// Where an upright fold crosses the page.
-    private static func fold(in screen: GeometryProxy) -> CGFloat? {
+    fileprivate static func fold(in screen: GeometryProxy) -> CGFloat? {
         screen.reservedRegions(kind: .division, options: .includeInactive).first.map(\.frame).flatMap { $0.height > $0.width ? $0.midX : nil }
     }
 
-    @ViewBuilder private func detail(_ isExpanded: Bool, buttonTop: CGFloat?, topInset: CGFloat, hasSideDock: Bool, inset: CGFloat, slide: Moved, heldWidth: CGFloat?, toggleExpanded: @escaping () -> Void) -> some View {
+    @ViewBuilder private func detail(_ isExpanded: Bool, hasSideDock: Bool, inset: CGFloat, slide: Moved, heldWidth: CGFloat?, toggleExpanded: @escaping () -> Void) -> some View {
         if store.isSelecting {
-            ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle", description: Text("Use the buttons to act on all of them."))
+            ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle",
+                                   description: Text(store.selection.isEmpty ? "Tap emails in the list to select them." : "Use the buttons to act on all of them."))
                 .padding(.leading, inset).modifier(slide)
                 .background(Color.opalBase)
-                .toolbar { if !hasSideDock { ActionItems.forSelection(in: store, placement: .topBarTrailing) } }
+                .toolbar {
+                    if !hasSideDock {
+                        let placement: ToolbarItemPlacement = dockEdge == nil ? .topBarTrailing : .bottomBar
+                        ActionItems.forSelection(in: store, placement: placement, isHidden: hidesMailActions)
+                        ComposeItem(store: store, placement: placement, isHidden: hidesMailActions)
+                    }
+                }
         } else if let thread = store.openThread {
-            ThreadView(store: store, isWide: true, isExpanded: isExpanded, toggleExpanded: toggleExpanded, expandButtonTop: buttonTop, topInset: topInset, hasSideDock: hasSideDock, inset: inset, slide: slide, heldWidth: heldWidth).id(thread.id)
+            ThreadView(store: store, isWide: true, isExpanded: isExpanded, toggleExpanded: toggleExpanded, hasSideDock: hasSideDock, inset: inset, slide: slide, heldWidth: heldWidth).id(thread.id)
         } else {
             EmptyScreen(title: "No email open", text: "Choose one from the list.").padding(.leading, inset).modifier(slide).background(Color.opalBase)
         }
@@ -255,56 +457,16 @@ private struct MenuShade: View {
     }
 }
 
-/// The menu, sliding over the page of a closed Duo or an iPhone.
-private struct MenuDrawer: View {
-    let store: MailStore
-    let session: Session
-    let isOpen: Bool
-    let close: () -> Void
-    @Environment(\.toolbarVerticalEdge) private var dockEdge
-
-    var body: some View {
-        GeometryReader { screen in
-            // A closed Duo's dock stays bright, so the time and buttons are in view, and the menu fills the page beside it.
-            // It can be on either side.
-            let hasDock = dockEdge != nil, dockLeads = dockEdge == .leading, edge = dockLeads ? screen.safeAreaInsets.leading : 0
-            let page = screen.size.width + (dockLeads ? screen.safeAreaInsets.trailing : screen.safeAreaInsets.leading)
-            ZStack(alignment: .topLeading) {
-                if isOpen {
-                    // Tapping anywhere else closes it, the dock included, but only the page is dimmed.
-                    Color.black.opacity(0.001).onTapGesture(perform: close).accessibilityHidden(true)
-                    // Beside a dock it is the page's own colour, so no line shows where it ends.
-                    (hasDock ? Color.opalBase.opacity(0.55) : .black.opacity(0.4)).frame(maxWidth: hasDock ? page : .infinity).padding(.leading, edge).allowsHitTesting(false).transition(.opacity)
-                    MenuView(store: store, session: session, place: .cover, close: close, done: close)
-                        .padding(.top, hasDock ? 0 : max(screen.safeAreaInsets.top - MenuPanel.gap - 8, 0))
-                        .modifier(MenuPanel(isBesideHinge: hasDock))
-                        .frame(maxWidth: hasDock ? page - MenuPanel.gap : 340, maxHeight: .infinity, alignment: .top)
-                        .padding(MenuPanel.gap).padding(.leading, edge)
-                        .gesture(DragGesture(minimumDistance: 30).onEnded { if $0.translation.width < -60, abs($0.translation.height) < 60 { close() } })
-                        .transition(.move(edge: .leading))
-                        .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape, close)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .ignoresSafeArea()
-        }
-    }
-}
-
-/// Dark glass at night, pale glass by day. Its corners follow the screen's, so beside a closed Duo's hinge, where the
-/// screen's are nearly square, they are too.
-///
+/// The floating iPad menu follows the corners of its window.
 /// Made from a material and a fill, because Apple's own glass is never as dark as the page at night.
 private struct MenuPanel: ViewModifier {
     /// Between it and the screen, the same on every side.
     static let gap: CGFloat = 7
-    var isBesideHinge = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let hinge: Edge.Corner.Style = isBesideHinge ? .fixed(8) : .concentric(minimum: 30), round = Edge.Corner.Style.concentric(minimum: 30)
-        let shape = ConcentricRectangle(topLeadingCorner: hinge, topTrailingCorner: round, bottomLeadingCorner: hinge, bottomTrailingCorner: round), isDark = scheme == .dark
+        let round = Edge.Corner.Style.concentric(minimum: 30)
+        let shape = ConcentricRectangle(topLeadingCorner: round, topTrailingCorner: round, bottomLeadingCorner: round, bottomTrailingCorner: round), isDark = scheme == .dark
         content
             .clipShape(shape)
             .background {
@@ -315,8 +477,6 @@ private struct MenuPanel: ViewModifier {
                     if isDark {
                         // Something for the glass to catch where there is nothing behind it.
                         shape.fill(LinearGradient(colors: [.white.opacity(0.03), .clear], startPoint: .topLeading, endPoint: .center))
-                        shape.fill(RadialGradient(colors: [.opalButton.opacity(0.24), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 300))
-                        shape.fill(RadialGradient(colors: [.opalOrange.opacity(0.05), .clear], center: .topTrailing, startRadius: 0, endRadius: 200))
                     }
                 }
                 .shadow(color: .black.opacity(isDark ? 0.5 : 0.12), radius: isDark ? 24 : 20, y: isDark ? 10 : 8)

@@ -163,6 +163,8 @@ struct Shortened: Shape {
 /// What the list's edge does to its parts while it moves. Each reads the move itself.
 @MainActor struct ListEdge {
     var mover: Mover?
+    /// Whether showing the menu changes the width available for the preview.
+    var changesWidth = false
 
     /// The list itself: cut off where its edge has got to.
     struct Cut: ViewModifier {

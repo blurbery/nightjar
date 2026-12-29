@@ -212,6 +212,21 @@ extension GmailServiceTests {
 
     // MARK: Words
 
+    @Test func notificationsUseTheNameOfTheInstalledApp() {
+        let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        #expect(installed?.isEmpty == false && AppIdentity.name == installed)
+        // What a relay from before the rename sends, and what one sends now.
+        for title in ["Opal Mail", "Mail"] {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            AlertContent.useInstalledName(content)
+            #expect(content.title == installed)
+        }
+        let ended = UNMutableNotificationContent()
+        AlertContent.sayEnded(ended, account)
+        #expect(ended.body.contains("before \(AppIdentity.name) can tell you"))
+    }
+
     @Test func whatANotificationSays() {
         let content = UNMutableNotificationContent(), new = NewEmail(id: "a", threadID: "t", sender: "Maya", subject: "Dinner")
         AlertContent.fill(content, with: new, in: account, showsAddress: false)

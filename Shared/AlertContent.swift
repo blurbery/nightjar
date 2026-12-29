@@ -15,6 +15,9 @@ enum AlertContent {
         content.userInfo = [Self.account: account.id, thread: new.threadID, email: new.id]
     }
 
+    /// A relay can predate an app rename. Use the installed name even when Gmail times out.
+    static func useInstalledName(_ content: UNMutableNotificationContent) { content.title = AppIdentity.name }
+
     /// Something changed, but nothing worth interrupting for. iOS insists on showing something, so this makes no sound and
     /// lights nothing up, and the next one takes its place.
     static func makeQuiet(_ content: UNMutableNotificationContent) {
@@ -30,7 +33,7 @@ enum AlertContent {
     static func sayEnded(_ content: UNMutableNotificationContent, _ account: AlertAccount) {
         content.title = "Sign in again"
         content.subtitle = ""
-        content.body = "Google needs you to sign in to \(account.address) again before Opal Mail can tell you about new email."
+        content.body = "Google needs you to sign in to \(account.address) again before \(AppIdentity.name) can tell you about new email."
         content.sound = .default
         content.userInfo = [Self.account: account.id]
     }

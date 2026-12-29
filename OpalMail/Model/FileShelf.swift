@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one place Opal Mail writes parts of an email to disk, because Quick Look and Apple's pickers need a real file.
+/// The one place the app writes parts of an email to disk, because Quick Look and Apple's pickers need a real file.
 /// Files can't be read while the device is locked, and go as soon as they are finished with. Whatever is left, such as
 /// after a crash, goes when the app next starts or you sign out.
 struct FileShelf: Sendable {
