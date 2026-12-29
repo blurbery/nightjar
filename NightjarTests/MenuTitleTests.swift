@@ -193,11 +193,34 @@ struct MenuTitleTests {
 
     @Test func aSwipeThatDriftsStillClosesTheMenu() {
         let slanted = CGSize(width: -120, height: 150), further = CGSize(width: -160, height: 200)
-        #expect(PhoneMailbox.closes(slanted, heading: further, isDragging: true))
+        #expect(PhoneMailbox.closes(slanted, heading: further))
         // Scrolling the menu isn't a swipe, and neither is dragging the page back to where it was.
-        #expect(!PhoneMailbox.closes(slanted, heading: further, isDragging: false))
-        #expect(!PhoneMailbox.closes(CGSize(width: -20, height: 0), heading: CGSize(width: -10, height: 0), isDragging: true))
-        #expect(PhoneMailbox.closes(CGSize(width: -60, height: 5), heading: CGSize(width: -60, height: 5), isDragging: false))
+        #expect(!MenuSwipe.starts(slanted))
+        #expect(!PhoneMailbox.closes(CGSize(width: -20, height: 0), heading: CGSize(width: -10, height: 0)))
+        #expect(MenuSwipe.starts(CGSize(width: -60, height: 5)))
+        #expect(PhoneMailbox.closes(CGSize(width: -60, height: 5), heading: CGSize(width: -60, height: 5)))
+        // Nor does a swipe to the right choose a row, or close anything.
+        let right = CGSize(width: 300, height: 5)
+        #expect(MenuSwipe.starts(right) && !PhoneMailbox.closes(right, heading: right))
+        // A short flick is heading far enough, and a slow drag of the same length isn't.
+        #expect(MenuSwipe.end(of: CGSize(width: -30, height: 0), at: CGSize(width: -600, height: 0)) == CGSize(width: -180, height: 0))
+        #expect(!PhoneMailbox.closes(CGSize(width: -30, height: 0), heading: MenuSwipe.end(of: CGSize(width: -30, height: 0), at: .zero)))
+    }
+
+    /// The swipe takes the touch from the row it started on, so it must take only what goes sideways and leave the menu to
+    /// scroll. SwiftUI adds the gesture when something is touched, so a test can't check that the row itself isn't chosen.
+    @Test func onlyASidewaysSwipeTakesTheTouchFromTheMenu() {
+        final class Finger: UIPanGestureRecognizer {
+            var speed = CGPoint.zero
+            override func velocity(in view: UIView?) -> CGPoint { speed }
+        }
+        let finger = Finger(), decides = MenuSwipe.Coordinator()
+        func takes(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            finger.speed = CGPoint(x: x, y: y)
+            return decides.gestureRecognizerShouldBegin(finger)
+        }
+        #expect(takes(-400, 60) && takes(400, 60))
+        #expect(!takes(-60, -400) && !takes(60, 400) && !takes(0, 0))
     }
 
     @Test func shortSwipesKeepADismissAreaAndFinishQuickly() {

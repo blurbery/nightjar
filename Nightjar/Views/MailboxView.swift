@@ -89,7 +89,6 @@ struct PhoneMailbox: View {
     /// Which slide shut this is, so that one cut short by folding can't finish a later one early.
     @State private var closing = 0
     @State var drag: CGFloat = 0
-    @GestureState private var tracking = false
     @Environment(\.toolbarVerticalEdge) private var dockEdge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -138,9 +137,12 @@ struct PhoneMailbox: View {
                     .ignoresSafeArea()
             }
             .background(Color.nightjarMenu.ignoresSafeArea())
-            .simultaneousGesture(swipeToClose(width: width), including: showsMenu ? .all : .subviews)
+            .gesture(MenuSwipe(isEnabled: showsMenu && !isClosing) { moved in
+                if !reduceMotion { drag = min(width, max(0, -moved.width)) }
+            } ended: { moved, velocity in
+                finishSwipe(moved, velocity: velocity, width: width)
+            })
         }
-        .onChange(of: tracking) { if !tracking && !isClosing && drag != 0 { withAnimation(motion) { drag = 0 } } }
         .onChange(of: isWide) { showsMenu = false; isClosing = false; drag = 0; closing += 1 }
         .onChange(of: store.openThread?.id) { if showsMenu { close() } }
     }
@@ -150,27 +152,18 @@ struct PhoneMailbox: View {
         else { CompactLayout(store: store, session: session, openMenu: toggle) }
     }
 
-    private func swipeToClose(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 10)
-            .updating($tracking) { _, tracking, _ in tracking = true }
-            .onChanged { value in
-                guard showsMenu, !isClosing, !reduceMotion, -value.translation.width > abs(value.translation.height) || drag > 0 else { return }
-                drag = min(width, max(0, -value.translation.width))
-            }
-            .onEnded { value in
-                guard showsMenu, !isClosing else { return }
-                if Self.closes(value.translation, heading: value.predictedEndTranslation, isDragging: drag > 0) {
-                    // A nearly finished swipe needs only a short coast to the edge.
-                    let duration = Self.settleTime(distance: width - drag, velocity: -value.velocity.width)
-                    dismiss(using: reduceMotion ? nil : .easeOut(duration: duration))
-                } else { withAnimation(motion) { drag = 0 } }
-            }
+    /// `velocity` is nil when iOS ended the swipe, not the finger.
+    private func finishSwipe(_ moved: CGSize, velocity: CGSize?, width: CGFloat) {
+        guard showsMenu, !isClosing else { return }
+        if let velocity, Self.closes(moved, heading: MenuSwipe.end(of: moved, at: velocity)) {
+            // A nearly finished swipe needs only a short coast to the edge.
+            let duration = Self.settleTime(distance: width - drag, velocity: -velocity.width)
+            dismiss(using: reduceMotion ? nil : .easeOut(duration: duration))
+        } else if drag != 0 { withAnimation(motion) { drag = 0 } }
     }
 
     /// Whether letting go here closes the menu. Once the page follows a finger, drifting up or down doesn't matter.
-    static func closes(_ moved: CGSize, heading end: CGSize, isDragging: Bool) -> Bool {
-        (isDragging || -moved.width > abs(moved.height)) && (moved.width < -55 || end.width < -130)
-    }
+    static func closes(_ moved: CGSize, heading end: CGSize) -> Bool { moved.width < -55 || end.width < -130 }
 
     static func settleTime(distance: CGFloat, velocity: CGFloat) -> TimeInterval {
         // Ease-out starts at about 1.7 times the average speed.
@@ -198,6 +191,59 @@ struct PhoneMailbox: View {
             showsMenu = false
             drag = 0
             isClosing = false
+        }
+    }
+}
+
+/// A swipe to the left that puts the menu away. It is iOS's own kind of gesture, as scrolling is, because that cancels the
+/// tap on whatever it started on. With one of SwiftUI's drags, lifting the finger over a row chose that row as well.
+struct MenuSwipe: UIGestureRecognizerRepresentable {
+    static let name = "Hide menu"
+    let isEnabled: Bool
+    let moved: (CGSize) -> Void
+    /// With how far it went, and how fast it was going unless iOS cut it short.
+    let ended: (CGSize, CGSize?) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Anything else is left to scroll the menu.
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let speed = pan.velocity(in: pan.view)
+            return MenuSwipe.starts(CGSize(width: speed.x, height: speed.y))
+        }
+    }
+
+    /// Either way: a swipe to the right does nothing, but it isn't a tap.
+    static func starts(_ heading: CGSize) -> Bool { abs(heading.width) > abs(heading.height) }
+
+    /// Where a finger let go at this speed was heading, as SwiftUI works it out.
+    static func end(of moved: CGSize, at velocity: CGSize) -> CGSize {
+        CGSize(width: moved.width + velocity.width / 4, height: moved.height + velocity.height / 4)
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.name = Self.name
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        pan.isEnabled = isEnabled
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        if pan.isEnabled != isEnabled { pan.isEnabled = isEnabled }
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let place = pan.translation(in: pan.view), speed = pan.velocity(in: pan.view)
+        let distance = CGSize(width: place.x, height: place.y)
+        switch pan.state {
+        case .began, .changed: moved(distance)
+        case .ended: ended(distance, CGSize(width: speed.x, height: speed.y))
+        case .cancelled, .failed: ended(distance, nil)
+        default: break
         }
     }
 }
