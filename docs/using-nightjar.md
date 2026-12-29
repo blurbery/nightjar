@@ -281,7 +281,7 @@ Open the menu and tap **Settings** at the bottom, which stays in place while the
 - **Mark as read when opened**: when it's off, emails stay unread until you mark them yourself, including one that opens by itself after you archive another. Turning it on again affects emails you open from then on.
 - **After archiving or deleting** also applies after moving an email or reporting spam.
 - **Dark emails**, under **Experimental**, is off until you turn it on. In dark mode it redraws emails designed on white on black instead. Photos, strong colours and anything over a picture stay as designed. Tap the sun (**Original colours**) beside the recipients to see the email as it was sent. Tap the moon (**Dark colours**) to go back.
-- **Signature** is plain text, added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Each account has its own, and signing out removes it. Your other settings are the same for every account, apart from the senders you trust with images and whether sender rules are allowed.
+- **Signature** is plain text. Tap **Done**, the tick above the keyboard, when you have finished writing it. It is added to new emails, replies and forwards, above the original email. Drafts you open again don't get another one. An email with nothing but the signature closes without asking to save. Each account has its own, and signing out removes it. Your other settings are the same for every account, apart from the senders you trust with images and whether sender rules are allowed.
 - **Privacy** says how your email is handled, and **About** shows the app's version.
 
 ## More than one account
