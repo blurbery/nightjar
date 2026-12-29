@@ -143,7 +143,7 @@ struct ProfilePhoto: View {
 
     var body: some View {
         if let image = photo.flatMap(UIImage.init) {
-            Image(uiImage: image).resizable().scaledToFill().grayscale(1).frame(width: 38, height: 38).clipShape(.circle).accessibilityHidden(true)
+            Image(uiImage: image).resizable().scaledToFill().frame(width: 38, height: 38).clipShape(.circle).accessibilityHidden(true)
         } else { Avatar(name: address) }
     }
 
@@ -151,15 +151,13 @@ struct ProfilePhoto: View {
         barPhoto(photo).map { Image(uiImage: $0) } ?? Image(systemName: "person.crop.circle")
     }
 
-    /// Bars take only plain images and ignore effects, so the photo is drawn first as a circle without its colours.
+    /// Bars take only plain images, so the photo is drawn as a circle first. Its colours are left as they are.
     static func barPhoto(_ photo: Data?) -> UIImage? {
         guard let image = photo.flatMap(UIImage.init) else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
-        return UIGraphicsImageRenderer(bounds: bounds).image { context in
+        return UIGraphicsImageRenderer(bounds: bounds).image { _ in
             UIBezierPath(ovalIn: bounds).addClip()
             image.draw(in: bounds)
-            UIColor.gray.setFill()
-            context.fill(bounds, blendMode: .saturation)
         }
         .withRenderingMode(.alwaysOriginal)
     }
