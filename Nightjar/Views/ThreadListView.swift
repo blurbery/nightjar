@@ -47,7 +47,17 @@ struct ThreadListView: View {
     @State private var onScreen = OnScreen()
     /// Where to go back to, if that email hasn't loaded yet.
     @State private var awaited: String?
-    private final class OnScreen { var ids: Set<String> = [] }
+    /// The view this is already in place for.
+    @State private var placed: Mailbox?
+    private final class OnScreen {
+        var ids: Set<String> = []
+        /// Whether the list is at its top, or within half a row of it.
+        var isAtTop = true
+        /// What was on screen when an email was last opened over the list, unless that was the top.
+        var left: Left?
+    }
+    /// The emails on screen, from the top, and how many were above them.
+    struct Left: Equatable { let ids: [String], above: Int }
     @Environment(\.calendar) private var calendar
     @State private var now = Date.now
     private func prefetchOnScreen() {
@@ -56,6 +66,35 @@ struct ThreadListView: View {
             try? await Task.sleep(for: .milliseconds(300))
             store.prefetch(store.threads.filter { onScreen.ids.contains($0.id) }.map(\.id))
         }
+    }
+
+    /// Nil at the top of the list. Going back to an email that was at the top would leave any newer ones out of sight above it.
+    static func place(in threads: [MailThread], onScreen: Set<String>, isAtTop: Bool) -> Left? {
+        guard !isAtTop, let above = threads.firstIndex(where: { onScreen.contains($0.id) }) else { return nil }
+        return Left(ids: threads[above...].map(\.id).filter(onScreen.contains), above: above)
+    }
+
+    /// The email to scroll to if others came or went above the ones that were on screen.
+    static func moved(from left: Left?, in threads: [MailThread]) -> String? {
+        guard let left, let id = left.ids.first(where: { id in threads.contains { $0.id == id } }) else { return nil }
+        return threads.firstIndex { $0.id == id } == left.above ? nil : id
+    }
+
+    /// Noted as soon as an email is opened, because new ones can arrive while it slides in.
+    private func leave() {
+        placed = store.mailbox
+        awaited = nil
+        onScreen.left = Self.place(in: store.threads, onScreen: onScreen.ids, isAtTop: onScreen.isAtTop)
+    }
+
+    /// The list is appearing: for the first time, or again as an email slides away. iOS keeps its place under an email.
+    private func arrive(_ list: ScrollViewProxy) {
+        guard placed == store.mailbox else {
+            // After folding, this can be under an email that is still open.
+            if store.openThread == nil { placed = store.mailbox }
+            return restoreScroll(list)
+        }
+        if let id = Self.moved(from: onScreen.left, in: store.threads) { Task { list.scrollTo(id, anchor: .top) } }
     }
 
     /// Goes back to where this view was left, including after folding.
@@ -165,12 +204,14 @@ struct ThreadListView: View {
         .onScrollPhaseChange { old, new in
             if new == .interacting { awaited = nil }
             guard new == .idle, old != .idle, old != .animating, store.activeSearch == nil else { return }
-            store.topEmails[store.mailbox] = store.threads.first { onScreen.ids.contains($0.id) }?.id
+            store.topEmails[store.mailbox] = Self.place(in: store.threads, onScreen: onScreen.ids, isAtTop: onScreen.isAtTop)?.ids.first
         }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 44 } action: { onScreen.isAtTop = $1 }
         .onScrollPhaseChange { _, new in if new == .idle { prefetchOnScreen() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = .now }
         .onChange(of: store.threads.first?.id) { prefetchOnScreen() }
-        .onChange(of: store.mailbox, initial: true) { restoreScroll(list) }
+        .onChange(of: store.mailbox, initial: true) { arrive(list) }
+        .onChange(of: store.openThread?.id) { old, new in if !isWide, old == nil, new != nil { leave() } }
         .onChange(of: store.activeSearch) { restoreScroll(list) }
         .onChange(of: store.threads.count) {
             guard let id = awaited, store.threads.contains(where: { $0.id == id }) else { return }

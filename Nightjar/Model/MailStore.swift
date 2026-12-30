@@ -181,7 +181,7 @@ final class MailStore {
     }
     /// Whether an open email has the list beside it. What follows when it is archived or binned is chosen for each.
     @ObservationIgnored var isBesideList = false
-    /// The email at the top of the screen when each view was last scrolled.
+    /// The email at the top of the screen when each view was last scrolled, or none if that was the top of the list.
     @ObservationIgnored var topEmails: [Mailbox: String] = [:]
 
     /// What you asked for, on its way to Gmail. It says how things should end up, not what differs right now,
