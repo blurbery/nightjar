@@ -236,7 +236,7 @@ For technical details, see [Privacy and security](privacy-and-security.md).
 - While Nightjar is open on screen, it quietly checks for new mail every 20 seconds.
 - Returning to the app after switching away refreshes the current view.
 - Pull down on the list, or tap the current view again in the menu or category bar, to refresh immediately.
-- Nightjar remembers your scroll position in each view when you switch views or fold and unfold an iPhone Duo.
+- Nightjar remembers your scroll position in each view when you switch views or fold and unfold an iPhone Duo. Going back from an email leaves the list where it was. If you were at the top, any new emails show there.
 
 If you lose your connection while organising mail, your changes stay on screen and a banner shows how many changes are waiting for Gmail. Nightjar retries automatically every 15 seconds and again when you refresh.
 
