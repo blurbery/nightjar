@@ -173,7 +173,10 @@ struct PhoneMailbox: View {
     private var motion: Animation? { reduceMotion ? nil : .timingCurve(0.34, 0.04, 0.32, 1, duration: 0.4) }
     private func toggle() {
         if showsMenu { close() }
-        else { withAnimation(motion) { showsMenu = true } }
+        else {
+            if dockEdge != nil, !reduceMotion { DockFade.leave() }
+            withAnimation(motion) { showsMenu = true }
+        }
     }
 
     private func close() { dismiss(using: motion) }
@@ -188,9 +191,12 @@ struct PhoneMailbox: View {
             isClosing = true
         } completion: {
             guard isClosing, closing == current else { return }
-            showsMenu = false
-            drag = 0
-            isClosing = false
+            // So that the dock's buttons fade back in.
+            withAnimation(animation == nil ? nil : .snappy) {
+                showsMenu = false
+                drag = 0
+                isClosing = false
+            }
         }
     }
 }
@@ -372,6 +378,8 @@ struct WideLayout: View {
                 else { move(from: now, to: Places(menuX: shows ? -width - 60 : 0, listX: now.listX, listWidth: now.listWidth, emailX: now.emailX)) { showsMenuOver = !shows } }
             }
             let toggleExpanded = {
+                // The button can be in the dock a moment longer than the email. This would then wait for the next one.
+                guard store.openThread != nil, !store.isSelecting else { return }
                 move(from: now, to: places(showsMenu, !isExpanded && canExpand)) { expands = !isExpanded }
             }
             let hideMenuOver = { if !hasRoom, shows { toggleMenu() } }
@@ -393,12 +401,9 @@ struct WideLayout: View {
                 Rectangle().fill(Color(.separator)).frame(width: line).ignoresSafeArea().modifier(Moved(mover: mover, part: \.listEnd, idle: now.listEnd)).opacity(isExpanded ? 0 : 1).zIndex(1).accessibilityHidden(true)
                 HStack(spacing: 0) {
                     NavigationStack {
-                        detail(isExpanded, hasSideDock: isPad, inset: carries ? 0 : laid.emailX - laid.pageX, slide: slide, heldWidth: heldWidth, toggleExpanded: toggleExpanded)
-                        .toolbar {
-                            if !isPad && store.openThread == nil && !store.isSelecting {
-                                ComposeItem(store: store, placement: dockEdge == nil ? .topBarTrailing : .bottomBar, isHidden: hidesMailActions)
-                            }
-                        }
+                        detail(isExpanded, hasSideDock: isPad, inset: carries ? 0 : laid.emailX - laid.pageX, slide: slide, heldWidth: heldWidth)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .modifier(WideBar(store: store, isShown: !isPad, isExpanded: isExpanded, toggleExpanded: toggleExpanded))
                         .toolbarVisibility(isPad ? .hidden : .automatic, for: .navigationBar)
                     }
                     if isPad {
@@ -474,24 +479,79 @@ struct WideLayout: View {
         screen.reservedRegions(kind: .division, options: .includeInactive).first.map(\.frame).flatMap { $0.height > $0.width ? $0.midX : nil }
     }
 
-    @ViewBuilder private func detail(_ isExpanded: Bool, hasSideDock: Bool, inset: CGFloat, slide: Moved, heldWidth: CGFloat?, toggleExpanded: @escaping () -> Void) -> some View {
+    @ViewBuilder private func detail(_ isExpanded: Bool, hasSideDock: Bool, inset: CGFloat, slide: Moved, heldWidth: CGFloat?) -> some View {
         if store.isSelecting {
             ContentUnavailableView("\(store.selection.count) selected", systemImage: "checkmark.circle",
                                    description: Text(store.selection.isEmpty ? "Tap emails in the list to select them." : "Use the buttons to act on all of them."))
                 .padding(.leading, inset).modifier(slide)
                 .background(Color.nightjarBase)
-                .toolbar {
-                    if !hasSideDock {
-                        let placement: ToolbarItemPlacement = dockEdge == nil ? .topBarTrailing : .bottomBar
-                        ActionItems.forSelection(in: store, placement: placement, isHidden: hidesMailActions)
-                        ComposeItem(store: store, placement: placement, isHidden: hidesMailActions)
-                    }
-                }
         } else if let thread = store.openThread {
-            ThreadView(store: store, isWide: true, isExpanded: isExpanded, toggleExpanded: toggleExpanded, hasSideDock: hasSideDock, inset: inset, slide: slide, heldWidth: heldWidth).id(thread.id)
+            ThreadView(store: store, isWide: true, isExpanded: isExpanded, hasSideDock: hasSideDock, inset: inset, slide: slide, heldWidth: heldWidth).id(thread.id)
         } else {
             EmptyScreen(title: "No email open", text: "Choose one from the list.").padding(.leading, inset).modifier(slide).background(Color.nightjarBase)
         }
+    }
+}
+
+/// The bar of an open Duo or a wide iPhone. There is one for whatever the page beside the list shows, so iOS can turn one set
+/// of buttons into the next. It keeps `page` to itself so that only the buttons are animated, not what is under them.
+private struct WideBar: ViewModifier {
+    let store: MailStore
+    let isShown: Bool
+    let isExpanded: Bool
+    let toggleExpanded: () -> Void
+    @Environment(\.hidesMailActions) private var hidesMailActions
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    private enum Page { case none, email, selection }
+    private var current: Page { store.isSelecting ? .selection : store.openThread == nil ? .none : .email }
+    /// Follows `current` in an animation, a step behind it. Without one, or in the same step as a change that isn't animated,
+    /// iOS swaps the buttons in a single frame.
+    @State private var page: Page?
+    /// Set once the other buttons are in. iOS swaps those in a single frame if the top and the bottom of the dock fill together,
+    /// or if one change comes before the last has ended.
+    @State private var showsExpand = false
+    /// Its buttons stay until `page` has changed as well.
+    @State private var lastEmail: LeavingEmail?
+
+    func body(content: Content) -> some View {
+        if isShown {
+            content
+                .toolbar { items(for: page ?? current) }
+                .onChange(of: store.openThread, initial: true) { if let thread = store.openThread, let reading = store.reading { lastEmail = LeavingEmail(thread: thread, reading: reading, box: store.openScope) } }
+                .task(id: current) { await follow() }
+        } else { content }
+    }
+
+    private func follow() async {
+        let isInstant = page == nil || reducesMotion, canExpand = current == .email
+        // Until what closed the email has been drawn.
+        if !isInstant { try? await Task.sleep(for: .milliseconds(40)) }
+        guard !Task.isCancelled else { return }
+        let isClosing = current == .none && page == .email && dockEdge != nil
+        if isClosing, !isInstant { DockFade.leave(keeping: ["Write an email"]) }
+        withAnimation(isInstant || isClosing ? nil : .snappy) {
+            page = current
+            if isInstant || dockEdge == nil || !canExpand { showsExpand = canExpand }
+        }
+        guard showsExpand != canExpand else { return }
+        try? await Task.sleep(for: .seconds(0.3))
+        if !Task.isCancelled { withAnimation(.snappy) { showsExpand = canExpand } }
+    }
+
+    @ToolbarContentBuilder private func items(for page: Page) -> some ToolbarContent {
+        let placement: ToolbarItemPlacement = dockEdge == nil ? .topBarTrailing : .bottomBar
+        ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
+        if showsExpand || self.page == nil && page == .email {
+            // Let iOS move this button below the Duo's status widgets as they grow.
+            DockButton("expand", placement: dockEdge == nil ? .topBarLeading : .topBarTrailing, isHidden: hidesMailActions) {
+                ExpandEmail(isExpanded: isExpanded, toggle: toggleExpanded)
+            }
+        }
+        if page == .selection { ActionItems.forSelection(in: store, placement: placement, isHidden: hidesMailActions) }
+        if page == .email { ActionItems.forOpenEmail(in: store, leaving: current == .email ? nil : lastEmail, placement: placement, isHidden: hidesMailActions) }
+        ComposeItem(store: store, placement: placement, isHidden: hidesMailActions)
     }
 }
 

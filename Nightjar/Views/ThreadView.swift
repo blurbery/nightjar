@@ -4,9 +4,8 @@ struct ThreadView: View {
     let store: MailStore
     let isWide: Bool
     @Environment(\.hidesMailActions) private var hidesMailActions
-    /// On a wide screen, whether this fills it, and what changes that.
+    /// On a wide screen, whether this fills it.
     var isExpanded = false
-    var toggleExpanded: () -> Void = {}
     /// Whether the buttons are in an iPad's own dock, not a bar.
     var hasSideDock = false
     /// On a wide screen, the room kept at the left for the list as it comes, and how this slides. It is laid out once for
@@ -19,7 +18,7 @@ struct ThreadView: View {
     @State private var showsAll = false
     // The navigation stack keeps the old page on screen during a pop or a move to the
     // next email. Its display belongs to this page's ID, even after the store moves on.
-    @State private var lastPage: (thread: MailThread, reading: Reading)?
+    @State private var lastPage: LeavingEmail?
 
     var body: some View {
         let current = lastPage == nil || lastPage?.thread.id == store.openThread?.id
@@ -105,11 +104,9 @@ struct ThreadView: View {
         }
         .background(Color.nightjarBase)
         .overlay(alignment: .bottom) { if !isWide || isExpanded { ToastView(store: store).padding(.bottom, 12) } }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(hasSideDock ? .hidden : .automatic, for: .navigationBar)
-        .toolbar { if !hasSideDock { bar } }
+        .modifier(CompactBar(store: store, isShown: !isWide, leaving: current ? nil : lastPage))
         .onChange(of: store.openThread, initial: true) {
-            if !isWide, current, let thread, let reading { lastPage = (thread, reading) }
+            if !isWide, current, let thread, let reading { lastPage = LeavingEmail(thread: thread, reading: reading, box: store.openScope) }
         }
         .allowsHitTesting(current && !hidesMailActions)
         .accessibilityHidden(!current || hidesMailActions)
@@ -121,24 +118,32 @@ struct ThreadView: View {
         return MessageView(store: store, thread: thread, message: message, reading: reading, stay: slide.undone, held: Held(width: width), loadsUnasked: loadsUnasked)
     }
 
-    @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-        let actions: ToolbarItemPlacement = isWide && dockEdge == nil ? .topBarTrailing : .bottomBar
-        if isWide {
-            // Let iOS move this button below the Duo's status widgets as they grow.
-            ToolbarItem(placement: dockEdge == nil ? .topBarLeading : .topBarTrailing) {
-                ExpandEmail(isExpanded: isExpanded, toggle: toggleExpanded).modifier(DockHidden(isHidden: hidesMailActions))
-            }
-            .sharedBackgroundVisibility(hidesMailActions ? .hidden : .automatic)
-        }
-        ActionItems.forOpenEmail(in: store, placement: actions, isHidden: hidesMailActions)
-        if isWide || dockEdge != nil { ComposeItem(store: store, placement: actions, isHidden: hidesMailActions) }
-    }
-
     /// In a long conversation, the older emails you've read are tucked away so it opens on the newest.
     private func hiddenCount(_ messages: [MailMessage], _ reading: Reading) -> Int {
         let older = messages.dropLast().prefix { !reading.expanded.contains($0.id) }.count
         return showsAll || older < 3 ? 0 : older
+    }
+}
+
+/// The bar of a page that fills the screen. Beside a list it belongs to `WideLayout` instead, because this page is made again
+/// for each email.
+private struct CompactBar: ViewModifier {
+    let store: MailStore
+    let isShown: Bool
+    let leaving: LeavingEmail?
+    @Environment(\.hidesMailActions) private var hidesMailActions
+    @Environment(\.toolbarVerticalEdge) private var dockEdge
+
+    func body(content: Content) -> some View {
+        if isShown {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
+                    ActionItems.forOpenEmail(in: store, leaving: leaving, placement: .bottomBar, isHidden: hidesMailActions)
+                    if dockEdge != nil { ComposeItem(store: store, placement: .bottomBar, isHidden: hidesMailActions) }
+                }
+        } else { content }
     }
 }
 

@@ -139,7 +139,7 @@ struct ThreadListView: View {
             switch action {
             case .archive: Button("Archive", systemImage: "archivebox") { act { withAnimation(.snappy) { store.archive([thread]) } } }.tint(Color(white: 0.32))
             case .delete: Button("Delete", systemImage: "trash", role: .destructive) { act { withAnimation(.snappy) { store.bin([thread]) } } }
-            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { act { store.setRead(thread.isUnread, [thread]) } }.tint(.blue)
+            case .read: Button(thread.isUnread ? "Read" : "Unread", systemImage: thread.isUnread ? "envelope.open" : "envelope.badge") { act { withAnimation(store.isSelecting ? .snappy : nil) { _ = store.setRead(thread.isUnread, [thread]) } } }.tint(.blue)
             case .star: Button(thread.isStarred ? "Remove star" : "Add star", systemImage: thread.isStarred ? "star.slash" : "star") { act { store.toggleStar(thread) } }.tint(.nightjarOrange)
             case .restore: Button(store.scope == .bin ? "Restore" : "Not spam", systemImage: "tray.and.arrow.up") { withAnimation(.snappy) { store.restore([thread], from: store.scope) } }.tint(Color(white: 0.32))
             case .deleteDraft: Button("Delete", systemImage: "trash") { store.draftToDelete = thread }.tint(.red)
@@ -148,12 +148,15 @@ struct ThreadListView: View {
         }
     }
 
+    /// Unticking the last one can end selecting, which changes the dock.
+    private func toggle(_ thread: MailThread) { withAnimation(store.selection == [thread.id] ? .snappy : nil) { store.toggleSelection(thread) } }
+
     private func row(_ thread: MailThread, in section: MailSection) -> some View {
         ThreadRow(thread: thread, labels: store.labelNames(on: thread), isSelecting: store.isSelecting, isChecked: store.selection.contains(thread.id), isOpen: isOpen(thread), isNarrow: isNarrow, previewLines: store.settings.previewLines, edge: edge,
-                  onStar: { store.toggleStar(thread) }, onCheck: { store.toggleSelection(thread) })
+                  onStar: { store.toggleStar(thread) }, onCheck: { toggle(thread) })
             .contentShape(.rect)
-            .onTapGesture { if store.isSelecting { store.toggleSelection(thread) } else { store.open(thread) } }
-            .onLongPressGesture(minimumDuration: 0.4) { store.toggleSelection(thread) }
+            .onTapGesture { if store.isSelecting { toggle(thread) } else { store.open(thread) } }
+            .onLongPressGesture(minimumDuration: 0.4) { withAnimation(.snappy) { store.toggleSelection(thread) } }
             .swipeActions(edge: .trailing) { swipeButtons(store.settings.leftSwipe(in: store.scope), thread) }
             .swipeActions(edge: .leading) { swipeButtons(store.settings.rightSwipe(in: store.scope), thread, isLeading: true) }
             .onScrollVisibilityChange(threshold: 0.6) { if $0 { onScreen.ids.insert(thread.id) } else { onScreen.ids.remove(thread.id) } }
@@ -235,40 +238,52 @@ struct ThreadListView: View {
         // On a wide screen the menu button and title are drawn over the list's header. In the bar, iOS swaps them for a "…"
         // button while the menu slides, because for a moment they don't fit.
         .toolbarVisibility(isWide ? .hidden : .automatic, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
-            let hasTitle = !store.isSelecting && store.activeSearch == nil && !store.isSearching
-            if !isWide, !hasDock, hasTitle {
-                ToolbarItem(placement: .topBarLeading) {
-                    // During bar measurement iOS proposes zero width. Measure both pieces
-                    // together so the unread count can't squeeze the title out of the bar.
-                    CompactHeading(store: store, inBar: true).fixedSize(horizontal: true, vertical: false)
-                }
-                .sharedBackgroundVisibility(.hidden)
-                if store.scope != .drafts && !store.threads.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { SelectMessages(store: store) }
-                }
-            }
-            let glass: Visibility = hidesMailActions ? .hidden : .automatic, hides = DockHidden(isHidden: hidesMailActions)
-            if store.isSelecting && !isWide {
-                ToolbarItem(placement: .topBarTrailing) { Button("Stop selecting", systemImage: "xmark") { store.endSelecting() }.modifier(hides) }.sharedBackgroundVisibility(glass)
-            }
-            if !isWide {
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: openMenu) { Label { Text("Profile and menu") } icon: { ProfilePhoto.barIcon(store.photo) } }.modifier(hides)
-                }
-                .sharedBackgroundVisibility(glass)
-                if store.isSelecting {
-                    ActionItems.forSelection(in: store, placement: .bottomBar, isHidden: hidesMailActions)
-                } else {
-                    ToolbarItem(placement: .bottomBar) { Button("Search", systemImage: "magnifyingglass") { store.isSearching = true }.modifier(hides) }.sharedBackgroundVisibility(glass)
-                    if !hasDock { ToolbarSpacer(.flexible, placement: .bottomBar) }
-                    ComposeItem(store: store, placement: .bottomBar, isHidden: hidesMailActions)
-                }
-            }
-        }
+        .modifier(ListBar(store: store, isWide: isWide, hasDock: hasDock, openMenu: openMenu))
         .onChange(of: store.searchText) { if store.searchText.isEmpty { store.search("") } }
+    }
+}
+
+/// The list's own buttons. They are apart from the list so that only their own changes set them again. iOS drops the animation
+/// of a change to the dock as soon as the buttons are set again, even to the same ones, and the list changes at any time.
+private struct ListBar: ViewModifier {
+    let store: MailStore
+    let isWide: Bool, hasDock: Bool
+    let openMenu: () -> Void
+    @Environment(\.hidesMailActions) private var hidesMailActions
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .title) { Text(verbatim: "").accessibilityHidden(true) }
+                let hasTitle = !store.isSelecting && store.activeSearch == nil && !store.isSearching
+                if !isWide, !hasDock, hasTitle {
+                    ToolbarItem(placement: .topBarLeading) {
+                        // During bar measurement iOS proposes zero width. Measure both pieces
+                        // together so the unread count can't squeeze the title out of the bar.
+                        CompactHeading(store: store, inBar: true).fixedSize(horizontal: true, vertical: false)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                    if store.scope != .drafts && !store.threads.isEmpty {
+                        ToolbarItem(placement: .topBarTrailing) { SelectMessages(store: store) }
+                    }
+                }
+                if store.isSelecting && !isWide {
+                    DockButton("stop selecting", placement: .topBarTrailing, isHidden: hidesMailActions) { Button("Stop selecting", systemImage: "xmark") { withAnimation(.snappy) { store.endSelecting() } } }
+                }
+                if !isWide {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    DockButton("menu", placement: .topBarTrailing, isHidden: hidesMailActions) {
+                        Button(action: openMenu) { Label { Text("Profile and menu") } icon: { ProfilePhoto.barIcon(store.photo) } }
+                    }
+                    if store.isSelecting {
+                        ActionItems.forSelection(in: store, placement: .bottomBar, isHidden: hidesMailActions)
+                    } else {
+                        DockButton("search", placement: .bottomBar, isHidden: hidesMailActions) { Button("Search", systemImage: "magnifyingglass") { store.isSearching = true } }
+                        if !hasDock { ToolbarSpacer(.flexible, placement: .bottomBar) }
+                        ComposeItem(store: store, placement: .bottomBar, isHidden: hidesMailActions)
+                    }
+                }
+            }
     }
 }
 
@@ -289,7 +304,7 @@ private struct SelectMessages: View {
 
     var body: some View {
         if store.scope != .drafts && !store.threads.isEmpty {
-            Button("Select messages", systemImage: "checkmark.circle", action: store.beginSelecting)
+            Button("Select messages", systemImage: "checkmark.circle") { withAnimation(.snappy) { store.beginSelecting() } }
                 .labelStyle(.iconOnly).font(.title3).foregroundStyle(.primary).buttonStyle(.plain)
                 .frame(width: 44, height: 44).contentShape(.rect)
                 .accessibilityShowsLargeContentViewer()
