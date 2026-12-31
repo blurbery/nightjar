@@ -81,11 +81,21 @@ import UIKit
             try await shown(isWide: true) { store, pages in
                 // A phone without a dock keeps these along the top, where iOS doesn't say.
                 guard pages.contains(where: { $0.topViewController?.toolbarItems?.contains { $0.title == "Write an email" } == true }) else { return }
-                let steps: [(String, () -> Void)] = [("open", { store.open(store.threads[3]) }), ("select", store.beginSelecting), ("stop", store.endSelecting), ("close", store.closeThread)]
+                let steps: [(String, () -> Void)] = [("open", { store.open(store.threads[3]) }), ("select", store.beginSelecting), ("stop", store.endSelecting)]
                 for (name, act) in steps {
                     let isAnimated = try await self.isAnimated(in: pages, act)
                     #expect(isAnimated, "\(name)")
                 }
+                // iOS can't animate the top and the bottom emptying together, so a picture of them fades instead.
+                let window = try #require(pages[0].view.window), before = window.windowScene?.keyWindow
+                window.makeKey()
+                defer { before?.makeKey() }
+                func pictures() -> Int { window.subviews.count { $0.layer.cornerRadius > 0 } }
+                #expect(pictures() == 0)
+                store.closeThread()
+                await eventually { pictures() == 2 }
+                await eventually { pictures() == 0 }
+                #expect(self.button("Archive", in: pages) == nil && self.button("Expand email", in: pages) == nil)
             }
         }
     }
@@ -175,6 +185,15 @@ import UIKit
         #expect(leaving.box == .bin && leaving.reply != nil)
         leaving.act { done += 1 }
         #expect(done == 1)
+    }
+
+    /// Search and Write an email are 22 pt apart and each have a circle. The actions are 14 pt apart and share one shape.
+    @Test func picturesFollowTheShapesInTheDock() {
+        let circles = [CGRect(x: 399, y: 611, width: 38, height: 38), CGRect(x: 399, y: 551, width: 38, height: 38)]
+        #expect(DockFade.shapes(of: circles).map(\.height) == [54, 54])
+        let group = (0..<4).map { CGRect(x: 399, y: 455 + 52 * CGFloat($0), width: 38, height: 38) }
+        #expect(DockFade.shapes(of: group) == [CGRect(x: 391, y: 447, width: 54, height: 210)])
+        #expect(DockFade.shapes(of: []).isEmpty)
     }
 
     @Test func replyIsDimmedUntilTheEmailLoads() async throws {

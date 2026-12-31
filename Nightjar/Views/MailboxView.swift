@@ -173,7 +173,10 @@ struct PhoneMailbox: View {
     private var motion: Animation? { reduceMotion ? nil : .timingCurve(0.34, 0.04, 0.32, 1, duration: 0.4) }
     private func toggle() {
         if showsMenu { close() }
-        else { withAnimation(motion) { showsMenu = true } }
+        else {
+            if dockEdge != nil, !reduceMotion { DockFade.leave() }
+            withAnimation(motion) { showsMenu = true }
+        }
     }
 
     private func close() { dismiss(using: motion) }
@@ -506,8 +509,8 @@ private struct WideBar: ViewModifier {
     /// Follows `current` in an animation, a step behind it. Without one, or in the same step as a change that isn't animated,
     /// iOS swaps the buttons in a single frame.
     @State private var page: Page?
-    /// Changes once the other buttons are in or out. iOS swaps those in a single frame if the top and the bottom of the dock
-    /// fill or empty together, or if one change comes before the last has ended.
+    /// Set once the other buttons are in. iOS swaps those in a single frame if the top and the bottom of the dock fill together,
+    /// or if one change comes before the last has ended.
     @State private var showsExpand = false
     /// Its buttons stay until `page` has changed as well.
     @State private var lastEmail: LeavingEmail?
@@ -526,12 +529,14 @@ private struct WideBar: ViewModifier {
         // Until what closed the email has been drawn.
         if !isInstant { try? await Task.sleep(for: .milliseconds(40)) }
         guard !Task.isCancelled else { return }
-        withAnimation(isInstant ? nil : .snappy) {
+        let isClosing = current == .none && page == .email && dockEdge != nil
+        if isClosing, !isInstant { DockFade.leave(keeping: ["Write an email"]) }
+        withAnimation(isInstant || isClosing ? nil : .snappy) {
             page = current
-            if isInstant || dockEdge == nil || current == .selection { showsExpand = canExpand }
+            if isInstant || dockEdge == nil || !canExpand { showsExpand = canExpand }
         }
         guard showsExpand != canExpand else { return }
-        try? await Task.sleep(for: .seconds(canExpand ? 0.3 : 0.15))
+        try? await Task.sleep(for: .seconds(0.3))
         if !Task.isCancelled { withAnimation(.snappy) { showsExpand = canExpand } }
     }
 
