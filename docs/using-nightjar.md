@@ -50,7 +50,7 @@ To answer the newest email in an open conversation (in **Bin** or **Spam**, the 
 
 To pass the same email on to someone else, open **More** and tap **Forward**. See [Forwarding](#forwarding).
 
-If a newer reply arrives in the conversation while it is open, Nightjar loads it automatically, hides **Reply** and turns off **Forward** until the new email finishes loading so you do not answer the wrong message.
+If a newer reply arrives in the conversation while it is open, Nightjar loads it automatically and turns off **Reply** and **Forward** until the new email finishes loading so you do not answer the wrong message.
 
 ## Attachments
 
@@ -107,7 +107,7 @@ To see every rule, open **Settings > Sender rules**. Tap one to change or remove
 
 You can act on several conversations at once:
 
-- Tap **Select messages** by the list title, category pills or unread count to start with nothing selected. You can untick the last email and keep selecting.
+- Tap **Select messages** by the list title, category pills or unread count to start with nothing selected. The actions are dimmed until you tick an email. On iPad they appear when you do. You can untick the last email and keep selecting.
 - To start with one email selected, press and hold its row. If you start this way, unticking the last email ends selection.
 - Tap additional rows to add or remove them from the selection.
 - Tap **Select all** on the right of the header. It changes to **Deselect all** in the same place. The header shows the current mailbox or search.
